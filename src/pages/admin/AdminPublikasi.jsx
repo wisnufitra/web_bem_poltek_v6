@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { safeHref } from '../../utils/safeUrl';
 import { useNavigate } from 'react-router-dom';
 import { db } from "../../firebase/firebaseConfig";
-import { collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
+import { collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc, setDoc, getDocs, Timestamp } from "firebase/firestore";
 import emailjs from '@emailjs/browser';
 import { Toaster, toast } from 'react-hot-toast';
 import { useAdmin } from '../../layouts/AdminLayout';
@@ -284,10 +284,36 @@ const syncPublicMirror = async (id, mergedData) => {
     PUBLIC_MIRROR_FIELDS.forEach((key) => {
       if (mergedData[key] !== undefined) publicData[key] = mergedData[key];
     });
+    // Halaman publik mengurutkan dengan orderBy('updated_at'): dokumen tanpa field ini DIKECUALIKAN diam-diam
+    // oleh Firestore. Karya lama yang belum punya updated_at memakai created_at (atau waktu sekarang).
+    if (!publicData.updated_at) publicData.updated_at = mergedData.created_at || Timestamp.now();
     await setDoc(doc(db, "repository_public", id), publicData);
   } else {
     await deleteDoc(doc(db, "repository_public", id)).catch(() => {});
   }
+};
+
+// Samakan cermin publik dengan isi `repository`. Karya yang disetujui SEBELUM cermin ada (atau yang salinannya
+// rusak/tanpa updated_at) tidak pernah tampil di /publikasi; salinan karya yang tidak lagi disetujui dibuang.
+// Idempotent: tidak menulis apa pun bila sudah sinkron.
+const reconcilePublicMirror = async (allDocs) => {
+  const mirrorSnap = await getDocs(collection(db, "repository_public"));
+  const mirrorById = new Map(mirrorSnap.docs.map((d) => [d.id, d.data()]));
+  const approved = allDocs.filter((d) => d.status === 'approved');
+  const approvedIds = new Set(approved.map((d) => d.id));
+  let added = 0, removed = 0;
+  for (const d of approved) {
+    const m = mirrorById.get(d.id);
+    if (m && m.status === 'approved' && m.updated_at) continue;
+    await syncPublicMirror(d.id, d);
+    added++;
+  }
+  for (const id of mirrorById.keys()) {
+    if (approvedIds.has(id)) continue;
+    await deleteDoc(doc(db, "repository_public", id));
+    removed++;
+  }
+  return { added, removed, total: approved.length };
 };
 
 // --- KOMPONEN UTAMA ---
@@ -338,6 +364,25 @@ const AdminPublikasi = () => {
     });
     return () => unsub();
   }, []);
+
+  // 1b. Penyembuhan cermin publik (sekali per kunjungan panel): lihat reconcilePublicMirror
+  const mirrorChecked = useRef(false);
+  const [mirrorNote, setMirrorNote] = useState('');
+  useEffect(() => {
+    if (loading || mirrorChecked.current) return;
+    mirrorChecked.current = true;
+    reconcilePublicMirror(docs)
+      .then(({ added, removed }) => {
+        if (!added && !removed) return;
+        const note = `Halaman publik disinkronkan: ${added} karya ditampilkan${removed ? `, ${removed} salinan usang dihapus` : ''}.`;
+        setMirrorNote(note);
+        toast.success(note);
+      })
+      .catch((err) => {
+        console.error('Sinkronisasi cermin publik gagal:', err);
+        setMirrorNote('Sinkronisasi ke halaman publik gagal. Muat ulang halaman ini untuk mencoba lagi.');
+      });
+  }, [loading, docs]);
 
   // 2. Stats & Filter
   const stats = useMemo(() => ({
@@ -953,6 +998,12 @@ const AdminPublikasi = () => {
                <div className="stat-item approved"><CheckCircle2 size={16}/> <span>Active: <strong>{stats.approved}</strong></span></div>
             </div>
           </div>
+
+          {mirrorNote && (
+             <div role="status" style={{ margin: '0 0 16px', padding: '12px 16px', borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontWeight: 600, fontSize: '0.9rem' }}>
+                {mirrorNote}
+             </div>
+          )}
 
           {duplicateIds.length > 0 && filterStatus !== 'duplicates' && (
              <div className="alert-duplicate" onClick={() => setFilterStatus('duplicates')}>
