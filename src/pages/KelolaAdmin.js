@@ -9,6 +9,9 @@ import { logActivity } from '../utils/logActivity';
 import { Users, Shield, UserCog, UserCheck, UserX, Pencil, Mail, Save, X, Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { Toast } from '../components/common/Toast';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { createStyleElement } from '../utils/cspSafeStyle';
+import { styles } from './KelolaAdmin.styles';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -18,7 +21,7 @@ const StatCard = ({ title, value, color, icon }) => ( <div style={{...styles.sta
 const EditUserModal = ({ user, events, onClose, onSave, onSendResetPassword }) => {
     const [editData, setEditData] = useState(user);
     useEffect(() => { setEditData(user); }, [user]);
-    return ( <div style={styles.modalOverlay}><div style={{...styles.modalContent, maxWidth: '600px'}}><div style={styles.modalHeader}><h3 style={styles.modalTitle}>Edit Profil Pengguna</h3><button onClick={onClose} style={styles.closeModalButton}><X size={24}/></button></div><div style={styles.editModalBody}><div style={styles.editSection}><h4 style={styles.sectionTitle}>Informasi Dasar</h4><label style={styles.label}>Nama Tampilan:</label><input className="input" style={styles.input} value={editData.namaTampilan} onChange={(e) => setEditData(prev => ({ ...prev, namaTampilan: e.target.value }))} />{(editData.role === 'admin' || editData.role === 'pending') && (<div><label style={styles.label}>Kementerian:</label><input className="input" style={styles.input} value={editData.kementerian || ''} onChange={(e) => setEditData(prev => ({ ...prev, kementerian: e.target.value }))} /></div>)}{(editData.role.includes('panitia')) && (<div><label style={styles.label}>Ormawa:</label><input className="input" style={styles.input} value={editData.ormawa || ''} onChange={(e) => setEditData(prev => ({ ...prev, ormawa: e.target.value }))} /></div>)}</div><div style={styles.editSection}><h4 style={styles.sectionTitle}>Pengaturan Peran & Akses</h4><label style={styles.label}>Peran (Role):</label><select className="input" style={styles.input} value={editData.role} onChange={(e) => setEditData(prev => ({ ...prev, role: e.target.value }))}><option value="pending">Menunggu (Admin)</option><option value="pending_panitia">Menunggu (Panitia)</option><option value="admin">Admin BEM</option><option value="panitia_requestor">Panitia (Requestor)</option><option value="panitia">Panitia (Event)</option></select>{editData.role === 'panitia' && (<div style={{marginTop: '16px'}}><label style={styles.label}>Event yang Dikelola:</label><select className="input" style={styles.input} value={editData.eventId || ''} onChange={(e) => setEditData(prev => ({ ...prev, eventId: e.target.value }))}><option value="">-- Tidak Ditugaskan --</option>{events.map(event => <option key={event.id} value={event.id}>{event.namaEvent}</option>)}</select></div>)}</div><div style={{...styles.editSection, backgroundColor: '#fffbe6', borderColor: '#f59e0b'}}><h4 style={{...styles.sectionTitle, color: '#b45309'}}>Tindakan Lanjutan</h4><button onClick={() => onSendResetPassword(editData.email)} className="button" style={{ backgroundColor: '#f59e0b', width: '100%', marginTop: '8px' }}><Mail size={16}/> Kirim Link Reset Password</button></div></div><div style={{...styles.modalActions, marginTop: "24px" }}><button onClick={onClose} style={styles.modalCancelButton}>Batal</button><button onClick={() => onSave(editData)} className="button" style={{ backgroundColor: '#1d4ed8'}}><Save size={16} /> Simpan Perubahan</button></div></div></div> );
+    return ( <div style={styles.modalOverlay}><div style={{...styles.modalContent, maxWidth: '600px'}}><div style={styles.modalHeader}><h3 style={styles.modalTitle}>Edit Profil Pengguna</h3><button aria-label="Hapus" onClick={onClose} style={styles.closeModalButton}><X size={24}/></button></div><div style={styles.editModalBody}><div style={styles.editSection}><h4 style={styles.sectionTitle}>Informasi Dasar</h4><label style={styles.label}>Nama Tampilan:</label><input maxLength={300} className="input" style={styles.input} value={editData.namaTampilan} onChange={(e) => setEditData(prev => ({ ...prev, namaTampilan: e.target.value }))} />{(editData.role === 'admin' || editData.role === 'pending') && (<div><label style={styles.label}>Kementerian:</label><input maxLength={300} className="input" style={styles.input} value={editData.kementerian || ''} onChange={(e) => setEditData(prev => ({ ...prev, kementerian: e.target.value }))} /></div>)}{(editData.role.includes('panitia')) && (<div><label style={styles.label}>Ormawa:</label><input maxLength={300} className="input" style={styles.input} value={editData.ormawa || ''} onChange={(e) => setEditData(prev => ({ ...prev, ormawa: e.target.value }))} /></div>)}</div><div style={styles.editSection}><h4 style={styles.sectionTitle}>Pengaturan Peran & Akses</h4><label style={styles.label}>Peran (Role):</label><select className="input" style={styles.input} value={editData.role} onChange={(e) => setEditData(prev => ({ ...prev, role: e.target.value }))}><option value="pending">Menunggu (Admin)</option><option value="pending_panitia">Menunggu (Panitia)</option><option value="admin">Admin BEM</option><option value="panitia_requestor">Panitia (Requestor)</option><option value="panitia">Panitia (Event)</option></select>{editData.role === 'panitia' && (<div style={{marginTop: '16px'}}><label style={styles.label}>Event yang Dikelola:</label><select className="input" style={styles.input} value={editData.eventId || ''} onChange={(e) => setEditData(prev => ({ ...prev, eventId: e.target.value }))}><option value="">-- Tidak Ditugaskan --</option>{events.map(event => <option key={event.id} value={event.id}>{event.namaEvent}</option>)}</select></div>)}</div><div style={{...styles.editSection, backgroundColor: '#fffbe6', borderColor: '#f59e0b'}}><h4 style={{...styles.sectionTitle, color: '#b45309'}}>Tindakan Lanjutan</h4><button onClick={() => onSendResetPassword(editData.email)} className="button" style={{ backgroundColor: '#f59e0b', width: '100%', marginTop: '8px' }}><Mail size={16}/> Kirim Link Reset Password</button></div></div><div style={{...styles.modalActions, marginTop: "24px" }}><button onClick={onClose} style={styles.modalCancelButton}>Batal</button><button onClick={() => onSave(editData)} className="button" style={{ backgroundColor: '#1d4ed8'}}><Save size={16} /> Simpan Perubahan</button></div></div></div> );
 };
 
 const KelolaAdmin = () => {
@@ -37,9 +40,9 @@ const KelolaAdmin = () => {
     useEffect(() => {
         const unsubAuth = onAuthStateChanged(auth, user => { if (!user) navigate('/login'); });
         const qUsers = query(collection(db, 'users'));
-        const unsubscribeUsers = onSnapshot(qUsers, (snapshot) => { setUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); setLoading(false); });
+        const unsubscribeUsers = onSnapshot(qUsers, (snapshot) => { setUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); setLoading(false); }, (error) => { reportSnapshotError(error, 'pages/KelolaAdmin'); setLoading(false); });
         const qEvents = query(collection(db, 'pemilihan_events'));
-        const unsubscribeEvents = onSnapshot(qEvents, (snapshot) => { setEvents(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+        const unsubscribeEvents = onSnapshot(qEvents, (snapshot) => { setEvents(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); }, (error) => { reportSnapshotError(error, 'pages/KelolaAdmin'); });
         return () => { unsubAuth(); unsubscribeUsers(); unsubscribeEvents(); };
     }, [navigate]);
 
@@ -123,7 +126,7 @@ const KelolaAdmin = () => {
                 <div className="filter-container">
                     <div className="input-with-icon">
                         <Search size={18} />
-                        <input className="input" placeholder="Cari nama atau email..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }} />
+                        <input maxLength={300} className="input" placeholder="Cari nama atau email..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }} />
                     </div>
                 </div>
                 <div className="tab-container">
@@ -151,7 +154,7 @@ const KelolaAdmin = () => {
                                     <td>
                                         <div className="user-info-cell">
                                             {/* FOTO AMAN */}
-                                            <img src={user.foto || `https://ui-avatars.com/api/?name=${(user.namaTampilan || 'User').replace(/\s/g, '+')}&background=e0e7ff&color=1d4ed8&font-size=0.5`} alt={user.namaTampilan} />
+                                            <img loading="lazy" decoding="async" src={user.foto || `https://ui-avatars.com/api/?name=${(user.namaTampilan || 'User').replace(/\s/g, '+')}&background=e0e7ff&color=1d4ed8&font-size=0.5`} alt={user.namaTampilan} />
                                             <div><p className="item-name">{user.namaTampilan}</p><p className="item-detail">{user.email} • {user.kementerian || user.ormawa}</p></div>
                                         </div>
                                     </td>
@@ -177,7 +180,7 @@ const KelolaAdmin = () => {
                         <div key={user.id} className="mobile-user-card">
                             <div className="card-header">
                                 {/* FOTO AMAN - SUDAH DIPERBAIKI DI SINI */}
-                                <img src={user.foto || `https://ui-avatars.com/api/?name=${(user.namaTampilan || 'User').replace(/\s/g, '+')}&background=e0e7ff&color=1d4ed8&font-size=0.5`} alt={user.namaTampilan} />
+                                <img loading="lazy" decoding="async" src={user.foto || `https://ui-avatars.com/api/?name=${(user.namaTampilan || 'User').replace(/\s/g, '+')}&background=e0e7ff&color=1d4ed8&font-size=0.5`} alt={user.namaTampilan} />
                                 <div>
                                     <p className="item-name">{user.namaTampilan}</p>
                                     <p className="item-detail">{user.email}</p>
@@ -218,9 +221,8 @@ const KelolaAdmin = () => {
 };
 
 // --- STYLES (Tetap sama, tidak perlu diubah) ---
-const styles = { toast: { position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', backgroundColor: '#1e293b', color: 'white', padding: '12px 24px', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)', zIndex: 2000 }, modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px'}, modalContent: { backgroundColor: 'white', padding: '24px', borderRadius: '12px', width: '100%', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', maxHeight: '90vh', overflowY: 'auto' }, modalHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px', marginBottom: '24px' }, modalTitle: { margin: 0, color: '#1e293b', fontSize: '1.25rem' }, closeModalButton: { background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af' }, editModalBody: { display: 'flex', flexDirection: 'column', gap: '24px' }, editSection: { backgroundColor: '#f8fafc', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }, sectionTitle: { marginTop: 0, marginBottom: '16px', color: '#334155', fontSize: '1rem', fontWeight: '600' }, modalMessage: { margin: '0 0 20px 0', color: '#475569', lineHeight: '1.6' }, modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '12px' }, modalCancelButton: { padding: '10px 20px', backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontWeight: '600' }, modalConfirmButton: { padding: '10px 20px', backgroundColor: '#dc2626', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '600' }, disabledButton: { padding: '10px 20px', backgroundColor: '#94a3b8', color: '#e2e8f0', border: 'none', borderRadius: '8px', cursor: 'not-allowed', fontWeight: '600' }, label: { display: 'block', marginBottom: '8px', fontSize: '0.9rem', color: '#334155', fontWeight: '600' }, emptyText: { textAlign: 'center', color: '#94a3b8', padding: '40px 0' }, statCard: { display: 'flex', alignItems: 'center', gap: '16px', backgroundColor: '#ffffff', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)' }, statIconWrapper: { borderRadius: '8px', width: '48px', height: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center' }, statValue: { margin: 0, color: '#1e293b', fontSize: '1.75rem', fontWeight: '700' }, statTitle: { margin: '4px 0 0', color: '#64748b', fontSize: '0.9rem' }, };
 
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     

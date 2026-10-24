@@ -260,9 +260,29 @@ service cloud.firestore {
     // =================================================================
 
     // Collection: users
+    // Direktori NAMA (tanpa NIM/email/HP/role): dipakai isian pilih-anggota di halaman kegiatan. Terbaca semua akun login.
+    // Ditulis oleh pemilik sendiri (saat daftar/login/ubah nama) atau admin (rekonsiliasi akun lama). Tanpa Cloud Functions
+    // (paket Spark): disinkronkan dari klien.
+    match /users_directory/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+                            && (request.auth.uid == uid || isAdmin())
+                            && request.resource.data.keys().hasOnly(['namaTampilan', 'updatedAt'])
+                            && request.resource.data.namaTampilan is string
+                            && request.resource.data.namaTampilan.size() > 0
+                            && request.resource.data.namaTampilan.size() <= 120;
+      allow delete: if request.auth != null && (request.auth.uid == uid || isAdmin());
+    }
+
     match /users/{userId} {
-      // Semua user yang sudah login bisa membaca list (untuk cari DPT dll)
-      allow read, list: if request.auth != null;
+      // PRIVASI (Tahap 6, 2026-10-24): dulu SEMUA akun yang login (termasuk setiap mahasiswa & peserta poster) bisa
+      // membaca/melist SELURUH koleksi ini -- nama, NIM, email, no. HP, role semua orang. Sekarang:
+      //  - get  : pemilik dokumen, admin/master, panitia
+      //  - list : admin/master dan panitia saja (panel admin, penyusunan DPT oleh panitia, panel panitia LMS Poster)
+      // Mahasiswa biasa hanya perlu dokumennya sendiri. Daftar NAMA anggota untuk isian "penanggung jawab"
+      // tersedia lewat koleksi users_directory (hanya nama) di bawah.
+      allow get: if request.auth != null && (request.auth.uid == userId || isAdmin() || isPanitia());
+      allow list: if request.auth != null && (isAdmin() || isPanitia());
 
       // PERBAIKAN KEAMANAN KRITIS (2026-07-14): rule lama `allow create: if request.auth != null`
       // dan `allow update: if (auth.uid==userId) || isAdmin() || isPanitia()` TANPA batasan field

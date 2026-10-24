@@ -3,6 +3,8 @@ import { safeHref } from '../utils/safeUrl';
 import { Link } from "react-router-dom";
 import { db } from "../firebase/firebaseConfig";
 import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
+import { reportSnapshotError } from '../utils/snapshotError';
+import InlineCss from '../components/common/InlineCss';
 
 const DaftarOrganisasi = () => {
   const [organisasi, setOrganisasi] = useState([]);
@@ -15,7 +17,7 @@ const DaftarOrganisasi = () => {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setOrganisasi(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
       setLoading(false);
-    });
+    }, (error) => { reportSnapshotError(error, 'pages/DaftarOrganisasi'); setLoading(false); });
     return () => unsubscribe();
   }, []);
 
@@ -56,15 +58,15 @@ const DaftarOrganisasi = () => {
           <button onClick={() => setActiveTab('HIMA')} style={activeTab === 'HIMA' ? activeTabButtonStyle : tabButtonStyle} className="do-tab-btn">Himpunan Mahasiswa</button>
           <button onClick={() => setActiveTab('UKM')} style={activeTab === 'UKM' ? activeTabButtonStyle : tabButtonStyle} className="do-tab-btn">Unit Kegiatan Mahasiswa</button>
       </div>
-      <style>{`
+      <InlineCss css={`
         @media (max-width: 480px) {
           .do-page { padding: 24px 16px !important; }
           .do-title { font-size: 24px !important; }
           .do-tab-btn { font-size: 14px !important; padding: 8px 12px !important; }
         }
-      `}</style>
+      `} />
       
-      <input 
+      <input maxLength={300} 
         type="text"
         placeholder={`🔍 Cari ${activeTab}...`}
         style={inputStyle}
@@ -76,7 +78,7 @@ const DaftarOrganisasi = () => {
           <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px'}}>
               {filteredList.map(item => (
                   <div key={item.id} style={cardStyle}>
-                      <img src={item.logo} alt={item.nama} style={{width: '100px', height: '100px', borderRadius: '50%', objectFit: 'cover', marginBottom: '15px'}} />
+                      <img loading="lazy" decoding="async" src={item.logo} alt={item.nama} style={{width: '100px', height: '100px', borderRadius: '50%', objectFit: 'cover', marginBottom: '15px'}} />
                       <h3 style={{color: '#00092f'}}>{item.nama}</h3>
                       <p style={{color: '#666', flexGrow: 1}}>{item.deskripsi}</p>
                       <div style={{display: 'flex', gap: '10px', marginTop: '15px', flexWrap: 'wrap', justifyContent: 'center'}}>

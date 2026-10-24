@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../../../layouts/AdminLayout';
+import { notify, confirmAsync } from '../../../utils/notify';
+import InlineCss from '../../../components/common/InlineCss';
 
 const SystemConfig = () => {
     const navigate = useNavigate();
@@ -54,7 +56,7 @@ const SystemConfig = () => {
                 }
             } catch (error) {
                 console.error("Gagal load config:", error);
-                alert("Gagal memuat pengaturan sistem.");
+                notify("Gagal memuat pengaturan sistem.");
             } finally {
                 setLoading(false);
             }
@@ -65,12 +67,12 @@ const SystemConfig = () => {
     // 2. Handle Save
     const handleSave = async () => {
         if (!isMaster) {
-            alert("Hanya Master yang dapat mengubah konfigurasi sistem — pengaturan ini mengunci seluruh situs.");
+            notify("Hanya Master yang dapat mengubah konfigurasi sistem — pengaturan ini mengunci seluruh situs.");
             return;
         }
 
         if (config.isSystemMaintenance) {
-            const confirmed = window.confirm(
+            const confirmed = await confirmAsync(
                 "Anda akan mengaktifkan MODE MAINTENANCE. Seluruh pengguna non-Master akan logout otomatis dan tidak bisa mengakses situs sampai mode ini dimatikan lagi. Lanjutkan?"
             );
             if (!confirmed) return;
@@ -80,10 +82,10 @@ const SystemConfig = () => {
         try {
             const docRef = doc(db, 'master_metadata', 'system_config');
             await setDoc(docRef, config, { merge: true }); // Overwrite/Merge
-            alert("Pengaturan Sistem Berhasil Disimpan!");
+            notify("Pengaturan Sistem Berhasil Disimpan!");
         } catch (error) {
             console.error(error);
-            alert("Gagal menyimpan: " + error.message);
+            notify("Gagal menyimpan: " + error.message);
         } finally {
             setSaving(false);
         }
@@ -138,7 +140,7 @@ const SystemConfig = () => {
                     <div style={styles.cardBody}>
                         <div style={styles.formGroup}>
                             <label style={styles.label}>Periode Akademik Aktif</label>
-                            <input 
+                            <input maxLength={300} 
                                 type="text" 
                                 value={config.activePeriod}
                                 onChange={(e) => setConfig({...config, activePeriod: e.target.value})}
@@ -239,10 +241,10 @@ const SystemConfig = () => {
                 </button>
             </div>
 
-            <style>{`
+            <InlineCss css={`
                 .spin { animation: spin 1s linear infinite; }
                 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-            `}</style>
+            `} />
         </div>
     );
 };

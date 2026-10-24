@@ -91,7 +91,7 @@ const DetailAset = () => {
                         <div className="image-gallery">
                             <div className="main-image">
                                 {asset.images.length > 0 ? (
-                                    <img src={asset.images[selectedImage]} alt={asset.namaAset} />
+                                    <img loading="lazy" decoding="async" src={asset.images[selectedImage]} alt={asset.namaAset} />
                                 ) : (
                                     <div className="image-placeholder"><Package size={64} /><p>Tidak Ada Foto</p></div>
                                 )}
@@ -99,7 +99,7 @@ const DetailAset = () => {
                             {asset.images.length > 1 && (
                                 <div className="thumbnail-grid">
                                     {asset.images.map((img, index) => (
-                                        <img 
+                                        <img loading="lazy" decoding="async" 
                                             key={index}
                                             src={img} 
                                             alt={`Thumbnail ${index + 1}`}

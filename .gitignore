@@ -41,3 +41,6 @@ yarn-error.log*
 /tests/e2e/*.log
 /tests/e2e/shots*/
 /tests/e2e/shots_crawl/
+/tests/shots_crawl/
+/scripts/node_modules/
+/scripts/backups/

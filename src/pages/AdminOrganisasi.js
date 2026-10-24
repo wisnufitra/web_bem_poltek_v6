@@ -6,6 +6,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { logActivity } from '../utils/logActivity';
 import { useAdmin } from '../layouts/AdminLayout';
 import { resizeImageToFile, uploadToGoogleDrive } from '../utils/driveUpload';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { notify, confirmAsync } from '../utils/notify';
 
 // Pemetaan 'type' di master_metadata/organization_structure.entities (dipakai fitur Struktur
 // Kabinet) ke 'kategori' yang dipakai collection 'organisasi' (dipakai direktori publik &
@@ -31,13 +33,13 @@ const AdminOrganisasi = () => {
         const unsubOrganisasi = onSnapshot(qOrganisasi, (snapshot) => {
             setOrganisasiList(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminOrganisasi'); setLoading(false); });
 
         // Ambil semua user yang bisa menjadi admin (bukan panitia atau pemilih)
         const qUsers = query(collection(db, "users"), where("role", "in", ["admin", "master", "pending"]));
         const unsubUsers = onSnapshot(qUsers, (snapshot) => {
             setAdminUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminOrganisasi'); });
 
         return () => {
             unsubscribeAuth();
@@ -60,7 +62,7 @@ const AdminOrganisasi = () => {
     };
 
     const handleHapus = async (id, nama) => {
-        if (window.confirm(`Yakin ingin menghapus "${nama}"?`)) {
+        if (await confirmAsync(`Yakin ingin menghapus "${nama}"?`)) {
             await deleteDoc(doc(db, "organisasi", id));
             await logActivity(`Menghapus organisasi: "${nama}"`);
         }
@@ -75,7 +77,7 @@ const AdminOrganisasi = () => {
     // yang sudah punya dokumen organisasi dilewati (data yang sudah diisi admin tidak ditimpa).
     const [isSeeding, setIsSeeding] = useState(false);
     const handleSeedDariMetadata = async () => {
-        if (!window.confirm('Buat dokumen "organisasi" untuk semua entitas di Metadata Organisasi yang belum punya? Data yang sudah ada tidak akan ditimpa. Lanjutkan?')) return;
+        if (!await confirmAsync('Buat dokumen "organisasi" untuk semua entitas di Metadata Organisasi yang belum punya? Data yang sudah ada tidak akan ditimpa. Lanjutkan?')) return;
         setIsSeeding(true);
         try {
             const metaSnap = await getDoc(doc(db, "master_metadata", "organization_structure"));
@@ -100,7 +102,7 @@ const AdminOrganisasi = () => {
             await logActivity(`Seed data organisasi dari Metadata (${dibuat} dibuat, ${dilewati} dilewati).`);
             showToastMsg(`Selesai: ${dibuat} organisasi baru dibuat, ${dilewati} sudah ada sebelumnya.`);
         } catch (error) {
-            window.alert(`Gagal seed data: ${error.message}`);
+            notify(`Gagal seed data: ${error.message}`);
         } finally {
             setIsSeeding(false);
         }
@@ -148,7 +150,7 @@ const AdminOrganisasi = () => {
 
             {loading ? <p>Memuat...</p> : organisasiList.map(item => (
                 <div key={item.id} style={cardStyle}>
-                    <img src={item.logo || `https://placehold.co/60x60/00092f/FFFFFF?text=${item.nama.charAt(0)}`} alt={item.nama} style={{width: '60px', height: '60px', borderRadius: '50%', objectFit: 'cover', marginRight: '15px'}} />
+                    <img loading="lazy" decoding="async" src={item.logo || `https://placehold.co/60x60/00092f/FFFFFF?text=${item.nama.charAt(0)}`} alt={item.nama} style={{width: '60px', height: '60px', borderRadius: '50%', objectFit: 'cover', marginRight: '15px'}} />
                     <div style={{flexGrow: 1}}>
                         <strong>{item.nama}</strong>
                         <small style={{display: 'block', color: '#666'}}>Kategori: {item.kategori}</small>
@@ -185,7 +187,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
             setLogoFile(resizedFile);
             setData(prev => ({ ...prev, logo: URL.createObjectURL(resizedFile) }));
         } catch (error) {
-            window.alert('Gagal memproses gambar logo.');
+            notify('Gagal memproses gambar logo.');
         }
     };
 
@@ -199,7 +201,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
             setGaleriFiles(prev => [...prev, ...resized]);
             setGaleriPreviews(prev => [...prev, ...resized.map(f => URL.createObjectURL(f))]);
         } catch (error) {
-            window.alert('Gagal memproses salah satu gambar galeri.');
+            notify('Gagal memproses salah satu gambar galeri.');
         }
         e.target.value = ''; // supaya bisa pilih file yang sama lagi kalau perlu
     };
@@ -229,7 +231,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
             }
             await onSave(dataToSave);
         } catch (error) {
-            window.alert(typeof error === 'string' ? error : 'Gagal menyimpan organisasi. Silakan coba lagi.');
+            notify(typeof error === 'string' ? error : 'Gagal menyimpan organisasi. Silakan coba lagi.');
         } finally {
             setSaving(false);
         }
@@ -239,7 +241,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
         <div style={modalOverlayStyle}>
             <div style={modalContentStyle}>
                 <h2>{data.id ? 'Edit' : 'Tambah'} Organisasi</h2>
-                <input style={inputStyle} value={data.nama} onChange={(e) => setData({...data, nama: e.target.value})} placeholder="Nama Organisasi" />
+                <input maxLength={300} style={inputStyle} value={data.nama} onChange={(e) => setData({...data, nama: e.target.value})} placeholder="Nama Organisasi" />
                 <select style={inputStyle} value={data.kategori} onChange={(e) => setData({...data, kategori: e.target.value})}>
                     <option value="HIMA">Himpunan Mahasiswa (HIMA)</option>
                     <option value="UKM">Unit Kegiatan Mahasiswa (UKM)</option>
@@ -248,12 +250,12 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                     <option value="MM">Yudikatif (MM)</option>
                 </select>
                 <textarea style={{...inputStyle, minHeight: '100px'}} value={data.deskripsi} onChange={(e) => setData({...data, deskripsi: e.target.value})} placeholder="Deskripsi singkat..."/>
-                <input style={inputStyle} value={data.kontak} onChange={(e) => setData({...data, kontak: e.target.value})} placeholder="Kontak (Email atau No. WA)" />
-                <input style={inputStyle} value={data.sosmed} onChange={(e) => setData({...data, sosmed: e.target.value})} placeholder="Link Instagram" />
+                <input maxLength={300} style={inputStyle} value={data.kontak} onChange={(e) => setData({...data, kontak: e.target.value})} placeholder="Kontak (Email atau No. WA)" />
+                <input maxLength={500} style={inputStyle} value={data.sosmed} onChange={(e) => setData({...data, sosmed: e.target.value})} placeholder="Link Instagram" />
                 <div>
                     <label>Logo Organisasi:</label>
                     <input type="file" accept="image/*" onChange={handleFotoChange} style={{display: 'block', margin: '5px 0'}} />
-                    {data.logo && <img src={data.logo} alt="Preview" style={{ width: "100px", height: "100px", borderRadius: "50%", objectFit: 'cover' }} />}
+                    {data.logo && <img loading="lazy" decoding="async" src={data.logo} alt="Preview" style={{ width: "100px", height: "100px", borderRadius: "50%", objectFit: 'cover' }} />}
                 </div>
                 <div>
                     <label>Tunjuk Admin:</label>
@@ -268,7 +270,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                     <div style={{display: 'flex', flexWrap: 'wrap', gap: '10px'}}>
                         {(data.galeriFoto || []).map((url, idx) => (
                             <div key={`lama-${idx}`} style={{position: 'relative'}}>
-                                <img src={url} alt={`Galeri ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover'}} />
+                                <img loading="lazy" decoding="async" src={url} alt={`Galeri ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover'}} />
                                 <button type="button" onClick={() => removeGaleriLama(url)} title="Hapus foto ini"
                                     style={{position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: '50%', background: '#d32f2f', color: 'white', border: '2px solid white', cursor: 'pointer', fontSize: '12px', lineHeight: '1'}}>
                                     &times;
@@ -277,7 +279,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                         ))}
                         {galeriPreviews.map((url, idx) => (
                             <div key={`baru-${idx}`} style={{position: 'relative'}}>
-                                <img src={url} alt={`Baru ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover', border: '2px solid #10b981'}} />
+                                <img loading="lazy" decoding="async" src={url} alt={`Baru ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover', border: '2px solid #10b981'}} />
                                 <button type="button" onClick={() => removeGaleriBaru(idx)} title="Batalkan foto ini"
                                     style={{position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: '50%', background: '#d32f2f', color: 'white', border: '2px solid white', cursor: 'pointer', fontSize: '12px', lineHeight: '1'}}>
                                     &times;

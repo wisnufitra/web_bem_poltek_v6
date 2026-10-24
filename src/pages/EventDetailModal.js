@@ -35,7 +35,7 @@ const EventDetailModal = ({ event, onClose }) => {
                 <div className="modal-header">
                     {/* Judul modal sekarang adalah Nama Organisasi */}
                     <h2>{event.organisasi}</h2>
-                    <button onClick={onClose} className="close-btn"><X size={24}/></button>
+                    <button aria-label="Tutup" onClick={onClose} className="close-btn"><X size={24}/></button>
                 </div>
                 
                 <div className="modal-body">

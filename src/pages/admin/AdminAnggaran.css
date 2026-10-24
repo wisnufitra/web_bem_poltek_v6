@@ -498,3 +498,11 @@
         margin-bottom: 15px;
     }
 }
+/* Kartu grafik tidak boleh melebar melebihi kolom grid (kanvas Chart.js memaksa lebar minimum) */
+.chart-grid > *, .chart-card { min-width: 0; max-width: 100%; }
+
+/* Keadaan kosong kartu/grafik (sebelumnya tanpa gaya: ikon hitam besar & teks polos) */
+.ag-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 36px 16px; min-height: 180px; }
+.ag-empty svg { color: #cbd5e1; margin-bottom: 6px; }
+.ag-empty-text { margin: 0; font-weight: 700; font-size: 1rem; color: #475569; }
+.ag-empty-sub { margin: 0; font-size: 0.88rem; line-height: 1.5; color: #64748b; max-width: 340px; }

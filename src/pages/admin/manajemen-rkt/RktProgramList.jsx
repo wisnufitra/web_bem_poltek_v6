@@ -19,8 +19,6 @@ import {
   LayoutGrid,
   List,
   Users,
-  CheckCircle,
-  AlertTriangle,
   Lock,
   Download,
   PieChart,
@@ -30,17 +28,12 @@ import {
   Save,
   X,
 } from 'lucide-react';
+import { reportSnapshotError } from '../../../utils/snapshotError';
+import InlineCss from '../../../components/common/InlineCss';
+import { globalCss } from './RktProgramList.styles';
+import { Toast } from '../../../components/common/Toast';
 
 // --- COMPONENT TOAST ---
-const Toast = ({ message, type, onClose }) => {
-    useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
-    const bg = type === 'error' ? '#ef4444' : '#10b981';
-    return (
-        <div style={{ position: 'fixed', bottom: 30, left: '50%', transform: 'translateX(-50%)', backgroundColor: bg, color: 'white', padding: '14px 28px', borderRadius: 50, zIndex: 10000, boxShadow: '0 20px 40px rgba(0,0,0,0.2)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 10, animation: 'slideUp 0.4s ease' }}>
-            {type === 'error' ? <AlertTriangle size={22}/> : <CheckCircle size={22}/>} {message}
-        </div>
-    );
-};
 
 const RktProgramList = () => {
     const { sysConfig, activeRole } = useAdmin(); 
@@ -146,13 +139,13 @@ const RktProgramList = () => {
                     list.sort((a,b) => (a.timestampSort || '').localeCompare(b.timestampSort || ''));
                     setPrograms(list);
                     setLoading(false);
-                });
+                }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktProgramList'); setLoading(false); });
             } else {
                 setRktData(null);
                 setPrograms([]);
                 setLoading(false); 
             }
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktProgramList'); setLoading(false); });
 
         const fetchDivs = async () => {
             const metaRef = doc(db, 'master_metadata', 'organization_structure');
@@ -429,7 +422,7 @@ const RktProgramList = () => {
     return (
         <div style={styles.pageBackground}>
             {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
-            <style>{globalCss}</style>
+            <InlineCss css={globalCss} />
             
             <div style={styles.container}>
                 {/* --- HEADER --- */}
@@ -514,7 +507,7 @@ const RktProgramList = () => {
                     <div style={styles.controlRow}>
                         <div style={styles.searchBar}>
                             <Search size={18} color="#94a3b8" style={{marginLeft: 16}}/>
-                            <input placeholder="Cari nama kegiatan..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={styles.searchInput} />
+                            <input maxLength={300} placeholder="Cari nama kegiatan..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={styles.searchInput} />
                         </div>
                         
                         <div style={styles.filterGroup}>
@@ -531,7 +524,7 @@ const RktProgramList = () => {
                             </select>
                             
                             <div style={styles.toggleGroup}>
-                                <button onClick={() => setViewMode('list')} style={viewMode === 'list' ? styles.toggleBtnActive : styles.toggleBtn}><List size={18}/></button>
+                                <button aria-label="Daftar" onClick={() => setViewMode('list')} style={viewMode === 'list' ? styles.toggleBtnActive : styles.toggleBtn}><List size={18}/></button>
                                 <button onClick={() => setViewMode('grid')} style={viewMode === 'grid' ? styles.toggleBtnActive : styles.toggleBtn}><LayoutGrid size={18}/></button>
                             </div>
 
@@ -620,9 +613,9 @@ const RktProgramList = () => {
                                             <div style={styles.cardHeader}>
                                                 <span style={{...styles.categoryBadge, ...getBadgeStyle(p.kategori), width:'fit-content'}}>{p.kategori}</span>
                                                 <div style={styles.cardActions}>
-                                                    <button onClick={() => handleDuplicate(p)} style={styles.iconBtn}><Copy size={14}/></button>
-                                                    <button onClick={() => handleEdit(p)} style={styles.iconBtn}><Pencil size={14}/></button>
-                                                    <button onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan})} style={{...styles.iconBtn, color: '#ef4444'}}><Trash2 size={14}/></button>
+                                                    <button aria-label="Salin" onClick={() => handleDuplicate(p)} style={styles.iconBtn}><Copy size={14}/></button>
+                                                    <button aria-label="Edit" onClick={() => handleEdit(p)} style={styles.iconBtn}><Pencil size={14}/></button>
+                                                    <button aria-label="Hapus" onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan})} style={{...styles.iconBtn, color: '#ef4444'}}><Trash2 size={14}/></button>
                                                 </div>
                                             </div>
                                             <h3 style={styles.cardTitle}>{p.namaKegiatan}</h3>
@@ -646,7 +639,7 @@ const RktProgramList = () => {
                     <div style={styles.modalContent}>
                         <div style={styles.modalHeader}>
                             <h2 style={styles.modalTitle}>{editingId ? 'Detail Program Kerja' : 'Tambah Program Kerja'}</h2>
-                            <button onClick={() => setIsModalOpen(false)} style={styles.closeBtn}><X size={24}/></button>
+                            <button aria-label="Tutup" onClick={() => setIsModalOpen(false)} style={styles.closeBtn}><X size={24}/></button>
                         </div>
 
                         <div style={styles.tabContainer}>
@@ -662,7 +655,7 @@ const RktProgramList = () => {
                                 <div style={styles.formStack}>
                                     <div style={styles.formGroup}>
                                         <label style={styles.label}>Nama Kegiatan <span style={styles.req}>*</span></label>
-                                        <input style={styles.input} value={form.namaKegiatan} onChange={e => setForm({...form, namaKegiatan: e.target.value})} placeholder="Contoh: LKMM Nasional 2025"/>
+                                        <input maxLength={300} style={styles.input} value={form.namaKegiatan} onChange={e => setForm({...form, namaKegiatan: e.target.value})} placeholder="Contoh: LKMM Nasional 2025"/>
                                     </div>
                                     <div style={styles.rowTwo}>
                                         <div style={styles.formGroup}>
@@ -758,13 +751,13 @@ const RktProgramList = () => {
                                                             <span style={{fontSize:'0.75rem', fontWeight:700, color:'#64748b', display:'block', marginBottom:4}}>Jam</span>
                                                             <input type="time" style={{...styles.input, padding:'8px'}} value={item.jamMulai} onChange={e=>updateSeriesDate(idx, 'jamMulai', e.target.value)} />
                                                         </div>
-                                                        <button onClick={()=>removeSeriesDate(idx)} style={{color:'#ef4444', background:'#fef2f2', border:'none', borderRadius:8, cursor:'pointer', marginTop: 20, padding:'8px 12px'}}>
+                                                        <button aria-label="Hapus" onClick={()=>removeSeriesDate(idx)} style={{color:'#ef4444', background:'#fef2f2', border:'none', borderRadius:8, cursor:'pointer', marginTop: 20, padding:'8px 12px'}}>
                                                             <Trash2 size={18}/>
                                                         </button>
                                                     </div>
                                                     <div style={{display:'flex', alignItems:'center', gap:8, background:'#f8fafc', borderRadius:8, padding:'4px 12px', border:'1px dashed #cbd5e0'}}>
                                                         <MapPin size={16} color="#64748b"/>
-                                                        <input type="text" style={{...styles.inputNoBorder, fontSize:'0.9rem', padding:'8px 0', background:'transparent'}} placeholder={`Lokasi Khusus Hari ${idx+1} (Cth: Lab Fisika)`} value={item.lokasi} onChange={e=>updateSeriesDate(idx, 'lokasi', e.target.value)} />
+                                                        <input maxLength={300} type="text" style={{...styles.inputNoBorder, fontSize:'0.9rem', padding:'8px 0', background:'transparent'}} placeholder={`Lokasi Khusus Hari ${idx+1} (Cth: Lab Fisika)`} value={item.lokasi} onChange={e=>updateSeriesDate(idx, 'lokasi', e.target.value)} />
                                                     </div>
                                                 </div>
                                             ))}
@@ -778,7 +771,7 @@ const RktProgramList = () => {
                                         <label style={styles.label}>Lokasi Utama / Tempat Kegiatan</label>
                                         <div style={styles.inputIconWrapper}>
                                             <MapPin size={18} color="#94a3b8" style={{marginLeft:16}}/>
-                                            <input style={styles.inputNoBorder} value={form.lokasi} onChange={e => setForm({...form, lokasi: e.target.value})} placeholder="Nama Gedung / Ruangan Utama"/>
+                                            <input maxLength={300} style={styles.inputNoBorder} value={form.lokasi} onChange={e => setForm({...form, lokasi: e.target.value})} placeholder="Nama Gedung / Ruangan Utama"/>
                                         </div>
                                     </div>
                                 </div>
@@ -790,7 +783,7 @@ const RktProgramList = () => {
                                         <label style={styles.label}>Dana yang Dibutuhkan (Rp) <span style={styles.req}>*</span></label>
                                         <div style={{...styles.inputIconWrapper, borderColor: '#3b82f6', boxShadow: '0 0 0 3px rgba(59,130,246,0.1)'}}>
                                             <div style={{background:'#eff6ff', padding:'14px 16px', color:'#2563eb', fontWeight:800, borderRight:'1px solid #bfdbfe'}}>Rp</div>
-                                            <input style={{...styles.inputNoBorder, fontSize: '1.2rem'}} value={form.estimasiBiayaStr} onChange={handleMoneyChange} placeholder="0"/>
+                                            <input maxLength={300} style={{...styles.inputNoBorder, fontSize: '1.2rem'}} value={form.estimasiBiayaStr} onChange={handleMoneyChange} placeholder="0"/>
                                         </div>
                                         {budgetLimit > 0 && (
                                             <div style={{display:'flex', justifyContent:'space-between', marginTop: 8, fontSize:'0.85rem', fontWeight:600, color:'#64748b', background:'#f8fafc', padding:'8px 12px', borderRadius:8}}>
@@ -803,7 +796,7 @@ const RktProgramList = () => {
                                         <label style={styles.label}>Target Sasaran Peserta</label>
                                         <div style={styles.inputIconWrapper}>
                                             <Users size={18} color="#94a3b8" style={{marginLeft:16}}/>
-                                            <input style={styles.inputNoBorder} value={form.targetPeserta} onChange={e => setForm({...form, targetPeserta: e.target.value})} placeholder="Contoh: 100 Mahasiswa Baru Poltek Nuklir"/>
+                                            <input maxLength={300} style={styles.inputNoBorder} value={form.targetPeserta} onChange={e => setForm({...form, targetPeserta: e.target.value})} placeholder="Contoh: 100 Mahasiswa Baru Poltek Nuklir"/>
                                         </div>
                                     </div>
                                     <div style={styles.formGroup}>
@@ -954,150 +947,5 @@ const styles = {
 };
 
 // CSS Injection
-const globalCss = `
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body { font-family: 'Inter', sans-serif; background: #f8fafc; overflow-x: hidden; width: 100%; margin: 0; padding: 0; }
-    
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-    
-    .spin { animation: spin 1s linear infinite; }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    @keyframes slideUp { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
-    
-    .table th { 
-        text-align: left !important; 
-        padding: 18px 24px !important; 
-        background: #f1f5f9 !important; /* Latar sedikit lebih gelap agar beda dengan isi */
-        color: #475569 !important; /* Teks lebih tegas */
-        font-size: 0.75rem !important; 
-        font-weight: 800 !important; 
-        text-transform: uppercase !important; /* Huruf kapital untuk penegasan */
-        border-bottom: 2px solid #cbd5e1 !important; /* Garis pembatas tebal di bawah judul */
-        letter-spacing: 0.05em; 
-        white-space: nowrap; 
-    }
-    .table th:last-child { 
-        text-align: center !important; 
-    }
-
-    /* --- STYLING ISI TABEL --- */
-    .table td { 
-        padding: 24px !important; /* Ruang bernapas antar baris yang lebih luas */
-        border-bottom: 1px solid #f1f5f9 !important; 
-        vertical-align: middle !important; 
-    }
-
-    /* --- TRIK ANTI-MEPET KIRI KANAN --- */
-    /* Memberi jarak ekstra khusus untuk sisi paling ujung tabel */
-    .table th:first-child, .table td:first-child {
-        padding-left: 32px !important;
-    }
-    .table th:last-child, .table td:last-child {
-        padding-right: 32px !important;
-    }
-    .table-row:hover { background-color: #f8fafc; transition: background-color 0.15s; }
-    .table-row:last-child td { border-bottom: none; }
-    .icon { opacity: 0.5; }
-
-    /* ========================================= */
-    /* ATURAN KHUSUS UNTUK HP DAN TABLET         */
-    /* ========================================= */
-    
-    @media (max-width: 1024px) {
-        div[style*="padding: 32px 24px"] { padding: 24px 16px !important; }
-        .table td { padding: 16px 12px; }
-    }
-
-    @media (max-width: 768px) {
-        /* Pangkas Padding Utama */
-        div[style*="padding: 32px 24px"] { padding: 16px 12px !important; padding-bottom: 80px !important; }
-        h1 { font-size: 1.6rem !important; }
-        
-        /* ---------------------------------------------------- */
-        /* 1. PERBAIKAN KARTU ANGGARAN (Lebar Penuh & Anti-Tabrak) */
-        /* ---------------------------------------------------- */
-        /* Buat pembungkus kartu menjadi penuh selebar layar */
-        header > div:last-child { width: 100% !important; }
-        header > div:last-child > div { max-width: 100% !important; }
-        
-        /* Susun teks Pagu & Telah Diplot menjadi atas-bawah */
-        header > div:last-child > div > div:first-child { 
-            flex-direction: column !important; 
-            align-items: flex-start !important; 
-            gap: 12px !important; 
-        }
-        header > div:last-child > div > div:first-child > div:last-child { 
-            text-align: left !important; 
-        }
-        
-        /* KUNCI: Pisahkan teks "Terpakai" dan "Sisa" agar ditumpuk vertikal */
-        header > div:last-child > div > div:last-child {
-            flex-direction: column !important;
-            align-items: flex-start !important;
-            gap: 6px !important;
-        }
-
-        /* ---------------------------------------------------- */
-        /* 2. PERBAIKAN TOMBOL & FILTER (Lebar Penuh 100%)      */
-        /* ---------------------------------------------------- */
-        .controlsArea > div:nth-child(2) { 
-            flex-direction: column !important; 
-            align-items: stretch !important; 
-            gap: 16px !important;
-        }
-        .controlsArea > div:nth-child(2) > div { width: 100% !important; }
-        .controlsArea select { flex: 1 1 100% !important; }
-
-        /* ---------------------------------------------------- */
-        /* 3. SULAP TABEL MENJADI KARTU (Mobile Friendly Table) */
-        /* ---------------------------------------------------- */
-        div[style*="overflow-x: auto"] { 
-            background: transparent !important; 
-            border: none !important; 
-            box-shadow: none !important; 
-            padding: 0 !important; 
-        }
-        table { min-width: 0 !important; width: 100% !important; display: block; }
-        thead { display: none !important; } 
-        tbody { display: flex; flex-direction: column; gap: 16px; width: 100%; }
-        
-        .table-row { 
-            display: flex !important; 
-            flex-direction: column !important; 
-            background: white !important; 
-            padding: 16px !important; 
-            border-radius: 16px !important; 
-            border: 1px solid #e2e8f0 !important; 
-            box-shadow: 0 4px 6px rgba(0,0,0,0.02) !important; 
-        }
-        .table-row td { 
-            display: block !important; 
-            padding: 12px 0 !important; 
-            border-bottom: 1px dashed #e2e8f0 !important; 
-            width: 100% !important;
-            box-sizing: border-box;
-        }
-        .table-row td:last-child { 
-            border-bottom: none !important; 
-            display: flex !important; 
-            justify-content: flex-end !important; 
-            padding-bottom: 0 !important; 
-            margin-top: 4px !important;
-        }
-
-        /* ---------------------------------------------------- */
-        /* 4. PENYESUAIAN PADDING FORM MODAL                    */
-        /* ---------------------------------------------------- */
-        div[style*="padding: 32px"] { padding: 20px 16px !important; } 
-        div[style*="padding: 24px 32px"] { padding: 16px !important; }
-        div[style*="padding: 20px 32px"] { padding: 16px !important; } 
-        div[style*="justify-content: flex-end"] { justify-content: flex-start !important; width: 100%; }
-    }
-`;
 
 export default RktProgramList;

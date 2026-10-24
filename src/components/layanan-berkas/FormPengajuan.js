@@ -6,6 +6,10 @@ import { db } from '../../firebase/firebaseConfig';
 import { collection, onSnapshot, query, orderBy, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { logActivity } from '../../utils/logActivity';
 import { isSafeUrl } from '../../utils/isSafeUrl';
+import { reportSnapshotError } from '../../utils/snapshotError';
+import { notify } from '../../utils/notify';
+import InlineCss from '../common/InlineCss';
+import { INLINE_CSS_1 } from './FormPengajuan.styles';
 
 // Generator ticketId. PERBAIKAN KEAMANAN: format lama (`BEM-tahun-5digit-terakhir-timestamp`)
 // cuma punya ~100.000 kemungkinan per tahun dan berbasis waktu submit (mudah ditebak/diarahkan
@@ -47,12 +51,12 @@ const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
         const selectedFile = e.target.files[0];
         if (selectedFile) {
             if (!ALLOWED_FILE_TYPES.includes(selectedFile.type)) {
-                alert("Tipe file tidak didukung! Gunakan PDF, Word, Excel, atau PPT.");
+                notify("Tipe file tidak didukung! Gunakan PDF, Word, Excel, atau PPT.");
                 e.target.value = '';
                 return;
             }
             if (selectedFile.size > 5 * 1024 * 1024) {
-                alert("Ukuran file terlalu besar (Maks 5MB). Silakan gunakan opsi 'Gunakan Tautan'.");
+                notify("Ukuran file terlalu besar (Maks 5MB). Silakan gunakan opsi 'Gunakan Tautan'.");
                 e.target.value = '';
                 return;
             }
@@ -99,7 +103,7 @@ const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
                 </>
             ) : (
                 <>
-                    <input name={field.fieldName} value={(value && value.startsWith('data:')) ? '' : value || ''} onChange={onLinkChange} placeholder="Tempelkan link Google Drive di sini" style={inputStyle} />
+                    <input maxLength={500} name={field.fieldName} value={(value && value.startsWith('data:')) ? '' : value || ''} onChange={onLinkChange} placeholder="Tempelkan link Google Drive di sini" style={inputStyle} />
                     <p style={helperTextStyle}>Untuk file besar. Pastikan akses diatur ke "Siapa saja yang memiliki link".</p>
                     {/* PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): peringatan langsung
                         saat mengetik tautan yang tidak aman (bukan http/https, mis. skema
@@ -142,7 +146,7 @@ const FormPengajuan = () => {
             fields.forEach(field => { initialData[field.fieldName] = field.defaultValue || ''; });
             setFormData(initialData);
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/FormPengajuan'); setLoading(false); });
         return () => unsubscribe();
     }, []);
 
@@ -281,18 +285,7 @@ const FormPengajuan = () => {
 
     return (
         <div style={formContainerStyle}>
-            <style>{`
-                .fp-progress-step { width: 35px; height: 35px; border-radius: 50%; }
-                .fp-progress-line { top: 17px; left: 17px; right: 17px; }
-                .fp-confirm-row { grid-template-columns: 180px 1fr; }
-                @media (max-width: 480px) {
-                    .fp-confirm-row { grid-template-columns: 1fr; row-gap: 2px; }
-                }
-                @media (max-width: 360px) {
-                    .fp-progress-step { width: 28px; height: 28px; font-size: 13px; }
-                    .fp-progress-line { top: 13px; left: 13px; right: 13px; }
-                }
-            `}</style>
+            <InlineCss css={INLINE_CSS_1} />
             <div style={formHeaderStyle}><h2 style={{ margin: 0 }}>Pengumpulan Berkas Administrasi</h2></div>
             <div style={{ backgroundColor: 'white', padding: '20px', borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
                 <div style={progressBarStyle}>

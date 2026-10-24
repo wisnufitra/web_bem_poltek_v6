@@ -10,10 +10,12 @@ import { BarChart2, Users, UserCheck, Percent, ArrowLeft, Loader2, ShieldX, Lock
 // untuk fitur "Pratinjau Publik" (2026-07-29), lihat isPreviewEligible di bawah.
 import { useAdmin } from '../layouts/AdminLayout';
 import { hasilRef, buildTally } from '../utils/evotingV2';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 // --- CSS Injection (Dipindahkan ke luar komponen agar tidak terjadi re-render leak) ---
 // Di dalam src/pages/HasilPemilihan.js, pastikan CSS Injection-nya menggunakan ini:
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     
@@ -228,7 +230,7 @@ const HasilPemilihan = () => {
                 });
                 setEventList(eventsData);
                 setLoading(false);
-            });
+            }, (error) => { reportSnapshotError(error, 'pages/HasilPemilihan'); setLoading(false); });
             return () => unsubscribe();
         }
     }, [eventId]);

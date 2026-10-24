@@ -35,7 +35,7 @@ const SearchForm = ({ onSearch, loading }) => {
             <form onSubmit={handleSubmit} className="search-form">
                 <div className="input-with-icon">
                     <Hash size={20} className="input-icon" />
-                    <input
+                    <input maxLength={300}
                         type="text"
                         value={ticketCode}
                         onChange={(e) => setTicketCode(e.target.value)}

@@ -1,6 +1,7 @@
 // src/pages/Terms.js
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 const Terms = () => {
   return (
@@ -131,7 +132,7 @@ const styles = {
     },
 };
 
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   a[style*="backgroundColor: '#1d4ed8'"]:hover {

@@ -6,9 +6,10 @@ import { collection, getDocs, query, orderBy } from 'firebase/firestore';
 import { useAdmin } from '../layouts/AdminLayout';
 import { Search, ChevronDown, CalendarX, Box, FileText, Vote, BarChart2, Clock } from 'lucide-react';
 import poltekLogo from '../assets/logo-poltek.png';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 // --- CSS Injection (Dipindahkan ke luar komponen) ---
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     
@@ -308,7 +309,7 @@ const DaftarPemilihan = () => {
             <div className="daftar-container">
                 {/* Hero Section */}
                 <div className="hero-section">
-                    <img src={poltekLogo} alt="Logo Poltek Nuklir" className="hero-logo" />
+                    <img loading="lazy" decoding="async" src={poltekLogo} alt="Logo Poltek Nuklir" className="hero-logo" />
                     <h1 className="main-heading">Portal Pemilihan Resmi</h1>
                     <p className="sub-heading">
                         Selamat datang, <strong>{profil?.namaTampilan || 'Mahasiswa'}</strong>. Pantau jadwal, akses bilik suara, atau tinjau rekapitulasi data pemilihan secara presisi dan transparan.
@@ -329,7 +330,7 @@ const DaftarPemilihan = () => {
                 <div className="filter-container">
                     <div className="search-wrapper">
                         <Search size={20} className="search-icon" />
-                        <input 
+                        <input maxLength={300} 
                             className="search-input" 
                             placeholder="Cari berdasarkan nama event atau ormawa..." 
                             value={searchTerm} 

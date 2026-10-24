@@ -4,6 +4,9 @@ import { safeHref } from '../../utils/safeUrl';
 import { db } from '../../firebase/firebaseConfig';
 import { collection, query, getDoc, doc, onSnapshot, orderBy } from "firebase/firestore";
 import { isSafeUrl } from '../../utils/isSafeUrl';
+import { reportSnapshotError } from '../../utils/snapshotError';
+import InlineCss from '../common/InlineCss';
+import { INLINE_CSS_1 } from './LacakStatus.styles';
 
 /**
  * Komponen untuk halaman "SI-LAKAS" dengan tampilan timeline visual yang disempurnakan.
@@ -29,7 +32,7 @@ const LacakStatus = () => {
         const q = query(collection(db, "submissionFormFields"), orderBy("position", "asc"));
         const unsubscribe = onSnapshot(q, (snapshot) => {
             setFormFields(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        });
+        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/LacakStatus'); });
         return () => unsubscribe();
     }, []);
 
@@ -101,21 +104,12 @@ const LacakStatus = () => {
 
     return (
         <div style={containerStyle}>
-            <style>{`
-                .ls-card { padding: 30px; }
-                .ls-doc-row { display: flex; align-items: flex-start; }
-                .ls-doc-label { width: 200px; flex-shrink: 0; }
-                @media (max-width: 480px) {
-                    .ls-card { padding: 16px; }
-                    .ls-doc-row { flex-direction: column; }
-                    .ls-doc-label { width: auto; margin-bottom: 4px; }
-                }
-            `}</style>
+            <InlineCss css={INLINE_CSS_1} />
             <div className="ls-card" style={cardStyle}>
                 <h2 style={{ textAlign: 'center', color: '#00092f', marginTop: 0 }}>Lacak Status Pengajuan</h2>
                 <p style={{textAlign: 'center', color: '#666', marginBottom: '30px'}}>Masukkan nomor tiket yang Anda dapatkan setelah melakukan pengajuan.</p>
                 <form onSubmit={handleSearch} style={{ display: 'flex', gap: '10px', marginBottom: '30px', flexWrap: 'wrap' }}>
-                    <input type="text" value={ticketId} onChange={(e) => setTicketId(e.target.value)} placeholder="Contoh: BEM-2026-A1B2C" style={{ flexGrow: 1, minWidth: '150px', padding: '12px', borderRadius: '6px', border: '1px solid #ccc', fontSize: '15px' }} />
+                    <input maxLength={300} type="text" value={ticketId} onChange={(e) => setTicketId(e.target.value)} placeholder="Contoh: BEM-2026-A1B2C" style={{ flexGrow: 1, minWidth: '150px', padding: '12px', borderRadius: '6px', border: '1px solid #ccc', fontSize: '15px' }} />
                     <button type="submit" style={{ padding: '12px 22px', backgroundColor: '#00092f', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }} disabled={loading}>{loading ? 'Mencari...' : 'Lacak'}</button>
                 </form>
             </div>

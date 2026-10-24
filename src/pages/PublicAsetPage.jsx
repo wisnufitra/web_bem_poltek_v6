@@ -150,7 +150,7 @@ const PublicAsetPage = () => {
                 <div className="card filter-card">
                     <div className="input-with-icon search-bar">
                         <Search size={18} />
-                        <input 
+                        <input maxLength={300} 
                             type="text" 
                             placeholder="Cari nama atau kode aset..." 
                             className="input" 
@@ -203,7 +203,7 @@ const PublicAsetPage = () => {
                             <Link to={`/keterbukaan-informasi/inventaris/${item.id}`} key={item.id} className="card asset-card">
                                 <div className="asset-card-image">
                                     {item.images && item.images[0] ? (
-                                        <img src={item.images[0]} alt={item.namaAset} />
+                                        <img loading="lazy" decoding="async" src={item.images[0]} alt={item.namaAset} />
                                     ) : (
                                         <div className="image-placeholder">
                                             <span className="initials-placeholder">{initials}</span>

@@ -1,0 +1,115 @@
+# CI: dijalankan pada setiap push/PR ke main. Menjaga hal-hal yang dulu hanya dijaga manual:
+#  - lint tanpa peringatan, tes unit, dan build produksi
+#  - 156 skenario Firestore Security Rules (wajib hijau bila firestore.rules berubah)
+# Uji end-to-end browser (alur e-voting, stabilitas, penjelajah rute) memakai emulator dan browser sungguhan;
+# dijalankan manual lewat "Run workflow" (job `e2e` di bawah) karena lebih lama.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: 'Jalankan juga uji end-to-end (lebih lama)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Lint, tes unit, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Lint (0 peringatan)
+        run: npm run lint
+      - name: Tes unit
+        run: npm run test:ci
+      - name: Build produksi
+        run: npm run build
+
+  rules:
+    name: Uji Firestore Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tests/package.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Pasang dependensi uji
+        working-directory: tests
+        run: npm install --no-audit --no-fund
+      - name: Jalankan uji rules
+        working-directory: tests
+        run: npm run rules
+
+  e2e:
+    name: Uji end-to-end (manual)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_e2e }}
+    needs: [app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BROWSER_PATH: /usr/bin/chromium-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sudo apt-get update && sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+      - run: npm ci
+      - name: Build mode emulator
+        env:
+          REACT_APP_USE_EMULATORS: 'true'
+          REACT_APP_EMU_FIRESTORE_PORT: '8090'
+          BUILD_PATH: ${{ runner.temp }}/build_e2e
+        run: npm run build
+      - name: Dependensi uji
+        working-directory: tests
+        run: npm install --no-audit --no-fund
+      - name: Jalankan emulator + server + seluruh uji
+        working-directory: tests
+        env:
+          ROOT: ${{ runner.temp }}/build_e2e
+          FB_JSON: ../firebase.json
+          CSP_CONNECT_EXTRA: 'http://127.0.0.1:* ws://127.0.0.1:*'
+        run: |
+          set -e
+          (npx firebase emulators:start --only auth,firestore --project bem-poltek --config e2e/firebase.json > emu.log 2>&1 &)
+          (node e2e/serve.js > serve.log 2>&1 &)
+          for i in $(seq 1 60); do grep -q "All emulators ready" emu.log && break; sleep 2; done
+          node e2e/seed.js && node e2e/flow.js
+          node e2e/seed.js && node e2e/stability.js
+          node e2e/seed.js && node e2e/tahap5.js
+          node e2e/seed.js && node e2e/publikasi.js
+          node e2e/seed.js && node e2e/crawl.js
+      - name: Simpan tangkapan layar
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shots
+          path: tests/shots_crawl
+          if-no-files-found: ignore

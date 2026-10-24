@@ -21,6 +21,9 @@ import {
   Activity,
 } from 'lucide-react';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { notify } from '../utils/notify';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 // --- Komponen UI Pendukung ---
 const LoadingSpinner = () => (
@@ -76,11 +79,11 @@ const AdminHistori = () => {
                         if (userData.role_global === 'master') {
                             setIsMaster(true);
                         } else {
-                            alert("Akses Ditolak: Halaman ini hanya untuk Master Admin.");
+                            notify("Akses Ditolak: Halaman ini hanya untuk Master Admin.");
                             navigate('/admin');
                         }
                     }
-                });
+                }, (error) => { reportSnapshotError(error, 'pages/AdminHistori'); });
             } else { navigate('/login'); }
         });
 
@@ -92,7 +95,7 @@ const AdminHistori = () => {
             const users = [...new Set(list.map(item => item.oleh))].filter(Boolean);
             setUniqueUsers(users);
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminHistori'); setLoading(false); });
 
         return () => {
             unsubscribeAuth();
@@ -224,7 +227,7 @@ const AdminHistori = () => {
                     <div className="filter-grid">
                         <div className="input-group">
                             <Search size={18} className="input-icon" />
-                            <input placeholder="Cari aksi atau pengguna..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                            <input maxLength={300} placeholder="Cari aksi atau pengguna..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                         </div>
                         <div className="input-group">
                             <Users size={18} className="input-icon" />
@@ -307,9 +310,9 @@ const AdminHistori = () => {
                     {/* Pagination */}
                     {totalPages > 1 && (
                         <div style={styles.pagination}>
-                            <button onClick={() => setCurrentPage(p => p - 1)} disabled={currentPage === 1} className="page-nav"><ChevronLeft size={18}/></button>
+                            <button aria-label="Sebelumnya" onClick={() => setCurrentPage(p => p - 1)} disabled={currentPage === 1} className="page-nav"><ChevronLeft size={18}/></button>
                             <span style={{ fontSize: '0.9rem', color: '#64748b' }}>Halaman <strong>{currentPage}</strong> dari {totalPages}</span>
-                            <button onClick={() => setCurrentPage(p => p + 1)} disabled={currentPage === totalPages} className="page-nav"><ChevronRight size={18}/></button>
+                            <button aria-label="Berikutnya" onClick={() => setCurrentPage(p => p + 1)} disabled={currentPage === totalPages} className="page-nav"><ChevronRight size={18}/></button>
                         </div>
                     )}
                 </div>
@@ -338,7 +341,7 @@ const styles = {
     emptyState: { textAlign: 'center', padding: '60px 20px' },
 };
 
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     .histori-page { background-color: #f8fafc; min-height: 100vh; padding: 32px 16px; }
     .histori-container { max-width: 1200px; margin: 0 auto; }

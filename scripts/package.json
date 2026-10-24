@@ -1,0 +1,19 @@
+{
+  "name": "bem-poltek-scripts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Skrip operasional (cadangan/pemulihan Firestore). Terpisah dari dependensi aplikasi.",
+  "scripts": {
+    "backup": "node backup-firestore.js",
+    "backup:hitung": "node backup-firestore.js --hitung",
+    "restore": "node restore-firestore.js",
+    "test": "node codec.test.js",
+    "test:roundtrip": "firebase emulators:exec --only firestore --project demo-bem \"node roundtrip.test.js\""
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  },
+  "devDependencies": {
+    "firebase-tools": "^13.35.1"
+  }
+}

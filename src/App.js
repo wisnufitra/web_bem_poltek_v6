@@ -8,6 +8,8 @@ import Footer from "./components/Footer";
 import ScrollToTop from "./components/ScrollToTop";
 import ErrorBoundary from "./components/ErrorBoundary";
 import LoadingSpinner from "./components/LoadingSpinner";
+import NotifyHost from "./components/common/NotifyHost";
+import DataErrorBanner from "./components/common/DataErrorBanner";
 
 import LayananBerkasLayout from './components/layanan-berkas/LayananBerkasLayout';
 import PortalLayanan from './components/layanan-berkas/PortalLayanan';
@@ -208,7 +210,15 @@ const AppContent = () => {
     return () => { unsubscribe(); stop(); };
   }, [navigate]);
 
-  useEffect(() => listenForAuthChange(), []);
+  // Logout di tab lain -> tab ini ikut keluar (komputer bersama). Layar kiosk TPS (/voting, /evoting) dikecualikan:
+  // di sana petugas bisa sedang melayani pemilih.
+  useEffect(() => listenForAuthChange(() => {
+    if (/^\/(evoting|voting)\//.test(window.location.pathname)) return;
+    if (!auth.currentUser) return;
+    signOut(auth).then(() => {
+      navigate('/login', { state: { noticeMessage: 'Anda telah keluar dari tab lain, jadi sesi di tab ini juga diakhiri.' } });
+    });
+  }), [navigate]);
 
   return (
     <main style={{ flex: 1, paddingTop: "65px" }}>
@@ -364,6 +374,10 @@ const AppWrapper = () => {
       </div>
 
       {!hideGlobalNavFooter && <Footer />}
+
+      {/* Host notifikasi (toast + dialog konfirmasi) dan banner error data: satu kali untuk seluruh aplikasi */}
+      <NotifyHost />
+      <DataErrorBanner />
     </div>
   );
 };

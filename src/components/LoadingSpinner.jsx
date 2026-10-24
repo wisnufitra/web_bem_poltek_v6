@@ -1,5 +1,6 @@
 import React from 'react';
 import logoPoltek from '../assets/logo-poltek.png'; // Pastikan path ini benar
+import InlineCss from './common/InlineCss';
 
 const LoadingSpinner = () => {
     const spinnerOverlayStyle = {
@@ -41,9 +42,9 @@ const LoadingSpinner = () => {
 
     return (
         <>
-            <style>{keyframes}</style>
+            <InlineCss css={keyframes} />
             <div style={spinnerOverlayStyle}>
-                <img src={logoPoltek} alt="Loading..." style={spinnerStyle} />
+                <img loading="lazy" decoding="async" src={logoPoltek} alt="Loading..." style={spinnerStyle} />
             </div>
         </>
     );

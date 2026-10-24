@@ -261,7 +261,7 @@ const KelolaPeminjamanSC = () => {
                 <div className={`notification-popup ${notification.type} ${notification.closing ? 'closing' : ''}`}>
                     <NotificationIcon type={notification.type} />
                     <span>{notification.message}</span>
-                    <button onClick={handleCloseNotification} className="notification-close-btn"><X size={18}/></button>
+                    <button aria-label="Tutup" onClick={handleCloseNotification} className="notification-close-btn"><X size={18}/></button>
                 </div>
             )}
             
@@ -289,7 +289,7 @@ const KelolaPeminjamanSC = () => {
                             <div className="search-form">
                                 <div className="input-with-icon">
                                     <Hash size={20} className="input-icon" />
-                                    <input
+                                    <input maxLength={300}
                                         type="text"
                                         value={ticketCode}
                                         onChange={(e) => setTicketCode(e.target.value)}
@@ -320,15 +320,15 @@ const KelolaPeminjamanSC = () => {
                             <form onSubmit={handleUpdate} className="modern-form">
                                 <div className="form-group">
                                     <label><MapPin size={18}/> <span>Lokasi Peminjaman</span></label>
-                                    <input type="text" value={bookingData.lokasi} className="modern-input" disabled />
+                                    <input maxLength={300} type="text" value={bookingData.lokasi} className="modern-input" disabled />
                                 </div>
                                 <div className="form-group">
                                     <label><Users size={18}/> <span>Nama Penanggung Jawab</span></label>
-                                    <input type="text" value={bookingData.nama} className="modern-input" disabled />
+                                    <input maxLength={300} type="text" value={bookingData.nama} className="modern-input" disabled />
                                 </div>
                                 <div className="form-group">
                                     <label><Briefcase size={18}/> <span>Organisasi / Keperluan</span></label>
-                                    <input type="text" value={bookingData.organisasi} className="modern-input" disabled />
+                                    <input maxLength={300} type="text" value={bookingData.organisasi} className="modern-input" disabled />
                                 </div>
                                 
                                 <div className="divider"></div>

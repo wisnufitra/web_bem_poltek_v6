@@ -15,6 +15,9 @@ import {
     BookOpenCheck, MessageCircle, UploadCloud, Mail, House, PieChart,
     ListChecks, Box, BarChart3, Megaphone, Clock3, ShieldAlert, Search
 } from 'lucide-react';
+import { notify } from '../utils/notify';
+import { createStyleElement } from '../utils/cspSafeStyle';
+import { broadcastAuthChange } from '../utils/authSync';
 
 const AdminContext = createContext();
 export const useAdmin = () => useContext(AdminContext);
@@ -187,7 +190,7 @@ const AdminLayout = () => {
 
     useEffect(() => {
         if (sysConfig?.isSystemMaintenance && profil && profil.role_global !== 'master') {
-            alert("Sistem sedang dalam perbaikan (Maintenance).");
+            notify("Sistem sedang dalam perbaikan (Maintenance).");
             signOut(auth).then(() => navigate("/login"));
         }
         if (profil) setLoading(false);
@@ -377,6 +380,19 @@ const AdminLayout = () => {
         { to: 'hasil-pemilihan', text: 'Hasil Pemilihan', icon: <BarChart3 size={20} /> },
     ];
 
+    // Judul header mengikuti halaman yang dibuka (dulu tulisan "Dashboard" tetap di semua halaman)
+    const adminPath = location.pathname.replace(/^\/admin\/?/, '').replace(/\/$/, '');
+    const EXTRA_TITLES = {
+        '': 'Ringkasan',
+        'perencanaan-rkt/input-program': 'Input Program Kerja',
+        'request-pemilihan': 'Ajukan Pemilihan',
+    };
+    const knownLinks = [...linksUtama, ...menuBemWebsite, ...menuBemTransparansi, ...menuBemBirokrasi, ...linksManajemenKM, ...menuMaster, ...menuAkademik, ...menuPanitiaEVoting, ...menuEVotingPublik];
+    const pageTitle = EXTRA_TITLES[adminPath]
+        || (knownLinks.find((l) => l.to === adminPath) || knownLinks.find((l) => adminPath.startsWith(l.to + '/')) || {}).text
+        || (adminPath.startsWith('hasil-pemilihan') ? 'Hasil Pemilihan' : 'Panel Admin');
+    useEffect(() => { document.title = pageTitle + ' | Panel Admin BEM'; }, [pageTitle]);
+
     const switchRole = (index) => {
         setActiveRoleIndex(index);
         setIsRoleDropdownOpen(false);
@@ -455,7 +471,7 @@ const AdminLayout = () => {
             </div>
         );
     };
-    const handleLogout = () => { setSidebarOpen(false); signOut(auth).then(() => navigate("/login")); };
+    const handleLogout = () => { setSidebarOpen(false); signOut(auth).then(() => { broadcastAuthChange('logout'); navigate("/login"); }); };
 
     // --- LAYAR KHUSUS: Akun mahasiswa menunggu persetujuan admin ---
     // Ditampilkan sebagai pengganti alert()+logout paksa. User tetap login
@@ -570,7 +586,7 @@ const AdminLayout = () => {
 
                     <div className="admin-menu-search">
                         <Search size={15} className="admin-menu-search-icon" />
-                        <input
+                        <input maxLength={300}
                             type="text"
                             placeholder="Cari menu..."
                             value={menuSearch}
@@ -642,8 +658,8 @@ const AdminLayout = () => {
 
                 <div style={styles.mainContainer} className="admin-main-container">
                     <header style={styles.mobileHeader} className="admin-mobile-header">
-                        <button style={styles.hamburgerButton} onClick={() => setSidebarOpen(true)}><Menu size={28} /></button>
-                        <span style={styles.mobileHeaderText}>Dashboard</span>
+                        <button style={styles.hamburgerButton} onClick={() => setSidebarOpen(true)} aria-label="Buka menu admin"><Menu size={28} /></button>
+                        <span style={styles.mobileHeaderText} data-testid="admin-page-title">{pageTitle}</span>
                         <div style={{marginLeft: 'auto'}}>
                             <NotificationBell profil={profil ? { ...profil, uid: profil.uid || auth.currentUser?.uid } : null} />
                         </div>
@@ -671,7 +687,7 @@ const AdminLayout = () => {
 // di kedua sisi berebut menang di cascade, menyebabkan gejala "style dari bagian lain nyangkut/
 // telat berubah" yang dilaporkan user. Semua nama class generik di sini diberi prefix
 // `admin-` (kecuali yang sudah aman: `.admin-layout`/`.admin-sidebar`/`.admin-content`).
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     .admin-layout { display: flex; min-height: 100vh; background-color: #f8fafc; }

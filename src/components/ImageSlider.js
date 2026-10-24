@@ -31,7 +31,7 @@ const ImageSlider = ({ images }) => {
         <div style={sliderStyles}>
             {images.length > 1 && <div style={leftArrowStyles} onClick={goToPrevious}>&#10094;</div>}
             {images.length > 1 && <div style={rightArrowStyles} onClick={goToNext}>&#10095;</div>}
-            <img src={images[currentIndex]} alt={`Slide ${currentIndex + 1}`} style={imageStyles} />
+            <img loading="lazy" decoding="async" src={images[currentIndex]} alt={`Slide ${currentIndex + 1}`} style={imageStyles} />
             {images.length > 1 && <div style={counterStyles}>{currentIndex + 1} / {images.length}</div>}
         </div>
     );

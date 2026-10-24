@@ -41,6 +41,12 @@ async function newPage(label) {
     }
   });
   page.on('dialog', (d) => d.accept().catch(() => {}));
+  // confirm() bawaan sudah diganti dialog aplikasi (NotifyHost, pembungkus [data-notify-confirm]): setujui otomatis seperti dulu.
+  // Dialog lain (ConfirmDialog biasa milik halaman) TIDAK ikut tersentuh karena selektor ini spesifik.
+  await page.addLocatorHandler(
+    page.locator('[data-notify-confirm] .cd-btn-danger, [data-notify-confirm] .cd-btn-primary'),
+    async (btn) => { await btn.click(); }
+  );
   return { ctx, page };
 }
 
@@ -316,6 +322,13 @@ const events = async () => (await admin.collection('pemilihan_events').get()).do
       await shot(page, 'E1_ringkasan');
       const txt = await page.locator('body').innerText();
       if (!/3/.test(txt)) throw new Error('angka 3 tidak terlihat');
+    });
+    await step('E1b KPU mengunduh Berita Acara PDF (jsPDF + autoTable) yang valid', async () => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: /Unduh Berita Acara/ }).click()]);
+      const buf = require('fs').readFileSync(await dl.path());
+      if (buf.slice(0, 5).toString() !== '%PDF-') throw new Error('bukan berkas PDF: ' + buf.slice(0, 12).toString());
+      if (buf.length < 8000) throw new Error('PDF terlalu kecil: ' + buf.length + ' B');
+      return `${dl.suggestedFilename()} ${buf.length} B`;
     });
     await step('E2 KPU tidak bisa mereset suara setelah bilik dibuka (pesan jelas)', async () => {
       await page.goto(`${BASE}/admin/evoting/${state.eventId}/pengaturan`);

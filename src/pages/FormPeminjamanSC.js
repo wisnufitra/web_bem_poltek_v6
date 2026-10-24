@@ -36,6 +36,7 @@ import {
 import EventDetailModal from './EventDetailModal';
 import { generateTicketCode, generatePublicId } from '../utils/scTicket';
 import './FormPeminjamanSC.css';
+import { reportSnapshotError } from '../utils/snapshotError';
 
 // Konfigurasi awal untuk 'react-big-calendar'
 const locales = { 'id': id };
@@ -92,7 +93,7 @@ const InfoModal = ({ isOpen, onClose, configData }) => {
                         <Info size={24} />
                     </div>
                     <h2>{configData.infoJudul || 'Informasi Peminjaman'}</h2>
-                    <button onClick={onClose} className="close-btn"><X size={24}/></button>
+                    <button aria-label="Tutup" onClick={onClose} className="close-btn"><X size={24}/></button>
                 </div>
                 <div className="info-modal-body">
                     {renderWithLineBreaks(configData.infoKonten)}
@@ -132,7 +133,17 @@ const FormPeminjamanSC = () => {
     // (lihat src/utils/wibTime.js) supaya tidak salah pada perangkat yang timezone-nya bukan WIB.
     const hariIni = getWIBDateString();
     const [configData, setConfigData] = useState({});
-    const [showInfoModal, setShowInfoModal] = useState(true);
+    // Modal info hanya muncul bila admin mengisi konten info, dan sekali per sesi browser (bukan di setiap kunjungan).
+    const [showInfoModal, setShowInfoModal] = useState(false);
+    useEffect(() => {
+        if (!String(configData.infoKonten || '').trim()) return;
+        try { if (sessionStorage.getItem('sc_info_seen') === '1') return; } catch (e) { /* penyimpanan diblokir: tetap tampilkan */ }
+        setShowInfoModal(true);
+    }, [configData.infoKonten]);
+    const closeInfoModal = () => {
+        setShowInfoModal(false);
+        try { sessionStorage.setItem('sc_info_seen', '1'); } catch (e) { /* abaikan */ }
+    };
     const [narahubung, setNarahubung] = useState({ nomor: '', template: '' });
     const [notification, setNotification] = useState({ show: false, message: '', type: 'success', closing: false });
     const notificationTimerRef = useRef(null);
@@ -246,12 +257,12 @@ const FormPeminjamanSC = () => {
             } else {
                 setFormLoading(false);
             }
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC'); setFormLoading(false); }));
 
         const locationRef = doc(db, "pengaturan", "lokasiPeminjaman");
         unsubscribers.push(onSnapshot(locationRef, (doc) => {
             if (doc.exists()) setLokasiOptions(doc.data().options || []);
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC'); }));
 
         const orgRef = doc(db, "master_metadata", "organization_structure");
         unsubscribers.push(onSnapshot(orgRef, (docSnap) => {
@@ -265,7 +276,7 @@ const FormPeminjamanSC = () => {
                     setOrgOptions(names);
                 }
             }
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC'); }));
         
         // PERBAIKAN KEAMANAN (KEBOCORAN PII): kalender publik dulu membaca collection privat
         // `peminjamanSC` (data lengkap termasuk nama PIC & nomor HP) dan men-spread SELURUH
@@ -274,9 +285,27 @@ const FormPeminjamanSC = () => {
         // `peminjamanSC_public` yang HANYA berisi field non-PII, dan HANYA field spesifik itu
         // yang diambil (tidak pernah spread mentah), supaya PII tidak mungkin ikut ke state ini
         // meskipun suatu saat collection publik ini kebobolan berisi field tambahan.
-        const bookingsQuery = query(collection(db, "peminjamanSC_public"), where("status", "==", "aktif"));
-        unsubscribers.push(onSnapshot(bookingsQuery, (snapshot) => {
-            const jadwalDariDB = snapshot.docs.map(doc => {
+
+        return () => unsubscribers.forEach(unsub => unsub());
+    }, []);
+    
+
+    // Kalender publik: dengarkan HANYA booking di sekitar bulan yang sedang dilihat (bulan sebelumnya s/d bulan berikutnya).
+    // Dulu: SEMUA booking aktif sepanjang masa di setiap kunjungan -> pembacaan Firestore (kuota Spark 50 rb/hari) tumbuh terus.
+    // Rentang tanggal memakai satu field (index otomatis); status 'aktif' disaring di klien.
+    const visibleMonth = `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(2, '0')}`;
+    useEffect(() => {
+        const [y, m] = visibleMonth.split('-').map(Number);
+        const pad = (n) => String(n).padStart(2, '0');
+        const from = new Date(y, m - 2, 1);
+        const to = new Date(y, m + 1, 0);
+        const bookingsQuery = query(
+            collection(db, "peminjamanSC_public"),
+            where("tanggal", ">=", `${from.getFullYear()}-${pad(from.getMonth() + 1)}-01`),
+            where("tanggal", "<=", `${to.getFullYear()}-${pad(to.getMonth() + 1)}-${pad(to.getDate())}`)
+        );
+        return onSnapshot(bookingsQuery, (snapshot) => {
+            const jadwalDariDB = snapshot.docs.filter(d => d.data().status === 'aktif').map(doc => {
                 const docData = doc.data();
                 return {
                     id: doc.id,
@@ -296,11 +325,9 @@ const FormPeminjamanSC = () => {
                 };
             });
             setBemEvents(jadwalDariDB);
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC#kalender'); });
+    }, [visibleMonth]);
 
-        return () => unsubscribers.forEach(unsub => unsub());
-    }, []);
-    
     const { lokasi: cekLokasi, tanggal: cekTanggal, waktuMulai: cekMulai, waktuSelesai: cekSelesai } = formData;
     useEffect(() => {
         const lokasi = cekLokasi, tanggal = cekTanggal, waktuMulai = cekMulai, waktuSelesai = cekSelesai;
@@ -397,7 +424,7 @@ const FormPeminjamanSC = () => {
                     
                     {formData.organisasi === 'Lainnya' && (
                         <div style={{ marginTop: '12px', animation: 'modalFadeIn 0.3s' }}>
-                            <input 
+                            <input maxLength={300} 
                                 type="text" 
                                 className="modern-input"
                                 placeholder="Ketik nama organisasi..."
@@ -716,14 +743,14 @@ const FormPeminjamanSC = () => {
                 <div className={`notification-popup ${notification.type} ${notification.closing ? 'closing' : ''}`}>
                     <NotificationIcon type={notification.type} />
                     <span>{notification.message}</span>
-                    <button onClick={handleCloseNotification} className="notification-close-btn">
+                    <button aria-label="Tutup" onClick={handleCloseNotification} className="notification-close-btn">
                         <X size={20}/>
                     </button>
                 </div>
             )}
             <InfoModal 
                 isOpen={showInfoModal} 
-                onClose={() => setShowInfoModal(false)} 
+                onClose={closeInfoModal}
                 configData={configData}
             />
             <header className="page-header-premium">

@@ -4,8 +4,10 @@ import React, { useState, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { CheckCircle, Copy, Check, Calendar, User, MapPin, Clock, Download, ChevronRight, Loader, Ticket, Info } from 'lucide-react';
 import html2canvas from 'html2canvas';
+import { html2canvasOnClone } from '../utils/cspSafeStyle';
 import { QRCodeSVG } from 'qrcode.react'; // Pastikan sudah install qrcode.react
 import './HalamanSukses.css';
+import { notify } from '../utils/notify';
 
 const HalamanSukses = () => {
     const location = useLocation();
@@ -92,7 +94,8 @@ const HalamanSukses = () => {
                 scale: 2, // Kualitas tinggi (Retina display)
                 backgroundColor: '#ffffff',
                 logging: false,
-                useCORS: true // Membantu merender gambar eksternal jika ada
+                useCORS: true, // Membantu merender gambar eksternal jika ada
+                onclone: html2canvasOnClone,
             });
 
             // Konversi canvas ke URL gambar
@@ -105,7 +108,7 @@ const HalamanSukses = () => {
             link.click();
         } catch (error) {
             console.error("Gagal mengunduh tiket:", error);
-            alert("Terjadi kesalahan saat mengunduh tiket.");
+            notify("Terjadi kesalahan saat mengunduh tiket.");
         } finally {
             setIsDownloading(false);
         }

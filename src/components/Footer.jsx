@@ -20,7 +20,7 @@ const Footer = () => {
         {/* Kolom 1: Logo dan Tagline */}
         <div className="footer-col">
           <div style={{ display: "flex", alignItems: "center", gap: "15px", marginBottom: "15px" }}>
-            <img src={logo} alt="Logo BEM KM Poltek Nuklir" style={{ height: "60px" }} />
+            <img loading="lazy" decoding="async" src={logo} alt="Logo BEM KM Poltek Nuklir" style={{ height: "60px" }} />
             <h3 style={{ margin: 0, color: 'white', fontSize: '22px' }}>BEM KM<br/>Poltek Nuklir</h3>
           </div>
           <p style={{ lineHeight: 1.6 }}>
@@ -60,8 +60,8 @@ const Footer = () => {
       <div style={{ textAlign: 'center', marginTop: '40px' }}>
           <p style={{fontSize: '14px', color: '#c9caca'}}>Didukung Oleh:</p>
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '30px', marginTop: '15px', flexWrap: 'wrap' }}>
-              <img src={logoPoltek} alt="Logo Poltek Nuklir" className="support-logo" />
-              <img src={logoBrin} alt="Logo BRIN" className="support-logo" />
+              <img loading="lazy" decoding="async" src={logoPoltek} alt="Logo Poltek Nuklir" className="support-logo" />
+              <img loading="lazy" decoding="async" src={logoBrin} alt="Logo BRIN" className="support-logo" />
           </div>
       </div>
 

@@ -4,6 +4,8 @@ import { useParams, Link } from 'react-router-dom';
 import { db } from '../firebase/firebaseConfig';
 import { doc, onSnapshot, collection, query, where, limit } from 'firebase/firestore';
 import { ArrowLeft, Users, Mail, Phone, Instagram, Loader2, Network, ImageIcon, X, Building2 } from 'lucide-react';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { styles } from './ProfilOrganisasi.styles';
 
 const KATEGORI_LABEL = { HIMA: 'Himpunan Mahasiswa', UKM: 'Unit Kegiatan Mahasiswa', BEM: 'Eksekutif Mahasiswa', DPM: 'Dewan Perwakilan Mahasiswa', MM: 'Mahkamah Mahasiswa' };
 
@@ -13,7 +15,7 @@ const KATEGORI_LABEL = { HIMA: 'Himpunan Mahasiswa', UKM: 'Unit Kegiatan Mahasis
 // untuk kontak publik.
 const AnggotaCard = ({ anggota, onClick }) => (
     <div onClick={onClick} style={styles.anggotaCard}>
-        <img
+        <img loading="lazy" decoding="async"
             src={anggota.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(anggota.nama)}&background=eff6ff&color=1d4ed8&bold=true`}
             alt={anggota.nama}
             style={styles.anggotaFoto}
@@ -28,8 +30,8 @@ const AnggotaModal = ({ anggota, onClose }) => {
     return (
         <div style={styles.modalOverlay} onClick={onClose}>
             <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
-                <button onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
-                <img
+                <button aria-label="Tutup" onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
+                <img loading="lazy" decoding="async"
                     src={anggota.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(anggota.nama)}`}
                     alt={anggota.nama}
                     style={styles.modalFoto}
@@ -53,8 +55,8 @@ const GaleriLightbox = ({ url, onClose }) => {
     return (
         <div style={styles.modalOverlay} onClick={onClose}>
             <div style={styles.lightboxContent} onClick={(e) => e.stopPropagation()}>
-                <button onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
-                <img src={url} alt="Galeri organisasi" style={styles.lightboxImg} />
+                <button aria-label="Tutup" onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
+                <img loading="lazy" decoding="async" src={url} alt="Galeri organisasi" style={styles.lightboxImg} />
             </div>
         </div>
     );
@@ -79,7 +81,7 @@ const ProfilOrganisasi = () => {
             if (docSnap.exists()) setOrganisasi({ id: docSnap.id, ...docSnap.data() });
             else setOrganisasi(null);
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/ProfilOrganisasi'); setLoading(false); });
         return () => unsubscribe();
     }, [orgId]);
 
@@ -97,7 +99,7 @@ const ProfilOrganisasi = () => {
                 setDivisiList([]);
                 setLoadingStruktur(false);
             }
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/ProfilOrganisasi'); setLoadingStruktur(false); });
         return () => unsub();
     }, [orgId]);
 
@@ -110,7 +112,7 @@ const ProfilOrganisasi = () => {
             list.sort((a, b) => (a.orderIndex ?? 999) - (b.orderIndex ?? 999));
             setDivisiList(list);
             setLoadingStruktur(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/ProfilOrganisasi'); setLoadingStruktur(false); });
         return () => unsub();
     }, [activeKabinet]);
 
@@ -152,7 +154,7 @@ const ProfilOrganisasi = () => {
                 <Link to="/direktori" style={styles.backLink}><ArrowLeft size={16} /> Kembali ke Direktori</Link>
 
                 <div style={styles.headerCard}>
-                    <img
+                    <img loading="lazy" decoding="async"
                         src={organisasi.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(organisasi.nama)}&size=150&background=00092f&color=fff`}
                         alt={organisasi.nama}
                         style={styles.headerLogo}
@@ -211,7 +213,7 @@ const ProfilOrganisasi = () => {
                     ) : (
                         <div style={styles.galeriGrid}>
                             {galeriFoto.map((url, idx) => (
-                                <img key={idx} src={url} alt={`Kegiatan ${idx + 1}`} style={styles.galeriThumb} onClick={() => setLightboxUrl(url)} />
+                                <img loading="lazy" decoding="async" key={idx} src={url} alt={`Kegiatan ${idx + 1}`} style={styles.galeriThumb} onClick={() => setLightboxUrl(url)} />
                             ))}
                         </div>
                     )}
@@ -224,42 +226,5 @@ const ProfilOrganisasi = () => {
     );
 };
 
-const styles = {
-    page: { backgroundColor: '#f8fafc', minHeight: '100vh', paddingBottom: 60, fontFamily: "'Inter', sans-serif" },
-    container: { maxWidth: '1000px', margin: '0 auto', padding: '32px 20px' },
-    centerPage: { minHeight: '70vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 24 },
-    backLink: { display: 'inline-flex', alignItems: 'center', gap: 6, color: '#475569', textDecoration: 'none', fontWeight: 600, fontSize: '0.9rem', marginBottom: 20 },
-    headerCard: { backgroundColor: '#fff', borderRadius: 16, padding: '32px 24px', textAlign: 'center', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', marginBottom: 24 },
-    headerLogo: { width: 120, height: 120, borderRadius: '50%', objectFit: 'cover', marginBottom: 16, border: '3px solid #f1f5f9' },
-    kategoriBadge: { display: 'inline-block', background: '#eff6ff', color: '#1d4ed8', fontSize: '0.75rem', fontWeight: 700, padding: '4px 12px', borderRadius: 20, marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.5px' },
-    headerNama: { color: '#00092f', margin: '0 0 12px', fontSize: '1.8rem' },
-    headerDeskripsi: { color: '#475569', maxWidth: 600, margin: '0 auto', lineHeight: 1.6 },
-    kontakRow: { display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginTop: 20 },
-    kontakPill: { display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f1f5f9', color: '#334155', textDecoration: 'none', padding: '8px 14px', borderRadius: 20, fontSize: '0.85rem', fontWeight: 600 },
-    sectionCard: { backgroundColor: '#fff', borderRadius: 16, padding: '24px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', marginBottom: 24 },
-    sectionTitle: { display: 'flex', alignItems: 'center', gap: 8, color: '#0f172a', fontSize: '1.2rem', margin: '0 0 16px' },
-    sectionLoading: { display: 'flex', justifyContent: 'center', padding: 30 },
-    emptyState: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '30px 10px', color: '#94a3b8', textAlign: 'center' },
-    periodeText: { color: '#64748b', fontSize: '0.85rem', marginTop: -8, marginBottom: 20 },
-    divisiTitle: { fontSize: '1rem', color: '#1e293b', borderLeft: '3px solid #3b82f6', paddingLeft: 10, marginBottom: 14 },
-    anggotaGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 16 },
-    anggotaCard: { textAlign: 'center', cursor: 'pointer', transition: 'transform 0.15s' },
-    anggotaFoto: { width: 80, height: 80, borderRadius: '50%', objectFit: 'cover', marginBottom: 8, border: '2px solid #e2e8f0' },
-    anggotaNama: { fontWeight: 700, fontSize: '0.85rem', color: '#0f172a', lineHeight: 1.3 },
-    anggotaJabatan: { fontSize: '0.75rem', color: '#64748b', marginTop: 2 },
-    galeriGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 },
-    galeriThumb: { width: '100%', height: 150, objectFit: 'cover', borderRadius: 10, cursor: 'pointer' },
-    modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15,23,42,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: 20 },
-    modalContent: { background: '#fff', borderRadius: 16, padding: '32px 24px', maxWidth: 380, width: '100%', textAlign: 'center', position: 'relative' },
-    modalCloseBtn: { position: 'absolute', top: 12, right: 12, background: '#f1f5f9', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#475569' },
-    modalFoto: { width: 100, height: 100, borderRadius: '50%', objectFit: 'cover', margin: '0 auto 16px' },
-    modalNama: { margin: '0 0 4px', fontSize: '1.2rem', color: '#0f172a' },
-    modalJabatan: { color: '#2563eb', fontWeight: 600, margin: '0 0 4px' },
-    modalProdi: { color: '#64748b', fontSize: '0.85rem', margin: '0 0 12px' },
-    modalDeskripsi: { color: '#475569', fontStyle: 'italic', fontSize: '0.9rem', margin: '0 0 16px' },
-    modalKontakRow: { display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' },
-    lightboxContent: { position: 'relative', maxWidth: '90vw', maxHeight: '90vh' },
-    lightboxImg: { maxWidth: '90vw', maxHeight: '85vh', borderRadius: 8, display: 'block' },
-};
 
 export default ProfilOrganisasi;

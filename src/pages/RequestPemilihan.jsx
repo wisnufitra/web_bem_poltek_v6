@@ -7,9 +7,10 @@ import { useAdmin } from '../layouts/AdminLayout';
 import { logActivity } from '../utils/logActivity';
 
 import { FileText, Link2, Send, Loader2, CheckCircle2, AlertCircle, ArrowLeft, Info, Building2, Clock, XCircle } from 'lucide-react';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 // --- CSS INJECTION (Dioptimasi untuk Tema Resmi Institusi) ---
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     
@@ -327,7 +328,7 @@ const RequestPemilihan = () => {
                         <label className="label">Nama Institusi / Organisasi</label>
                         <div className="input-with-icon">
                             <Building2 size={18} className="input-icon" />
-                            <input
+                            <input maxLength={300}
                                 className="input"
                                 value={ormawa}
                                 onChange={(e) => setOrmawa(e.target.value)}
@@ -381,7 +382,7 @@ const RequestPemilihan = () => {
                         <label className="label">Tautan Dokumen Legalitas (Google Drive)</label>
                         <div className="input-with-icon">
                             <Link2 size={18} className="input-icon" />
-                            <input 
+                            <input maxLength={500} 
                                 type="url" 
                                 className="input" 
                                 value={fileSuratUrl} 

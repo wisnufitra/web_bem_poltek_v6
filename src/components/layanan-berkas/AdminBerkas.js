@@ -8,6 +8,9 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { logActivity } from '../../utils/logActivity';
 import { uploadToGoogleDrive } from '../../utils/driveUpload'; // Proyek ini tidak pakai Firebase Storage -- upload lewat Google Drive
 import { isSafeUrl } from '../../utils/isSafeUrl';
+import { reportSnapshotError } from '../../utils/snapshotError';
+import { notify } from '../../utils/notify';
+import InlineCss from '../common/InlineCss';
 
 // --- PERBAIKAN: Menambahkan kembali komponen yang hilang ---
 // Komponen kecil untuk mengunggah file balasan oleh admin
@@ -84,7 +87,7 @@ const AdminBerkas = () => {
                     } else {
                         navigate('/login');
                     }
-                });
+                }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/AdminBerkas'); });
                 return () => unsubProfile();
             } else { navigate('/login'); }
         });
@@ -92,11 +95,11 @@ const AdminBerkas = () => {
         const unsubscribeSubmissions = onSnapshot(qSubmissions, (snapshot) => {
             setSubmissions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/AdminBerkas'); setLoading(false); });
         const qFields = query(collection(db, "submissionFormFields"), orderBy("position", "asc"));
         const unsubscribeFields = onSnapshot(qFields, (snapshot) => {
             setFormFields(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        });
+        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/AdminBerkas'); });
         return () => { unsubscribeAuth(); unsubscribeSubmissions(); unsubscribeFields(); };
     }, [navigate]);
     
@@ -172,9 +175,9 @@ const AdminBerkas = () => {
     const activeVerifierRole = availableVerifierRoles.includes(selectedVerifierRole) ? selectedVerifierRole : availableVerifierRoles[0];
 
     const handleUpdateVerification = async (submissionId, verifierRoleKey, newStatus) => {
-        if (!verifierRoleKey) return alert("Peran Anda tidak terdefinisi.");
+        if (!verifierRoleKey) return notify("Peran Anda tidak terdefinisi.");
         if (newStatus === 'revisi' && !catatanVerifikasi) {
-            alert("Catatan verifikasi wajib diisi saat meminta revisi.");
+            notify("Catatan verifikasi wajib diisi saat meminta revisi.");
             return;
         }
         const docRef = doc(db, "submissions", submissionId);
@@ -201,7 +204,7 @@ const AdminBerkas = () => {
             }));
         } catch (error) {
             console.error("Gagal memperbarui status verifikasi:", error);
-            window.alert('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
+            notify('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
         }
     };
 
@@ -213,13 +216,13 @@ const AdminBerkas = () => {
             setSelectedSubmission(prev => ({...prev, currentStatus: 'Disetujui'}));
         } catch (error) {
             console.error("Gagal menyetujui (ACC) berkas:", error);
-            window.alert('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
+            notify('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
         }
     };
 
     const handleFinalResponse = async (submissionId) => {
         if (!finalResponse.catatan && !finalResponse.fileUrl) {
-            alert("Harap isi catatan atau berikan tautan surat balasan.");
+            notify("Harap isi catatan atau berikan tautan surat balasan.");
             return;
         }
         const docRef = doc(db, "submissions", submissionId);
@@ -233,7 +236,7 @@ const AdminBerkas = () => {
             setFinalResponse({ catatan: '', fileUrl: '', fileName: '' });
         } catch (error) {
             console.error("Gagal mengirim tindak lanjut final:", error);
-            window.alert('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
+            notify('Gagal menyimpan: izin ditolak atau terjadi kesalahan.');
         }
     };
     
@@ -257,15 +260,15 @@ const AdminBerkas = () => {
     };
     return (
         <div style={containerStyle}>
-            <style>{`
+            <InlineCss css={`
                 .ab-modal-content { padding: 30px; }
                 @media (max-width: 480px) {
                     .ab-modal-content { padding: 16px; }
                 }
-            `}</style>
+            `} />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px', flexWrap: 'wrap', gap: '20px' }}>
                 <h1 style={{ color: "#00092f", margin: 0 }}>Panel Admin Berkas</h1>
-                <input
+                <input maxLength={300}
                     type="text"
                     placeholder="Cari kegiatan atau penyelenggara..."
                     value={searchTerm}

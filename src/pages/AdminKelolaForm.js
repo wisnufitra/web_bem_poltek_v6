@@ -5,6 +5,8 @@ import { db } from '../firebase/firebaseConfig';
 import { collection, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy, addDoc, writeBatch } from 'firebase/firestore';
 import { logActivity } from '../utils/logActivity'; // Pastikan path utilitas Anda benar
 import { useAdmin } from '../layouts/AdminLayout';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { confirmAsync } from '../utils/notify';
 
 const AdminKelolaForm = () => {
     const { activeRole, profil } = useAdmin();
@@ -20,7 +22,7 @@ const AdminKelolaForm = () => {
         const unsubscribe = onSnapshot(q, (snapshot) => {
             setFields(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminKelolaForm'); setLoading(false); });
         return () => unsubscribe();
     }, []);
 
@@ -55,7 +57,7 @@ const AdminKelolaForm = () => {
     };
 
     const handleDelete = async (id, label) => {
-        if (window.confirm(`Yakin ingin menghapus kolom "${label}"?`)) {
+        if (await confirmAsync(`Yakin ingin menghapus kolom "${label}"?`)) {
             await deleteDoc(doc(db, "submissionFormFields", id));
             await logActivity(`Menghapus kolom form: "${label}"`);
         }
@@ -120,7 +122,7 @@ const AdminKelolaForm = () => {
                     {editData && editData.id === field.id ? (
                         <div style={{display: 'grid', gap: '15px'}}>
                             <h4 style={{margin: 0, color: '#00092f'}}>Edit Kolom</h4>
-                            <div><label>Label Pertanyaan:</label><input value={editData.label} onChange={(e) => setEditData({...editData, label: e.target.value})} style={inputStyle} /></div>
+                            <div><label>Label Pertanyaan:</label><input maxLength={300} value={editData.label} onChange={(e) => setEditData({...editData, label: e.target.value})} style={inputStyle} /></div>
                             <div><label>Tipe Kolom:</label>
                                 <select value={editData.type} onChange={(e) => setEditData({...editData, type: e.target.value})} style={inputStyle}>
                                     <option value="text">Teks Singkat</option>
@@ -129,7 +131,7 @@ const AdminKelolaForm = () => {
                                 </select>
                             </div>
                             {editData.type === 'select' && (
-                                <div><label>Opsi (pisahkan dengan koma):</label><input value={Array.isArray(editData.options) ? editData.options.join(', ') : ''} onChange={(e) => setEditData({...editData, options: e.target.value})} style={inputStyle} /></div>
+                                <div><label>Opsi (pisahkan dengan koma):</label><input maxLength={300} value={Array.isArray(editData.options) ? editData.options.join(', ') : ''} onChange={(e) => setEditData({...editData, options: e.target.value})} style={inputStyle} /></div>
                             )}
                             {/* PERBAIKAN (audit menyeluruh 2026-07-30): dulu input number bebas
                                 menyiratkan step 3 valid, padahal FormPengajuan.js cuma pernah

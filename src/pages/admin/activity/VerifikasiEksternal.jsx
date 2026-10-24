@@ -15,13 +15,11 @@ import {
   Eye,
   Clock,
   ArrowLeft,
-  DollarSign,
   PenTool,
   History,
   Calendar,
   ShieldCheck,
   Building2,
-  AlertCircle,
   Loader2,
   CheckCircle2,
   XCircle,
@@ -31,10 +29,6 @@ import {
   UploadCloud,
   MapPin,
   CheckCircle,
-  Send,
-  TrendingUp,
-  ChevronDown,
-  ChevronUp,
   Mail,
   X,
   Download,
@@ -43,9 +37,11 @@ import {
 } from 'lucide-react';
 
 import { useNavigate } from 'react-router-dom';
-
-// --- HELPERS ---
-const formatRp = (num) => "Rp " + new Intl.NumberFormat('id-ID').format(num || 0);
+import { reportSnapshotError } from '../../../utils/snapshotError';
+import InlineCss from '../../../components/common/InlineCss';
+import { INLINE_CSS_1, styles } from './VerifikasiEksternal.styles';
+import { Toast } from '../../../components/common/Toast';
+import { BudgetAnalytics, ChatInterface, CommitteeInfo, DispositionCard, DocumentViewer, ExternalFeedbackBoard, LpjAuditWidget, QuickStats, RevisionHistoryWidget, TimelineItem, formatRp } from './VerifikasiEksternal.parts';
 
 // Tambahkan blok ini
 const TARGET_OPTIONS = [
@@ -54,397 +50,6 @@ const TARGET_OPTIONS = [
     { id: 'bem_keu', label: 'Kementerian Keuangan (BEM)' },
     { id: 'dpm_banggar', label: 'Badan Anggaran (DPM)' }
 ];
-
-// --- COMPONENTS KECIL (Reused for Consistency) ---
-
-const Toast = ({ message, type, onClose }) => {
-    useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
-    const theme = type === 'error' 
-        ? { bg: '#FEF2F2', text: '#991B1B', border: '#FECACA', icon: <AlertCircle size={20}/> }
-        : { bg: '#F0FDF4', text: '#166534', border: '#BBF7D0', icon: <CheckCircle2 size={20}/> };
-    return (
-        <div style={{ 
-            position: 'fixed', bottom: 32, right: 32, backgroundColor: theme.bg, color: theme.text, 
-            padding: '14px 20px', borderRadius: 12, zIndex: 10005, border: `1px solid ${theme.border}`,
-            boxShadow: '0 10px 30px -5px rgba(0,0,0,0.1)', display: 'flex', alignItems: 'center', gap: 12, fontWeight: 600,
-            fontSize: '0.9rem', animation: 'slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}>
-            {theme.icon} {message}
-        </div>
-    );
-};
-
-// [BARU] Dashboard Status Eksternal (Kolektif)
-const ExternalFeedbackBoard = ({ title, approvals, type, isActive }) => {
-    const roles = [
-        { key: 'bem_dagri', label: 'DAGRI', icon: <Building2 size={16}/> },
-        { key: 'bem_sekjen', label: 'SEKJEN', icon: <FileCheck size={16}/> },
-        { key: 'bem_keu', label: 'KEUANGAN', icon: <DollarSign size={16}/> },
-        { key: 'dpm_banggar', label: 'BANGGAR', icon: <ShieldCheck size={16}/> }
-    ];
-
-    // Tema Warna
-    const isLpj = type === 'LPJ';
-    const theme = {
-        headerBg: isActive ? (isLpj ? '#FDF2F8' : '#EFF6FF') : '#F1F5F9', // Pink/Biru/Abu
-        headerText: isActive ? (isLpj ? '#9D174D' : '#1E3A8A') : '#64748B',
-        borderColor: isActive ? (isLpj ? '#FBCFE8' : '#BFDBFE') : '#E2E8F0',
-        cardBg: isActive ? '#FFF' : '#FAFAFA' // Abu-abu jika tidak aktif/history
-    };
-
-    return (
-        <div style={{
-            border: `1px solid ${theme.borderColor}`, 
-            borderRadius: 12, 
-            overflow: 'hidden', 
-            marginBottom: 20
-        }}>
-            {/* Header Kotak */}
-            <div style={{
-                padding: '10px 16px', 
-                background: theme.headerBg, 
-                borderBottom: `1px solid ${theme.borderColor}`,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center'
-            }}>
-                <div style={{fontSize:'0.8rem', fontWeight: 700, color: theme.headerText, textTransform:'uppercase', display:'flex', gap:8, alignItems:'center'}}>
-                    {isActive ? (isLpj ? <ShieldCheck size={14}/> : <FileText size={14}/>) : <CheckCircle2 size={14}/>}
-                    {title}
-                </div>
-                {!isActive && <div style={{fontSize:'0.7rem', fontWeight:600, color:'#16A34A', background:'#DCFCE7', padding:'2px 8px', borderRadius:10}}>SELESAI</div>}
-            </div>
-
-            {/* Grid Status */}
-            <div style={{padding: 16, background: theme.cardBg, display:'grid', gridTemplateColumns:'repeat(2, 1fr)', gap:12}}>
-                {roles.map((role) => {
-                    // Logic Data: 
-                    // Jika ini board HISTORY (Proposal saat fase LPJ), kita anggap semua APPROVED (simulasi visual) 
-                    // ATAU ambil dari approvalsKM jika backend Anda menyimpannya. 
-                    // *Disini kita pakai logic visual sederhana: Jika isActive=false, kita anggap Done.
-                    
-                    const data = approvals?.[role.key];
-                    const status = isActive ? (data?.status || 'WAITING') : 'APPROVED'; 
-                    
-                    let iconColor = '#64748B';
-                    let icon = <Clock size={16}/>;
-
-                    if (status === 'APPROVED') { iconColor = '#166534'; icon = <CheckCircle2 size={16}/>; }
-                    else if (status === 'REJECTED') { iconColor = '#991B1B'; icon = <XCircle size={16}/>; }
-
-                    return (
-                        <div key={role.key} style={{display:'flex', justifyContent:'space-between', alignItems:'center', borderBottom:'1px dashed #E2E8F0', paddingBottom:8}}>
-                            <div style={{fontSize:'0.75rem', fontWeight:600, color: isActive ? '#334155' : '#94A3B8'}}>{role.label}</div>
-                            <div style={{color: isActive ? iconColor : '#166534'}} title={status}>{icon}</div>
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
-};
-
-// ... (Komponen Kecil Lainnya: DateSeparator, ChatBubble, TimelineItem, DocumentViewer, LpjAuditWidget, CommitteeInfo, RevisionHistoryWidget, DispositionCard, ChatInterface) ...
-// Pastikan meng-copy semua komponen kecil dari VerifikasiInternal sebelumnya, 
-// SAYA AKAN TULIS ULANG YANG PENTING DI SINI AGAR TIDAK HILANG:
-
-
-const getInitials = (name) => {
-    if (!name) return '?';
-    const parts = name.split(' ');
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
-
-const ChatBubble = ({ comment, isMe }) => {
-    // Warna bubble berdasarkan role spesifik
-    const getRoleStyle = (role) => {
-        const r = role?.toUpperCase() || '';
-        if (r.includes('BENDAHARA') || r.includes('KEUANGAN')) return { bg: '#F0FDF4', text: '#166534', border: '#BBF7D0', label: 'BENDUM' };
-        if (r.includes('SEKJEN') || r.includes('SEKRETARIS')) return { bg: '#FFFBEB', text: '#B45309', border: '#FDE68A', label: 'SEKJEN' };
-        if (r.includes('KETUA') || r.includes('PRESIDEN')) return { bg: '#FEF2F2', text: '#991B1B', border: '#FECACA', label: 'KETUA' };
-        if (r.includes('DIVISI')) return { bg: '#EFF6FF', text: '#1E40AF', border: '#BFDBFE', label: 'DIVISI' };
-        return { bg: '#F8FAFC', text: '#475569', border: '#E2E8F0', label: 'SYSTEM' };
-    };
-
-    const style = getRoleStyle(comment.position || comment.role); // Prioritaskan jabatan spesifik
-
-    return (
-        <div style={{ 
-            display: 'flex', 
-            flexDirection: 'column', 
-            alignItems: isMe ? 'flex-end' : 'flex-start', 
-            marginBottom: 16, 
-            marginTop: 4 
-        }}>
-            <div style={{display:'flex', gap: 10, flexDirection: isMe ? 'row-reverse' : 'row', maxWidth: '85%'}}>
-                
-                {/* 1. AVATAR INISIAL */}
-                <div style={{
-                    width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
-                    background: isMe ? '#2563EB' : '#FFF', 
-                    border: isMe ? 'none' : `1px solid ${style.border}`,
-                    color: isMe ? '#FFF' : style.text,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: '0.75rem', fontWeight: 700,
-                    boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
-                }}>
-                    {getInitials(comment.sender)}
-                </div>
-
-                {/* 2. ISI BUBBLE */}
-                <div>
-                    {/* Header Identitas */}
-                    <div style={{
-                        display:'flex', alignItems:'center', gap: 6, marginBottom: 4, 
-                        justifyContent: isMe ? 'flex-end' : 'flex-start'
-                    }}>
-                        <span style={{fontSize:'0.75rem', fontWeight: 700, color: '#334155'}}>
-                            {comment.sender}
-                        </span>
-                        <span style={{
-                            fontSize:'0.6rem', fontWeight: 700, padding: '2px 6px', borderRadius: 4,
-                            background: style.bg, color: style.text, border: `1px solid ${style.border}`
-                        }}>
-                            {comment.position || style.label} {/* Tampilkan Jabatan Spesifik */}
-                        </span>
-                    </div>
-
-                    {/* Bubble Text */}
-                    <div style={{ 
-                        padding: '10px 14px', borderRadius: 12, fontSize: '0.9rem', lineHeight: 1.5,
-                        background: isMe ? '#EFF6FF' : '#FFF', // Warna bubble isi lebih netral
-                        color: '#1E293B', 
-                        border: `1px solid ${isMe ? '#BFDBFE' : '#E2E8F0'}`,
-                        borderTopRightRadius: isMe ? 2 : 12, 
-                        borderTopLeftRadius: isMe ? 12 : 2,
-                        boxShadow: '0 1px 2px rgba(0,0,0,0.03)'
-                    }}>
-                        <div style={{whiteSpace: 'pre-wrap'}}>{comment.text}</div>
-                    </div>
-                    
-                    {/* Footer Waktu */}
-                    <div style={{ fontSize: '0.65rem', color: '#94A3B8', marginTop: 4, textAlign: isMe ? 'right' : 'left' }}>
-                        {new Date(comment.timestamp).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'})}
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const TimelineItem = ({ log, isLast }) => {
-    const getConfig = (act) => {
-        if (act.includes('APPROVE')) return { icon: <CheckCircle2 size={16}/>, color: '#16A34A', bg: '#DCFCE7' };
-        if (act.includes('REJECT') || act.includes('REVISION')) return { icon: <XCircle size={16}/>, color: '#DC2626', bg: '#FEE2E2' };
-        if (act.includes('SUBMIT')) return { icon: <Send size={16}/>, color: '#2563EB', bg: '#EFF6FF' };
-        return { icon: <Clock size={16}/>, color: '#475569', bg: '#F8FAFC' };
-    };
-    const config = getConfig(log.action?.toUpperCase() || '');
-    return (
-        <div style={{display:'flex', gap: 16, position:'relative'}}>
-            {!isLast && <div style={{position:'absolute', left: 15, top: 32, bottom: -16, width: 2, background: '#E2E8F0', zIndex: 0}}></div>}
-            <div style={{width: 32, height: 32, borderRadius: '50%', background: config.bg, color: config.color, display:'flex', alignItems:'center', justifyContent:'center', zIndex: 1, flexShrink: 0, border: `2px solid #FFF`, boxShadow: '0 1px 2px rgba(0,0,0,0.1)'}}>{config.icon}</div>
-            <div style={{flex:1, paddingBottom: 24}}>
-                <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 4}}>
-                    <div><div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>{log.action.replace(/_/g, ' ')}</div><div style={{fontSize:'0.8rem', color:'#64748B'}}>{log.actor}</div></div>
-                    <div style={{fontSize:'0.7rem', color:'#94A3B8', textAlign:'right'}}><div>{new Date(log.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short'})}</div><div>{new Date(log.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'})}</div></div>
-                </div>
-                {log.note && <div style={{marginTop: 8, background: '#F8FAFC', padding: '10px 14px', borderRadius: 8, borderLeft: `3px solid ${config.color}`, fontSize: '0.85rem', color: '#475569', fontStyle: 'italic'}}>"{log.note}"</div>}
-                {log.attachmentUrl && <a href={safeHref(log.attachmentUrl)} target="_blank" rel="noreferrer" style={styles.attachmentLink}><Download size={12}/> Unduh Lampiran</a>}
-            </div>
-        </div>
-    );
-};
-
-const DocumentViewer = ({ doc }) => (
-    <div style={styles.docItem}>
-        <div style={{display:'flex', alignItems:'center', gap:12}}>
-            <div style={styles.docIcon}><FileText size={20} color="#2563EB"/></div>
-            <div style={{flex:1}}>
-                <div style={styles.docName}>{doc.label}</div>
-                <div style={styles.docType}>{doc.currentFile ? `Updated: ${new Date(doc.currentFile.uploadedAt).toLocaleDateString('id-ID')}` : 'Belum ada file'}</div>
-            </div>
-            {doc.currentFile && <a href={safeHref(doc.currentFile.url)} target="_blank" rel="noreferrer" style={styles.btnSmall}><Eye size={14}/> Buka</a>}
-        </div>
-    </div>
-);
-
-const LpjAuditWidget = ({ budgetPlan, budgetReal }) => {
-    const plan = parseInt(budgetPlan)||0; const real = parseInt(budgetReal)||0; const balance = plan-real;
-    return (
-        <div style={{marginBottom:24, border:'1px solid #E2E8F0', borderRadius:12, padding:20, background:'#FFF'}}>
-            <div style={{display:'flex', justifyContent:'space-between', marginBottom:12}}><span style={{fontWeight:700, color:'#334155'}}>Audit Keuangan</span><span style={{fontSize:'0.8rem', fontWeight:700, color: balance<0?'#DC2626':'#16A34A'}}>{balance<0?'DEFISIT':'SURPLUS'}</span></div>
-            <div style={{display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, textAlign:'center'}}>
-                <div><div style={{fontSize:'0.7rem', color:'#64748B'}}>PAGU</div><div style={{fontWeight:700}}>{formatRp(plan)}</div></div>
-                <div><div style={{fontSize:'0.7rem', color:'#64748B'}}>REALISASI</div><div style={{fontWeight:700}}>{formatRp(real)}</div></div>
-                <div><div style={{fontSize:'0.7rem', color:'#64748B'}}>SISA</div><div style={{fontWeight:700, color:balance<0?'#DC2626':'#16A34A'}}>{formatRp(Math.abs(balance))}</div></div>
-            </div>
-        </div>
-    )
-};
-
-const CommitteeInfo = ({ committee }) => (
-    <div style={{display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:24}}>
-        {['projectOfficer', 'secretary', 'treasurer'].map(role => (
-            <div key={role} style={{background:'#F8FAFC', padding:12, borderRadius:10, border:'1px solid #E2E8F0'}}>
-                <div style={{fontSize:'0.7rem', color:'#64748B', textTransform:'uppercase'}}>{role}</div>
-                <div style={{fontWeight:700, fontSize:'0.85rem'}}>{committee?.[role] || '-'}</div>
-            </div>
-        ))}
-    </div>
-);
-
-const QuickStats = ({ startDate, history }) => {
-    const today = new Date();
-    const eventDate = new Date(startDate);
-    const diffTime = eventDate - today;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
-    // Hitung hanya yang REJECT/REVISION
-    const revisionCount = history ? history.filter(log => 
-        log.action.includes('REJECT') || log.action.includes('REVISION') || log.action.includes('RETURN')
-    ).length : 0;
-
-    let timeLabel = "Selesai";
-    let timeColor = "#64748B";
-    let timeBg = "#F1F5F9";
-
-    if (diffDays > 0) {
-        timeLabel = `H - ${diffDays}`;
-        timeColor = diffDays < 7 ? "#DC2626" : "#2563EB"; 
-        timeBg = diffDays < 7 ? "#FEF2F2" : "#EFF6FF";
-    } else if (diffDays === 0) {
-        timeLabel = "Hari Ini";
-        timeColor = "#16A34A";
-        timeBg = "#F0FDF4";
-    }
-
-    return (
-        <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:16}}>
-            <div style={{background: timeBg, padding: 12, borderRadius: 10, border: `1px solid ${timeColor}20`, textAlign:'center'}}>
-                <div style={{fontSize:'0.7rem', color:timeColor, fontWeight:700, textTransform:'uppercase'}}>Waktu</div>
-                <div style={{fontSize:'1.1rem', fontWeight:800, color:timeColor, marginTop:2}}>{timeLabel}</div>
-            </div>
-            <div style={{background: '#FFF7ED', padding: 12, borderRadius: 10, border: '1px solid #FFEDD5', textAlign:'center'}}>
-                <div style={{fontSize:'0.7rem', color:'#C2410C', fontWeight:700, textTransform:'uppercase'}}>Total Revisi</div>
-                <div style={{fontSize:'1.1rem', fontWeight:800, color:'#9A3412', marginTop:2}}>{revisionCount}x</div>
-            </div>
-        </div>
-    );
-};
-
-const RevisionHistoryWidget = ({ history }) => {
-    const [isExpanded, setIsExpanded] = useState(false); // Default tertutup agar rapi
-
-    const revisions = history?.filter(h => (h.action.includes('REJECT') || h.action.includes('REVISION') || h.action.includes('RETURN')) && h.note).reverse() || [];
-    
-    if (revisions.length === 0) return null;
-
-    return (
-        <div style={{marginBottom: 24, border: '1px solid #FDBA74', borderRadius: 12, overflow: 'hidden', background: '#FFF'}}>
-            <button 
-                onClick={() => setIsExpanded(!isExpanded)}
-                style={{
-                    width: '100%', padding: '12px 16px', background: '#FFEDD5', border: 'none',
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer'
-                }}
-            >
-                <div style={{display:'flex', alignItems:'center', gap:8, color: '#9A3412', fontWeight: 700, fontSize: '0.9rem'}}>
-                    <History size={16}/> 
-                    Riwayat Penolakan Sebelumnya ({revisions.length})
-                </div>
-                {isExpanded ? <ChevronUp size={16} color="#9A3412"/> : <ChevronDown size={16} color="#9A3412"/>}
-            </button>
-            
-            {isExpanded && (
-                <div style={{maxHeight: 250, overflowY: 'auto', padding: 16, background: '#FFF7ED'}}>
-                    {revisions.map((rev, i) => (
-                        <div key={i} style={{marginBottom: 12, borderBottom: '1px dashed #FED7AA', paddingBottom: 12}}>
-                            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:4}}>
-                                <div style={{fontSize: '0.8rem', fontWeight: 700, color: '#7C2D12'}}>
-                                    {rev.actor} <span style={{fontWeight:400, opacity:0.8}}>({rev.role})</span>
-                                </div>
-                                <div style={{fontSize: '0.65rem', color: '#C2410C', opacity:0.8}}>
-                                    {new Date(rev.timestamp).toLocaleDateString()}
-                                </div>
-                            </div>
-                            <div style={{fontSize: '0.85rem', fontStyle: 'italic', color: '#431407', background:'rgba(255,255,255,0.5)', padding:8, borderRadius:6}}>
-                                "{rev.note}"
-                            </div>
-                            {rev.attachmentUrl && (
-                                <a href={safeHref(rev.attachmentUrl)} target="_blank" rel="noreferrer" style={{display:'inline-flex', alignItems:'center', gap:4, fontSize:'0.75rem', marginTop:6, textDecoration:'none', color:'#C2410C', fontWeight:600}}>
-                                    <FileText size={12}/> Lihat Coretan
-                                </a>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
-};
-
-const ChatInterface = ({ comments, onSend }) => {
-    const [msg, setMsg] = useState(''); const endRef = useRef(null);
-    useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [comments]);
-    return (
-        <div style={styles.chatContainer}>
-            <div style={styles.chatWindow}>
-                {comments.map((c, i) => <ChatBubble key={i} comment={c} isMe={c.role !== 'DIVISI'} />)}
-                <div ref={endRef} />
-            </div>
-            <div style={styles.chatInputArea}>
-                <input style={styles.chatInput} value={msg} onChange={e=>setMsg(e.target.value)} placeholder="Tulis pesan..." onKeyPress={e=>{ if (e.key==='Enter') { onSend(msg); setMsg(''); } }}/>
-                <button onClick={()=>{ onSend(msg); setMsg(''); }} style={styles.chatSendBtn}><Send size={18}/></button>
-            </div>
-        </div>
-    )
-};
-
-const DispositionCard = ({ doc }) => (
-    <div style={{background:'#FFF', border:'1px solid #BBF7D0', padding:16, borderRadius:12, display:'flex', gap:12, alignItems:'center'}}>
-        <div style={{background:'#F0FDF4', padding:10, borderRadius:8, color:'#16A34A'}}><FileCheck size={20}/></div>
-        <div style={{flex:1}}>
-            <div style={{fontWeight:700, color:'#0F172A'}}>{doc.note}</div>
-            <div style={{fontSize:'0.8rem', color:'#64748B'}}>{new Date(doc.uploadedAt).toLocaleDateString()}</div>
-        </div>
-        <a href={safeHref(doc.url)} target="_blank" rel="noreferrer" style={styles.btnSmall}><Download size={14}/></a>
-    </div>
-);
-
-const BudgetAnalytics = ({ budgetDetails }) => {
-    if (!budgetDetails || budgetDetails.length === 0) return null;
-
-    // Urutkan item dari yang termahal
-    const sortedItems = [...budgetDetails].sort((a, b) => b.total - a.total).slice(0, 3);
-    const totalBudget = budgetDetails.reduce((acc, curr) => acc + curr.total, 0);
-
-    return (
-        <div style={{marginTop: 20, background: '#FFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: 16}}>
-            <h5 style={{margin: '0 0 12px', fontSize: '0.85rem', color: '#64748B', textTransform: 'uppercase', display:'flex', alignItems:'center', gap:6}}>
-                <TrendingUp size={14}/> 3 Pengeluaran Terbesar
-            </h5>
-            <div style={{display:'flex', flexDirection:'column', gap:10}}>
-                {sortedItems.map((item, idx) => {
-                    const percent = Math.round((item.total / totalBudget) * 100);
-                    return (
-                        <div key={idx}>
-                            <div style={{display:'flex', justifyContent:'space-between', fontSize:'0.8rem', marginBottom:4}}>
-                                <span style={{fontWeight:600, color:'#334155'}}>{item.item}</span>
-                                <span style={{color:'#64748B'}}>{percent}%</span>
-                            </div>
-                            <div style={{width:'100%', height:6, background:'#F1F5F9', borderRadius:3, overflow:'hidden'}}>
-                                <div style={{width: `${percent}%`, height:'100%', background: idx===0?'#EF4444':(idx===1?'#F59E0B':'#3B82F6')}}></div>
-                            </div>
-                            <div style={{fontSize:'0.75rem', color:'#94A3B8', marginTop:2}}>
-                                {item.qty} x Rp {new Intl.NumberFormat('id-ID').format(item.price)} = <strong>Rp {new Intl.NumberFormat('id-ID').format(item.total)}</strong>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
-};
 
 // --- MAIN COMPONENT ---
 const VerifikasiEksternal = () => {
@@ -555,7 +160,7 @@ const VerifikasiEksternal = () => {
                 if(updated) setSelectedItem({...updated, taskType: (updated.status.includes('LPJ') || updated.status === 'DONE') ? 'LPJ' : 'PROPOSAL'});
             }
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiEksternal'); setLoading(false); });
 
         // 2. Query Surat Eksternal Bebas
         const qSurat = myRole === 'master'
@@ -569,7 +174,7 @@ const VerifikasiEksternal = () => {
             const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
             setSuratList(list);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiEksternal'); });
 
         return () => { unsubProposal(); unsubSurat(); };
     // Sengaja hanya selectedItem?.id: efek ini memanggil setSelectedItem (lihat di atas) sehingga selectedItem utuh = langganan ulang tanpa henti
@@ -948,17 +553,7 @@ const VerifikasiEksternal = () => {
     return (
         <div style={styles.container}>
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-            <style>{`
-                .spin { animation: spin 1s linear infinite; } @keyframes spin { 100% { transform: rotate(360deg); } }
-                .modern-table { width: 100%; border-collapse: separate; border-spacing: 0; }
-                .modern-table th { text-align: left; padding: 14px 16px; background: #F8FAFC; color: #64748B; font-size: 0.75rem; font-weight: 700; border-bottom: 1px solid #E2E8F0; text-transform: uppercase; letter-spacing: 0.05em; }
-                .modern-table td { padding: 16px; border-bottom: 1px solid #F1F5F9; vertical-align: middle; }
-                .modern-table tr:hover td { background: #F8FAFC; }
-                .rab-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-                .rab-table th { background: #F1F5F9; padding: 10px; text-align: left; color: #475569; border-bottom: 1px solid #E2E8F0; }
-                .rab-table td { padding: 10px; border-bottom: 1px solid #F1F5F9; }
-                .rab-table tr:last-child td { border-bottom: none; }
-            `}</style>
+            <InlineCss css={INLINE_CSS_1} />
 
             <header style={styles.header}>
                 <div><h1 style={styles.title}>Verifikasi Eksternal</h1><p style={styles.subtitle}>Dashboard Kontrol BEM & DPM • <strong>{periodeAktif}</strong></p></div>
@@ -997,7 +592,7 @@ const VerifikasiEksternal = () => {
             <div style={{marginBottom: 20}}>
                 <div style={styles.searchBar}>
                     <Search size={16} color="#94A3B8"/>
-                    <input 
+                    <input maxLength={300} 
                         placeholder="Cari nama kegiatan..." 
                         value={searchTerm} 
                         onChange={e=>setSearchTerm(e.target.value)} 
@@ -1150,7 +745,7 @@ const VerifikasiEksternal = () => {
                     <div style={styles.modalContent}>
                         <div style={styles.modalHeader}>
                             <div><h2 style={styles.modalTitle}>{selectedItem.activityName}</h2><div style={{fontSize:'0.8rem', color:'#64748B'}}>Acting As: <strong>{reviewingRole?.toUpperCase().replace('_',' ')}</strong></div></div>
-                            <button onClick={()=>setIsModalOpen(false)} style={styles.closeBtn}><XCircle size={24}/></button>
+                            <button aria-label="Tutup" onClick={()=>setIsModalOpen(false)} style={styles.closeBtn}><XCircle size={24}/></button>
                         </div>
 
                         <div style={styles.tabContainer}>
@@ -1368,9 +963,9 @@ const VerifikasiEksternal = () => {
             {isDispModalOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
                     <div style={styles.modalContentSmall}>
-                        <div style={styles.modalHeader}><h3>Upload SK / Disposisi</h3><button onClick={()=>setIsDispModalOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
+                        <div style={styles.modalHeader}><h3>Upload SK / Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsDispModalOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
                         <div style={{padding:20}}>
-                            <input placeholder="Nama Dokumen" value={tempDispNote} onChange={e=>setTempDispNote(e.target.value)} style={styles.input}/>
+                            <input maxLength={300} placeholder="Nama Dokumen" value={tempDispNote} onChange={e=>setTempDispNote(e.target.value)} style={styles.input}/>
                             <input type="file" onChange={handleAddDispFile} style={{marginTop:8}}/>
                             <div style={{marginTop:12}}>
                                 {dispFiles.map((f, i) => <div key={i} style={{fontSize:'0.8rem'}}>• {f.name}</div>)}
@@ -1385,7 +980,7 @@ const VerifikasiEksternal = () => {
             {isViewDispositionOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
                     <div style={styles.modalContentSmall}>
-                        <div style={styles.modalHeader}><h3>File Disposisi</h3><button onClick={()=>setIsViewDispositionOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
+                        <div style={styles.modalHeader}><h3>File Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsViewDispositionOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
                         <div style={{padding:20, display:'flex', flexDirection:'column', gap:8}}>
                             {selectedItem.dispositionDocuments?.map((d, i) => (
                                 <DispositionCard key={i} doc={d} />
@@ -1406,7 +1001,7 @@ const VerifikasiEksternal = () => {
                                 </h3>
                                 <div style={{fontSize:'0.8rem', color:'#64748B', marginTop:4}}>Dari: <strong>{selectedSurat.senderOrgName}</strong></div>
                             </div>
-                            <button onClick={()=>{setIsSuratModalOpen(false); setSuratFeedbackFiles([]);}} style={styles.closeBtn}><XCircle size={24}/></button>
+                            <button aria-label="Tutup" onClick={()=>{setIsSuratModalOpen(false); setSuratFeedbackFiles([]);}} style={styles.closeBtn}><XCircle size={24}/></button>
                         </div>
 
                         {/* BODY */}
@@ -1597,93 +1192,5 @@ const VerifikasiEksternal = () => {
 };
 
 // --- STYLES ---
-const styles = {
-    container: { padding: 32, fontFamily: '"Plus Jakarta Sans", sans-serif', maxWidth: 1400, margin: '0 auto', color: '#0F172A' },
-    loadingContainer: { height: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-    title: { fontSize: '1.8rem', fontWeight: 800, margin: 0, color: '#0f172a' },
-    subtitle: { color: '#64748b', margin: 0 },
-    roleBadge: { display: 'flex', alignItems: 'center', gap: 8, background: '#1E293B', color: '#FFF', padding: '8px 16px', borderRadius: 20, fontSize: '0.9rem', fontWeight: 700 },
-    
-    tabs: { display: 'flex', gap: 6, marginBottom: 24, background: '#F1F5F9', padding: 6, borderRadius: 14, width:'fit-content' },
-    tab: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', border: 'none', background: 'transparent', color: '#64748B', fontWeight: 600, cursor: 'pointer', borderRadius: 10 },
-    tabActive: { 
-        display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', 
-        border: 'none', background: '#FFF', color: '#2563EB', fontWeight: 700, 
-        cursor: 'pointer', borderRadius: 10, boxShadow:'0 2px 4px rgba(0,0,0,0.05)' 
-    },
-    badgeCount: { 
-        background: '#EF4444', 
-        color: '#FFF', 
-        fontSize: '0.7rem', 
-        fontWeight: 700,
-        padding: '2px 8px', // Padding kiri kanan biar agak lebar
-        borderRadius: 20,   // Radius besar biar lonjong
-        minWidth: '18px',   // Minimal lebar biar angka 1 digit tetap bagus
-        textAlign: 'center'
-    },
-    
-    searchBar: { display: 'flex', alignItems: 'center', gap: 10, background: 'white', border: '1px solid #E2E8F0', padding: '0 16px', borderRadius: 12, marginBottom: 20, height: 48 },
-    searchInput: { border: 'none', outline: 'none', width: '100%', fontSize: '0.9rem' },
-
-    tableCard: { background: '#FFF', borderRadius: 20, border: '1px solid #E2E8F0', overflow: 'hidden', boxShadow: '0 4px 6px -2px rgba(0,0,0,0.05)' },
-    rowTitle: { fontWeight: 700, color: '#0F172A', fontSize: '0.95rem' },
-    moneyBadge: { display: 'inline-block', fontSize: '0.75rem', background: '#ecfdf5', color: '#059669', padding: '2px 8px', borderRadius: 4, marginTop: 4, fontWeight: 700 },
-    
-    btnActionSmall: { background: '#FFF', color: '#0F172A', border: '1px solid #E2E8F0', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, display:'flex', alignItems:'center', gap:4, margin:'0 auto' },
-    badgeSmall: { display: 'inline-flex', padding: '4px', borderRadius: 6, fontSize: '0.7rem', alignItems:'center', fontWeight:700 },
-    
-    btnUpload: { background: '#f59e0b', color: 'white', border: 'none', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 },
-    btnSuccess: { background: '#10b981', color: 'white', border: 'none', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' },
-    
-    // Modal
-    modalOverlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 },
-    modalContent: { background: 'white', width: '90%', maxWidth: 1200, height: '90vh', borderRadius: 24, display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', overflow:'hidden' },
-    modalContentSmall: { background: 'white', width: '450px', borderRadius: 16, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' },
-    modalHeader: { padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom:'1px solid #E2E8F0' },
-    modalTitle: { margin: 0, fontSize: '1.4rem', fontWeight: 800, color:'#0F172A' },
-    closeBtn: { background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' },
-    
-    tabContainer: { display: 'flex', padding: '0 32px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', gap: 8 },
-    modalBody: { padding: 32, overflowY: 'auto', flex: 1 },
-    splitLayout: { display: 'flex', gap: 32, height: '100%' },
-    
-    sectionTitle: { fontSize: '1rem', fontWeight: 700, marginBottom: 16, color:'#334155' },
-    labelMini: { fontSize:'0.75rem', fontWeight:700, color:'#64748B', marginBottom:8 },
-    fileLink: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px', background: '#FFF', border: '1px solid #E2E8F0', borderRadius: 8, fontSize: '0.85rem', textDecoration: 'none', color: '#2563EB', fontWeight: 600, marginBottom:8 },
-    descText: { fontSize:'0.9rem', color:'#334155', lineHeight:1.6 },
-    
-    infoBox: { background: '#F8FAFC', padding: 24, borderRadius: 16, border: '1px solid #E2E8F0' },
-    rabTableContainer: { border: '1px solid #E2E8F0', borderRadius: 16, overflow: 'hidden', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' },
-
-    actionCard: { background: '#FFF', padding: 24, borderRadius: 16, border: '1px solid #E2E8F0', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.05)', marginBottom:24 },
-    label: { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: 8, color: '#334155' },
-    textarea: { width: '100%', padding: 12, borderRadius: 12, border: '1px solid #CBD5E1', fontSize: '0.9rem', marginBottom: 16, outline: 'none', minHeight:100, fontFamily:'inherit' },
-    input: { width: '100%', padding: 10, borderRadius: 8, border: '1px solid #CBD5E1', fontSize: '0.9rem' },
-    uploadArea: { border: '1px dashed #CBD5E1', padding: 12, borderRadius: 12, background: '#F8FAFC', marginBottom: 24, display:'flex', alignItems:'center' },
-    btnGrid: { display: 'flex', gap: 16 },
-    btnApprove: { flex: 1, padding: 14, background: '#16A34A', color: '#FFF', border: 'none', borderRadius: 12, fontWeight: 700, cursor: 'pointer' },
-    btnReject: { flex: 1, padding: 14, background: '#FFF', color: '#DC2626', border: '1px solid #FECACA', borderRadius: 12, fontWeight: 700, cursor: 'pointer' },
-    
-    chatContainer: { display: 'flex', flexDirection: 'column', height: 500, background:'#FFF', border:'1px solid #E2E8F0', borderRadius:16, overflow:'hidden' },
-    chatWindow: { flex: 1, overflowY: 'auto', padding: 24, background: '#f0f2f5' },
-    chatInputArea: { display: 'flex', gap: 12, padding: 16, borderTop: '1px solid #E2E8F0', background:'#FFF' },
-    chatInput: { flex: 1, padding: '12px 16px', borderRadius: 24, border: '1px solid #CBD5E1', fontSize: '0.95rem', outline: 'none', background:'#F8FAFC' },
-    chatSendBtn: { background: '#2563EB', color: '#FFF', border: 'none', width: 44, height: 44, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-    
-    docList: { display: 'flex', flexDirection: 'column', gap: 12, marginBottom:24 },
-    docItem: { background: '#FFF', border: '1px solid #E2E8F0', padding: 16, borderRadius: 12 },
-    docIcon: { background: '#EFF6FF', padding: 12, borderRadius: 12 },
-    docName: { fontWeight: 700, fontSize: '0.95rem', color:'#1E293B' },
-    docType: { fontSize: '0.75rem', color: '#64748B', marginTop:4 },
-    badgeLatest: { background:'#DCFCE7', color:'#166534', fontSize:'0.65rem', padding:'2px 8px', borderRadius:20, fontWeight:800, marginLeft:8 },
-    btnSmall: { fontSize: '0.75rem', color: '#2563EB', textDecoration: 'none', fontWeight: 600, border: '1px solid #BFDBFE', padding: '6px 12px', borderRadius: 8, display:'inline-flex', alignItems:'center', gap:6, background:'#EFF6FF' },
-    historyDropdown: { marginTop: 12, borderTop: '1px dashed #E2E8F0', paddingTop: 12, paddingLeft: 8 },
-    histHeaderTitle: { fontSize:'0.75rem', fontWeight:700, color:'#94A3B8', marginBottom:8 },
-    histLink: { fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between', marginBottom: 8, color: '#475569', alignItems:'center' },
-    iconBtn: { background: 'transparent', border: 'none', cursor: 'pointer', color: '#94A3B8', padding:4 },
-    attachmentLink: { display:'inline-flex', alignItems:'center', gap: 8, marginTop: 8, padding: '8px 16px', borderRadius: 20, border: '1px solid #E2E8F0', fontSize: '0.75rem', fontWeight: 600, color: '#2563EB', textDecoration: 'none', background: '#FFF' },
-    timeline: { paddingLeft: 16 }
-};
 
 export default VerifikasiEksternal;

@@ -8,6 +8,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { logActivity } from '../../utils/logActivity';
 import { useAdmin } from '../../layouts/AdminLayout';
 import html2canvas from 'html2canvas';
+import { html2canvasOnClone } from '../../utils/cspSafeStyle';
 import { resizeImageToFile, uploadToGoogleDrive } from '../../utils/driveUpload';
 
 // --- ICON & LIBRARY IMPORTS ---
@@ -25,6 +26,8 @@ import logoPoltek from '../../assets/logo-poltek.png';
 
 // --- IMPORT CSS EKSTERNAL ---
 import './AdminAset.css'; 
+import { reportSnapshotError } from '../../utils/snapshotError';
+import { notify, confirmAsync } from '../../utils/notify';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement);
 
@@ -48,7 +51,7 @@ const QrCodeModal = ({ data, onClose }) => {
 
     const handleDownload = async () => {
         if (!printableQrRef.current) {
-            alert("Elemen QR Code tidak siap untuk diunduh. Coba lagi.");
+            notify("Elemen QR Code tidak siap untuk diunduh. Coba lagi.");
             return;
         }
 
@@ -57,6 +60,7 @@ const QrCodeModal = ({ data, onClose }) => {
                 scale: 3, 
                 useCORS: true, 
                 backgroundColor: '#FFFFFF',
+                onclone: html2canvasOnClone,
             });
 
             const pngUrl = canvas.toDataURL('image/png'); 
@@ -74,7 +78,7 @@ const QrCodeModal = ({ data, onClose }) => {
             }
         } catch (error) {
             console.error("Gagal mengunduh QR Code dengan frame:", error);
-            alert("Gagal mengunduh QR Code. Pastikan Anda menggunakan browser modern."); 
+            notify("Gagal mengunduh QR Code. Pastikan Anda menggunakan browser modern."); 
         }
     };
 
@@ -83,7 +87,7 @@ const QrCodeModal = ({ data, onClose }) => {
             <div className="modal-content small-modal" onClick={e => e.stopPropagation()}>
                 <div className="modal-header">
                     <h3>QR Code: {data.namaAset}</h3>
-                    <button onClick={onClose} className="close-button"><X size={20}/></button>
+                    <button aria-label="Tutup" onClick={onClose} className="close-button"><X size={20}/></button>
                 </div>
                 <div className="qr-code-container">
                     
@@ -100,17 +104,17 @@ const QrCodeModal = ({ data, onClose }) => {
                     {/* --- Elemen HTML/CSS untuk Frame QR Code yang AKAN DIUNDUH --- */}
                     <div ref={printableQrRef} className="qr-frame-printable">
                         <div className="qr-frame-header">
-                            <img src={logoBrin} alt="Logo BRIN" className="logo" />
+                            <img loading="lazy" decoding="async" src={logoBrin} alt="Logo BRIN" className="logo" />
                             <div className="header-text">
                                 <p className="org-name">BEM Poltek Nuklir</p>
                                 <p className="poltek-name">Politeknik Teknologi Nuklir Indonesia</p>
                                 <p className="brin-name">Badan Riset dan Inovasi Nasional</p>
                             </div>
-                            <img src={logoPoltek} alt="Logo Poltek Nuklir" className="logo" />
+                            <img loading="lazy" decoding="async" src={logoPoltek} alt="Logo Poltek Nuklir" className="logo" />
                         </div>
                         <div className="qr-code-wrapper">
                             <div className="center-logo">
-                                <img src={logoBem} alt="Logo BEM" />
+                                <img loading="lazy" decoding="async" src={logoBem} alt="Logo BEM" />
                             </div>
                             <QRCodeSVG 
                                 value={url} 
@@ -201,7 +205,7 @@ const AdminAset = () => {
         const unsubAset = onSnapshot(qAset, snapshot => {
             setAssetList(snapshot.docs.map(d => ({ id: d.id, ...d.data(), images: d.data().images || [] })));
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/admin/AdminAset'); setLoading(false); });
         
         return () => { 
             unsubscribeAuth(); 
@@ -333,7 +337,7 @@ const AdminAset = () => {
         if (kodeAsetTrim) {
             const duplikat = assetList.find(a => a.kodeAset === kodeAsetTrim && a.id !== editingId);
             if (duplikat) {
-                const lanjut = window.confirm(`Kode aset "${kodeAsetTrim}" ini sudah dipakai oleh "${duplikat.namaAset}" — tetap simpan?`);
+                const lanjut = await confirmAsync(`Kode aset "${kodeAsetTrim}" ini sudah dipakai oleh "${duplikat.namaAset}" — tetap simpan?`);
                 if (!lanjut) return;
             }
         }
@@ -516,7 +520,7 @@ const AdminAset = () => {
                     <div className="modal-content large">
                         <div className="modal-header">
                             <h3>{editingId ? 'Edit Aset' : 'Tambah Aset Baru'}</h3>
-                            <button onClick={closeModal} className="close-button"><X size={20}/></button>
+                            <button aria-label="Tutup" onClick={closeModal} className="close-button"><X size={20}/></button>
                         </div>
                         <form onSubmit={handleSimpan} className="modal-form">
                             <div className="modal-body">
@@ -524,10 +528,10 @@ const AdminAset = () => {
                                 <div className="form-section">
                                     <h4 className="form-section-title">Informasi Aset</h4>
                                     <div className="form-grid-2-col">
-                                        <div className="form-group"><label className="label">Nama Aset</label><input name="namaAset" value={formState.namaAset} onChange={handleFormChange} className="input" placeholder="Contoh: Printer Epson L3210" required /></div>
-                                        <div className="form-group"><label className="label">Kode Aset (Opsional)</label><input name="kodeAset" value={formState.kodeAset} onChange={handleFormChange} className="input" placeholder="Contoh: BEM/INV/001" /></div>
+                                        <div className="form-group"><label className="label">Nama Aset</label><input maxLength={300} name="namaAset" value={formState.namaAset} onChange={handleFormChange} className="input" placeholder="Contoh: Printer Epson L3210" required /></div>
+                                        <div className="form-group"><label className="label">Kode Aset (Opsional)</label><input maxLength={300} name="kodeAset" value={formState.kodeAset} onChange={handleFormChange} className="input" placeholder="Contoh: BEM/INV/001" /></div>
                                     </div>
-                                    <div className="form-group"><label className="label">Lokasi Penyimpanan</label><input name="lokasiPenyimpanan" value={formState.lokasiPenyimpanan} onChange={handleFormChange} className="input" placeholder="Contoh: Sekretariat BEM" /></div>
+                                    <div className="form-group"><label className="label">Lokasi Penyimpanan</label><input maxLength={300} name="lokasiPenyimpanan" value={formState.lokasiPenyimpanan} onChange={handleFormChange} className="input" placeholder="Contoh: Sekretariat BEM" /></div>
                                 </div>
                                 {/* SEKSI 2: Detail Perolehan & Kondisi */}
                                 <div className="form-section">
@@ -540,7 +544,7 @@ const AdminAset = () => {
                                         <div className="form-group"><label className="label">Tipe Perolehan</label><select name="tipePerolehan" value={formState.tipePerolehan} onChange={handleFormChange} className="input">{tipePerolehanOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}</select></div>
                                         <div className="form-group"><label className="label">Status Kondisi</label><select name="statusKondisi" value={formState.statusKondisi} onChange={handleFormChange} className="input">{statusKondisiOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}</select></div>
                                     </div>
-                                    <div className="form-group"><label className="label">Sumber / Keterangan</label><input name="sumberKeterangan" value={formState.sumberKeterangan} onChange={handleFormChange} className="input" placeholder="Contoh: Dana Kemahasiswaan 2024 atau Hibah dari Alumni" /></div>
+                                    <div className="form-group"><label className="label">Sumber / Keterangan</label><input maxLength={300} name="sumberKeterangan" value={formState.sumberKeterangan} onChange={handleFormChange} className="input" placeholder="Contoh: Dana Kemahasiswaan 2024 atau Hibah dari Alumni" /></div>
                                     
                                     {/* KELOMPOK STATUS PINJAMAN (DIPERBAIKI) */}
                                     <div className="form-grid-2-col">
@@ -574,8 +578,8 @@ const AdminAset = () => {
                                             <div className="image-preview-grid">
                                                 {(formState.images || []).map((img, index) => (
                                                     <div key={index} className="image-preview-item">
-                                                        <img src={img} alt={`preview ${index}`} />
-                                                        <button type="button" onClick={() => handleRemoveImage(index)} disabled={isUploadingImages}><X size={12}/></button>
+                                                        <img loading="lazy" decoding="async" src={img} alt={`preview ${index}`} />
+                                                        <button aria-label="Hapus" type="button" onClick={() => handleRemoveImage(index)} disabled={isUploadingImages}><X size={12}/></button>
                                                     </div>
                                                 ))}
                                             </div>
@@ -636,7 +640,7 @@ const AdminAset = () => {
                 <div className="filter-controls search-input-row">
                     <div className="input-with-icon search-full-width">
                         <Search size={16}/>
-                        <input 
+                        <input maxLength={300} 
                             type="text" 
                             className="input" 
                             placeholder="Cari Nama atau Kode Aset..." 
@@ -679,7 +683,7 @@ const AdminAset = () => {
                                 
                                 {/* KOLOM 1: MAIN INFO (Nama, Kode, Thumb) */}
                                 <div className="item-main-info">
-                                    {item.images && item.images[0] ? <img src={item.images[0]} alt={item.namaAset} className="item-thumbnail" /> : <Package size={50} className="item-thumbnail no-image-icon"/>}
+                                    {item.images && item.images[0] ? <img loading="lazy" decoding="async" src={item.images[0]} alt={item.namaAset} className="item-thumbnail" /> : <Package size={50} className="item-thumbnail no-image-icon"/>}
                                     <div>
                                         <strong title={item.namaAset}>{item.namaAset}</strong>
                                         <small>{item.kodeAset || 'Tanpa Kode'} | Update: {item.updatedAt ? new Date(item.updatedAt.seconds * 1000).toLocaleDateString('id-ID') : 'N/A'}</small>
@@ -725,7 +729,7 @@ const AdminAset = () => {
                                     <button onClick={() => handleQuickToggle(item.id, 'statusPeminjaman', item.statusPeminjaman, statusPinjamOptions)} className="button-icon" title="Ubah Status Pinjam"><ArrowRightLeft size={16}/></button>
 
                                     <button onClick={() => setQrModalData(item)} className="button-icon" title="Tampilkan QR Code"><QrCode size={16}/></button>
-                                    <button onClick={() => handleEdit(item)} className="button-icon primary-hover"><Pencil size={16}/></button>
+                                    <button aria-label="Edit" onClick={() => handleEdit(item)} className="button-icon primary-hover"><Pencil size={16}/></button>
                                     <button onClick={() => handleHapus(item.id, item.namaAset)} className="button-icon danger-hover" title="Hapus"><Trash2 size={16}/></button>
                                 </div>
                             </div>

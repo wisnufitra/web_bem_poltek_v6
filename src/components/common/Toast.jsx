@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle, XCircle, Info, X } from 'lucide-react';
+import InlineCss from './InlineCss';
+import { classify } from '../../utils/notify';
+import { TOAST_STYLES } from './Toast.styles';
 
 /**
  * Toast
@@ -18,7 +21,7 @@ const ICONS = {
     info: Info,
 };
 
-export const Toast = ({ message, type = 'success', onClose, duration = 3000 }) => {
+export const Toast = ({ message, type, onClose, duration = 3000 }) => {
     useEffect(() => {
         if (!onClose) return;
         const timer = setTimeout(onClose, duration);
@@ -28,10 +31,12 @@ export const Toast = ({ message, type = 'success', onClose, duration = 3000 }) =
 
     if (!message) return null;
 
-    const Icon = ICONS[type] || ICONS.success;
+    // Jenis tidak diberikan -> ditebak dari teks ("Gagal ..." jadi merah, "Berhasil ..." hijau); dulu selalu hijau.
+    const kind = ICONS[type] ? type : classify(message);
+    const Icon = ICONS[kind];
 
     return (
-        <div className={`bt-toast ${type}`}>
+        <div className={`bt-toast ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
             <Icon size={20} className="bt-toast-icon" />
             <span className="bt-toast-message">{message}</span>
             {onClose && (
@@ -39,7 +44,7 @@ export const Toast = ({ message, type = 'success', onClose, duration = 3000 }) =
                     <X size={14} />
                 </button>
             )}
-            <style>{TOAST_STYLES}</style>
+            <InlineCss css={TOAST_STYLES} />
         </div>
     );
 };
@@ -65,46 +70,5 @@ export const useToast = () => {
     return { toast, showToast, clearToast };
 };
 
-const TOAST_STYLES = `
-    .bt-toast {
-        position: fixed;
-        bottom: 28px;
-        left: 50%;
-        transform: translateX(-50%);
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 14px 20px;
-        border-radius: 12px;
-        background-color: #1e293b;
-        color: #fff;
-        font-weight: 600;
-        font-size: 0.92rem;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
-        z-index: 6000;
-        animation: btSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-        max-width: calc(100vw - 32px);
-    }
-    .bt-toast.success { background-color: #16a34a; }
-    .bt-toast.error { background-color: #ef4444; }
-    .bt-toast.warning { background-color: #f59e0b; }
-    .bt-toast.info { background-color: #2563eb; }
-    .bt-toast-icon { flex-shrink: 0; }
-    .bt-toast-message { flex: 1; line-height: 1.4; }
-    .bt-toast-close {
-        background: transparent;
-        border: none;
-        color: rgba(255,255,255,0.8);
-        cursor: pointer;
-        padding: 2px;
-        display: inline-flex;
-        flex-shrink: 0;
-    }
-    .bt-toast-close:hover { color: #fff; }
-    @keyframes btSlideUp {
-        from { opacity: 0; transform: translate(-50%, 12px); }
-        to { opacity: 1; transform: translate(-50%, 0); }
-    }
-`;
 
 export default Toast;

@@ -13,28 +13,24 @@ const getChannel = () => {
 };
 
 /**
- * Mengirim pesan ke semua tab lain bahwa status auth berubah.
- * @param {'login' | 'logout'} status - Status baru.
+ * Memberi tahu tab lain bahwa pengguna KELUAR (logout eksplisit lewat tombol Logout).
+ * Hanya logout yang disiarkan: login memakai sesi per-tab sehingga tab lain tidak perlu tahu.
  */
 export const broadcastAuthChange = (status) => {
+    if (status !== 'logout') return;
     const ch = getChannel();
-    if (ch) ch.postMessage(status);
+    if (ch) ch.postMessage('logout');
 };
 
 /**
- * Mendengarkan perubahan auth dari tab lain.
- * Jika ada pesan 'login' atau 'logout', muat ulang halaman.
- * Mengembalikan fungsi pembersih (dulu tidak ada -> listener menumpuk).
+ * Mendengarkan logout dari tab lain. `onRemoteLogout` dipanggil di tab ini (tab pengirim tidak menerima pesannya sendiri).
+ * Dulu: setiap pesan memuat-ulang halaman dan fungsi pengirim tidak pernah dipanggil di mana pun (fitur mati).
+ * Mengembalikan fungsi pembersih.
  */
-export const listenForAuthChange = () => {
+export const listenForAuthChange = (onRemoteLogout) => {
     const ch = getChannel();
-    if (!ch) return () => {};
-    const handler = (event) => {
-        if (event.data === 'login' || event.data === 'logout') {
-            // Muat ulang halaman untuk mengambil status auth terbaru
-            window.location.reload();
-        }
-    };
+    if (!ch || typeof onRemoteLogout !== 'function') return () => {};
+    const handler = (event) => { if (event.data === 'logout') onRemoteLogout(); };
     ch.addEventListener('message', handler);
     return () => ch.removeEventListener('message', handler);
 };

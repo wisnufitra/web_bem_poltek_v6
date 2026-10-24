@@ -40,6 +40,9 @@ import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { generateTicketCode, generatePublicId, publicIdOf, MIN_TICKET_LENGTH } from '../../utils/scTicket';
 import './AdminPeminjamanSC.css';
+import { reportSnapshotError } from '../../utils/snapshotError';
+import { confirmAsync } from '../../utils/notify';
+import { BookingEditorModal, FieldEditorModal, PhotoViewerModal } from './AdminPeminjamanSC.parts';
 
 const formatTimestamp = (timestamp) => {
     if (!timestamp) return '-'; 
@@ -49,129 +52,6 @@ const formatTimestamp = (timestamp) => {
         hour: '2-digit', minute: '2-digit'
     }).replace(/\./g, ':'); 
 };
-
-// --- Komponen Modal untuk Pratinjau Foto ---
-const PhotoViewerModal = ({ isOpen, onClose, photoData, title }) => {
-    if (!isOpen) return null;
-    return (
-        <div className="admin-sc-modal-overlay" onClick={onClose}>
-            <div className="admin-sc-modal-content photo-modal" onClick={e => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>{title}</h2>
-                    <button onClick={onClose} className="close-btn"><X size={24}/></button>
-                </div>
-                <div className="modal-body photo-body">
-                    {photoData ? <img src={photoData} alt={title} /> : <p>Foto tidak tersedia.</p>}
-                </div>
-            </div>
-        </div>
-    );
-};
-
-// --- Komponen Modal Editor Field ---
-const FieldEditorModal = ({ isOpen, onClose, onSave, fieldData, setFieldData, isEditing }) => {
-    if (!isOpen) return null;
-    const handleChange = (e) => {
-        const { name, value, type, checked } = e.target;
-        if (name === 'id') setFieldData(prev => ({ ...prev, id: value.replace(/\s/g, '') }));
-        else setFieldData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
-    };
-    return (
-        <div className="admin-sc-modal-overlay" onClick={onClose}>
-            <div className="admin-sc-modal-content" onClick={e => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>{isEditing ? 'Ubah Isian Formulir' : 'Tambah Isian Formulir Baru'}</h2>
-                    <button onClick={onClose} className="close-btn"><X size={24}/></button>
-                </div>
-                <div className="modal-body">
-                    <div className="form-group">
-                        <label>ID Field (unik, tanpa spasi)</label>
-                        <input type="text" name="id" value={fieldData.id || ''} onChange={handleChange} disabled={isEditing} className="admin-input" />
-                        {isEditing && <small className="input-hint">ID tidak dapat diubah setelah dibuat.</small>}
-                    </div>
-                    <div className="form-group">
-                        <label>Label Tampilan</label>
-                        <input type="text" name="label" value={fieldData.label || ''} onChange={handleChange} className="admin-input" />
-                    </div>
-                    <div className="form-group">
-                        <label>Tipe Input</label>
-                        <select name="type" value={fieldData.type || 'text'} onChange={handleChange} className="admin-input">
-                            <option value="text">Teks Singkat</option>
-                            <option value="textarea">Teks Panjang</option>
-                            <option value="date">Tanggal</option>
-                            <option value="time">Waktu</option>
-                            <option value="select">Pilihan (Dropdown)</option>
-                        </select>
-                    </div>
-                    <div className="form-group">
-                        <label>Placeholder (opsional)</label>
-                        <input type="text" name="placeholder" value={fieldData.placeholder || ''} onChange={handleChange} className="admin-input" />
-                    </div>
-                    <div className="form-group-checkbox">
-                        <input type="checkbox" name="required" id="required-check" checked={fieldData.required || false} onChange={handleChange} />
-                        <label htmlFor="required-check">Wajib diisi?</label>
-                    </div>
-                </div>
-                <div className="modal-footer">
-                    <button onClick={onClose} className="btn-admin-secondary">Batal</button>
-                    <button onClick={onSave} className="btn-admin-primary"><Save size={16}/> Simpan</button>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-// --- Komponen Modal untuk Mengedit Peminjaman ---
-const BookingEditorModal = ({ isOpen, onClose, bookingData, onSave, locations, formFields }) => {
-    const [localData, setLocalData] = useState(null);
-
-    useEffect(() => { setLocalData(bookingData); }, [bookingData]);
-
-    const handleChange = useCallback((e) => setLocalData(prev => ({ ...prev, [e.target.name]: e.target.value })), []);
-
-    const renderFormField = useCallback((field) => {
-        const commonProps = { id: field.id, name: field.id, value: localData[field.id] || '', onChange: handleChange, required: field.required, placeholder: field.placeholder || '', className: 'admin-input' };
-        switch (field.type) {
-            case 'text': return <input type="text" {...commonProps} />;
-            case 'textarea': return <textarea rows="3" {...commonProps}></textarea>;
-            case 'date': return <input type="date" {...commonProps} />;
-            case 'time': return <input type="time" {...commonProps} />;
-            case 'select': return (
-                <select {...commonProps}>
-                    <option value="" disabled>-- Pilih Lokasi --</option>
-                    {locations.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-            );
-            default: return null;
-        }
-    }, [localData, locations, handleChange]);
-
-    if (!isOpen || !localData) return null;
-
-    return (
-        <div className="admin-sc-modal-overlay" onClick={onClose}>
-            <div className="admin-sc-modal-content" onClick={e => e.stopPropagation()}>
-                <div className="modal-header">
-                    <h2>Ubah Detail #{localData.ticketCode}</h2>
-                    <button onClick={onClose} className="close-btn"><X size={24}/></button>
-                </div>
-                <div className="modal-body">
-                    {formFields.map(field => (
-                        <div key={field.id} className="form-group">
-                            <label htmlFor={field.id}>{field.label}</label>
-                            {renderFormField(field)}
-                        </div>
-                    ))}
-                </div>
-                <div className="modal-footer">
-                    <button onClick={onClose} className="btn-admin-secondary">Batal</button>
-                    <button onClick={() => onSave(localData)} className="btn-admin-primary"><Save size={16}/> Simpan</button>
-                </div>
-            </div>
-        </div>
-    );
-};
-
 
 const AdminPeminjamanSC = () => {
     const { activeRole, profil } = useAdmin(); 
@@ -272,12 +152,12 @@ const AdminPeminjamanSC = () => {
             setStats({ today: todayCount, active: activeCount, overdue: overdue.length });
             setOverdueBookings(overdue);
             setLoading(false);
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/admin/AdminPeminjamanSC'); setLoading(false); }));
         
         const locationRef = doc(db, "pengaturan", "lokasiPeminjaman");
         unsubscribers.push(onSnapshot(locationRef, (doc) => { 
             if (doc.exists()) setLocations(doc.data().options?.sort() || []); 
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/admin/AdminPeminjamanSC'); }));
         
         const formConfigRef = doc(db, "pengaturan", "formPeminjamanConfig");
         unsubscribers.push(onSnapshot(formConfigRef, (doc) => {
@@ -294,7 +174,7 @@ const AdminPeminjamanSC = () => {
                     linkKalenderKawasan: data.linkKalenderKawasan || ''
                 });
             }
-        }));
+        }, (error) => { reportSnapshotError(error, 'pages/admin/AdminPeminjamanSC'); }));
         
         return () => unsubscribers.forEach(unsub => unsub());
     }, [activeRole, profil, hasAccess]);
@@ -538,7 +418,7 @@ const AdminPeminjamanSC = () => {
     // akan ketemu lagi lewat "Cek Nomor Tiket" mandiri sampai dimigrasi ke sini. Aman dijalankan
     // berkali-kali (idempotent -- dokumen yang sudah ID=ticketCode dilewati).
     const handleMigrateLegacyBookings = async () => {
-        if (!window.confirm('Migrasi booking lama ke skema ID baru (ID dokumen = kode tiket)? Proses ini memindahkan data, aman dijalankan berkali-kali, tapi sebaiknya cukup sekali. Lanjutkan?')) return;
+        if (!await confirmAsync('Migrasi booking lama ke skema ID baru (ID dokumen = kode tiket)? Proses ini memindahkan data, aman dijalankan berkali-kali, tapi sebaiknya cukup sekali. Lanjutkan?')) return;
         setIsMigrating(true);
         try {
             const snap = await getDocs(collection(db, "peminjamanSC"));
@@ -574,7 +454,7 @@ const AdminPeminjamanSC = () => {
     // yang sudah bertransisi ke skema ID baru. Aman dijalankan berkali-kali (idempotent).
     const [isBackfilling, setIsBackfilling] = useState(false);
     const handleBackfillPublicDeskripsi = async () => {
-        if (!window.confirm('Sinkronkan ulang "Deskripsi Penggunaan" ke kalender publik untuk semua booking yang sudah ada? Aman dijalankan berkali-kali. Lanjutkan?')) return;
+        if (!await confirmAsync('Sinkronkan ulang "Deskripsi Penggunaan" ke kalender publik untuk semua booking yang sudah ada? Aman dijalankan berkali-kali. Lanjutkan?')) return;
         setIsBackfilling(true);
         try {
             const snap = await getDocs(collection(db, "peminjamanSC"));
@@ -606,7 +486,7 @@ const AdminPeminjamanSC = () => {
     // Aman dijalankan berkali-kali: booking yang sudah memakai skema baru dilewati.
     const [isRekeying, setIsRekeying] = useState(false);
     const handleRekeyBookings = async () => {
-        if (!window.confirm('Terbitkan ulang kode tiket lama (4 karakter) dan pisahkan ID publik kalender dari kode tiket? Peminjam dengan tiket aktif harus dikabari kode barunya (CSV pemetaan akan diunduh otomatis). Lanjutkan?')) return;
+        if (!await confirmAsync('Terbitkan ulang kode tiket lama (4 karakter) dan pisahkan ID publik kalender dari kode tiket? Peminjam dengan tiket aktif harus dikabari kode barunya (CSV pemetaan akan diunduh otomatis). Lanjutkan?')) return;
         setIsRekeying(true);
         try {
             const snap = await getDocs(collection(db, "peminjamanSC"));
@@ -697,7 +577,7 @@ const AdminPeminjamanSC = () => {
             <div className={`notification-popup ${notification.type} ${notification.closing ? 'closing' : ''}`}>
                 <NotificationIcon type={notification.type} />
                 <span>{notification.message}</span>
-                <button onClick={handleCloseNotification} className="notification-close-btn"><X size={18}/></button>
+                <button aria-label="Tutup" onClick={handleCloseNotification} className="notification-close-btn"><X size={18}/></button>
             </div>
         )}
 
@@ -779,7 +659,7 @@ const AdminPeminjamanSC = () => {
                         <div className="filter-bar">
                             <div className="filter-group search">
                                 <Search size={18} color="#94a3b8" />
-                                <input type="text" placeholder="Cari nama atau organisasi..." value={filters.searchTerm} onChange={e => setFilters(prev => ({ ...prev, searchTerm: e.target.value }))} className="admin-input-clean" style={{width: '100%'}}/>
+                                <input maxLength={300} type="text" placeholder="Cari nama atau organisasi..." value={filters.searchTerm} onChange={e => setFilters(prev => ({ ...prev, searchTerm: e.target.value }))} className="admin-input-clean" style={{width: '100%'}}/>
                             </div>
                             <div className="filter-group location">
                                 <SlidersHorizontal size={18} color="#94a3b8" />
@@ -862,7 +742,7 @@ const AdminPeminjamanSC = () => {
                             <div className="pagination-container">
                                 <span className="pagination-info">Menampilkan {indexOfFirstItem + 1}-{Math.min(indexOfLastItem, processedBookings.length)} dari {processedBookings.length} data</span>
                                 <div className="pagination-buttons">
-                                    <button onClick={() => paginate(currentPage - 1)} disabled={currentPage === 1} className="page-btn nav-btn">
+                                    <button aria-label="Sebelumnya" onClick={() => paginate(currentPage - 1)} disabled={currentPage === 1} className="page-btn nav-btn">
                                         <ChevronLeft size={16}/>
                                     </button>
                                     
@@ -876,7 +756,7 @@ const AdminPeminjamanSC = () => {
                                         </button>
                                     ))}
 
-                                    <button onClick={() => paginate(currentPage + 1)} disabled={currentPage === totalPages} className="page-btn nav-btn">
+                                    <button aria-label="Berikutnya" onClick={() => paginate(currentPage + 1)} disabled={currentPage === totalPages} className="page-btn nav-btn">
                                         <ChevronRight size={16}/>
                                     </button>
                                 </div>
@@ -899,12 +779,12 @@ const AdminPeminjamanSC = () => {
                             {locations.map(loc => (
                                 <div key={loc} className="location-item">
                                     <span>{loc}</span>
-                                    <button onClick={() => handleRemoveLocation(loc)} className="icon-btn delete-btn"><Trash2 size={16}/></button>
+                                    <button aria-label="Hapus" onClick={() => handleRemoveLocation(loc)} className="icon-btn delete-btn"><Trash2 size={16}/></button>
                                 </div>
                             ))}
                         </div>
                         <div className="add-location-form">
-                            <input type="text" value={newLocation} onChange={(e) => setNewLocation(e.target.value)} placeholder="Nama lokasi baru..." className="admin-input" />
+                            <input maxLength={300} type="text" value={newLocation} onChange={(e) => setNewLocation(e.target.value)} placeholder="Nama lokasi baru..." className="admin-input" />
                             <button onClick={handleAddLocation} className="btn-admin-primary"><PlusCircle size={18}/> Tambah</button>
                         </div>
                     </div>
@@ -996,8 +876,8 @@ const AdminPeminjamanSC = () => {
                                                             <small>{field.type} / id: {field.id}</small>
                                                         </div>
                                                         <div className="actions-flex">
-                                                            <button onClick={() => openModalForEdit(field)} className="icon-btn edit-btn"><Edit size={16}/></button>
-                                                            <button onClick={() => handleRemoveField(field)} className="icon-btn delete-btn"><Trash2 size={16}/></button>
+                                                            <button aria-label="Edit" onClick={() => openModalForEdit(field)} className="icon-btn edit-btn"><Edit size={16}/></button>
+                                                            <button aria-label="Hapus" onClick={() => handleRemoveField(field)} className="icon-btn delete-btn"><Trash2 size={16}/></button>
                                                         </div>
                                                     </div>
                                                 )}
@@ -1019,11 +899,11 @@ const AdminPeminjamanSC = () => {
                         </div>
                         <div className="form-group">
                             <label>Nama Narahubung</label>
-                            <input type="text" value={configData.narahubungNama || ''} onChange={(e) => setConfigData(prev => ({ ...prev, narahubungNama: e.target.value }))} placeholder="cth: Misbah" className="admin-input" />
+                            <input maxLength={300} type="text" value={configData.narahubungNama || ''} onChange={(e) => setConfigData(prev => ({ ...prev, narahubungNama: e.target.value }))} placeholder="cth: Misbah" className="admin-input" />
                         </div>
                         <div className="form-group">
                             <label>Nomor WhatsApp</label>
-                            <input type="text" value={configData.narahubungNomor || ''} onChange={(e) => setConfigData(prev => ({ ...prev, narahubungNomor: e.target.value }))} placeholder="cth: 62813..." className="admin-input" />
+                            <input maxLength={300} type="text" value={configData.narahubungNomor || ''} onChange={(e) => setConfigData(prev => ({ ...prev, narahubungNomor: e.target.value }))} placeholder="cth: 62813..." className="admin-input" />
                             <small className="input-hint">Format internasional tanpa tanda tambah (+)</small>
                         </div>
                         <div className="form-group">
@@ -1042,14 +922,14 @@ const AdminPeminjamanSC = () => {
                                 <p className="card-subtitle">Atur teks informasi dan prosedur persetujuan.</p>
                             </div>
                         </div>
-                        <div className="form-group"><label>Judul Informasi Awal</label><input type="text" value={configData.infoJudul || ''} onChange={(e) => setConfigData(prev => ({ ...prev, infoJudul: e.target.value }))} className="admin-input" /></div>
+                        <div className="form-group"><label>Judul Informasi Awal</label><input maxLength={300} type="text" value={configData.infoJudul || ''} onChange={(e) => setConfigData(prev => ({ ...prev, infoJudul: e.target.value }))} className="admin-input" /></div>
                         <div className="form-group"><label>Konten Informasi Awal</label><textarea value={configData.infoKonten || ''} onChange={(e) => setConfigData(prev => ({ ...prev, infoKonten: e.target.value }))} className="admin-input" rows="4" /></div>
                         <div className="divider"></div>
-                        <div className="form-group"><label>Judul Prosedur</label><input type="text" value={configData.prosedurJudul || ''} onChange={(e) => setConfigData(prev => ({ ...prev, prosedurJudul: e.target.value }))} className="admin-input" /></div>
+                        <div className="form-group"><label>Judul Prosedur</label><input maxLength={300} type="text" value={configData.prosedurJudul || ''} onChange={(e) => setConfigData(prev => ({ ...prev, prosedurJudul: e.target.value }))} className="admin-input" /></div>
                         <div className="form-group"><label>Konten Prosedur</label><textarea value={configData.prosedurKonten || ''} onChange={(e) => setConfigData(prev => ({ ...prev, prosedurKonten: e.target.value }))} className="admin-input" rows="4" /></div>
                         <div className="divider"></div>
-                        <div className="form-group"><label>Pertanyaan Persetujuan Prosedur</label><input type="text" value={configData.pertanyaanSetuju || ''} onChange={(e) => setConfigData(prev => ({ ...prev, pertanyaanSetuju: e.target.value }))} className="admin-input" /></div>
-                        <div className="form-group"><label>Pertanyaan Tanggung Jawab</label><input type="text" value={configData.pertanyaanTanggungJawab || ''} onChange={(e) => setConfigData(prev => ({ ...prev, pertanyaanTanggungJawab: e.target.value }))} className="admin-input" /></div>
+                        <div className="form-group"><label>Pertanyaan Persetujuan Prosedur</label><input maxLength={300} type="text" value={configData.pertanyaanSetuju || ''} onChange={(e) => setConfigData(prev => ({ ...prev, pertanyaanSetuju: e.target.value }))} className="admin-input" /></div>
+                        <div className="form-group"><label>Pertanyaan Tanggung Jawab</label><input maxLength={300} type="text" value={configData.pertanyaanTanggungJawab || ''} onChange={(e) => setConfigData(prev => ({ ...prev, pertanyaanTanggungJawab: e.target.value }))} className="admin-input" /></div>
                         <div style={{display: 'flex', justifyContent: 'flex-end', marginTop: 16}}>
                             <button onClick={() => handleSaveConfig(configData)} className="btn-admin-primary"><Save size={16}/> Simpan S&K</button>
                         </div>
@@ -1064,7 +944,7 @@ const AdminPeminjamanSC = () => {
                         </div>
                         <div className="form-group">
                             <label>Tautan Google Form BRIN (Lantai 2)</label>
-                            <input 
+                            <input maxLength={500} 
                                 type="url" 
                                 value={configData.linkEksternalBadminton || ''} 
                                 onChange={(e) => setConfigData(prev => ({ ...prev, linkEksternalBadminton: e.target.value }))} 
@@ -1074,7 +954,7 @@ const AdminPeminjamanSC = () => {
                         </div>
                         <div className="form-group">
                             <label>Tautan Kalender Asli BRIN</label>
-                            <input 
+                            <input maxLength={500} 
                                 type="url" 
                                 value={configData.linkKalenderKawasan || ''} 
                                 onChange={(e) => setConfigData(prev => ({ ...prev, linkKalenderKawasan: e.target.value }))} 

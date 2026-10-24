@@ -6,13 +6,14 @@ import { collection, onSnapshot, query, where, limit, getDocs } from "firebase/f
 
 import { Users, Network, BookOpen, Mail, Instagram, Linkedin, GraduationCap, X, Phone, ShieldCheck, Loader2 } from 'lucide-react';
 import './StrukturPublic.css'; // <-- INI CARA IMPORT CSS YANG BENAR DAN AMAN
+import { reportSnapshotError } from '../utils/snapshotError';
 
 const StrukturCard = ({ anggota, onCardClick }) => {
     return (
         <div className="struktur-card" onClick={onCardClick}>
             <div className="card-cover-banner"></div>
             <div className="card-avatar-wrapper">
-                <img 
+                <img loading="lazy" decoding="async" 
                     src={anggota.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(anggota.nama)}&background=eff6ff&color=1d4ed8&bold=true`} 
                     alt={anggota.nama} 
                     className="struktur-card-img"
@@ -65,7 +66,7 @@ const Struktur = () => {
         const qPembina = query(collection(db, "pembina"));
         const unsubPembina = onSnapshot(qPembina, (snapshot) => {
             setPembina(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/Struktur'); });
 
         const qKabinet = query(collection(db, "kabinet"), where("isActive", "==", true), limit(1));
         const unsubKabinet = onSnapshot(qKabinet, (snapshot) => {
@@ -74,7 +75,7 @@ const Struktur = () => {
             } else {
                 setActiveKabinet(null); setDivisiList([]); setLoading(false);
             }
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/Struktur'); setLoading(false); });
 
         return () => { unsubPembina(); unsubKabinet(); };
     }, []);
@@ -98,7 +99,7 @@ const Struktur = () => {
                 return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
             });
             setDivisiList(list); setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/Struktur'); setLoading(false); });
         return () => unsubDivisi();
     }, [activeKabinet, metadata]);
 
@@ -156,13 +157,13 @@ const Struktur = () => {
         return (
             <div className="modal-overlay" onClick={onClose}>
                 <div className="modal-content profile-modal" onClick={(e) => e.stopPropagation()}>
-                    <button onClick={onClose} className="close-btn-float"><X size={20} /></button>
+                    <button aria-label="Tutup" onClick={onClose} className="close-btn-float"><X size={20} /></button>
                     
                     <div className="pm-cover"></div>
                     
                     <div className="pm-body">
                         <div className="pm-avatar-container">
-                            <img src={member.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.nama)}`} alt={member.nama} className="pm-avatar" />
+                            <img loading="lazy" decoding="async" src={member.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.nama)}`} alt={member.nama} className="pm-avatar" />
                             {member.isLinked && <div className="pm-verified-badge" title="Terverifikasi"><ShieldCheck size={20}/></div>}
                         </div>
                         

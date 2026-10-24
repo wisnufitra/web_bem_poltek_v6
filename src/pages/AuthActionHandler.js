@@ -166,7 +166,7 @@ const AuthActionHandler = () => {
           <h2 style={titleStyle}>Atur Ulang Password</h2>
           <p style={msgStyle}>{message}</p>
           <form onSubmit={handleResetPassword}>
-            <input
+            <input maxLength={128}
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
@@ -174,7 +174,7 @@ const AuthActionHandler = () => {
               placeholder="Password Baru"
               required
             />
-            <input
+            <input maxLength={128}
               type="password"
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}

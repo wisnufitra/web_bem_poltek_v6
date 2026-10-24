@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import { auth } from '../firebase/firebaseConfig';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import LogoBEM from '../assets/logo-bempoltek.png';
+import { createStyleElement } from '../utils/cspSafeStyle';
+import { styles } from './ForgotPassword.styles';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
@@ -55,7 +57,7 @@ const ForgotPassword = () => {
           <label style={styles.label}>Email</label>
           <div style={styles.inputContainer}>
             <svg style={styles.inputIcon} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
-            <input
+            <input maxLength={254}
               style={styles.input}
               type="email"
               value={email}
@@ -88,90 +90,8 @@ const ForgotPassword = () => {
 };
 
 // Styles diselaraskan dengan halaman Login
-const styles = {
-    page: {
-        fontFamily: "'Inter', 'Segoe UI', Roboto, sans-serif",
-        backgroundColor: '#f8fafc',
-        minHeight: '100vh',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: '20px',
-      },
-      container: {
-        maxWidth: '440px',
-        width: '100%',
-        padding: '40px',
-        backgroundColor: '#ffffff',
-        borderRadius: '12px',
-        border: '1px solid #e2e8f0',
-        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05)',
-        textAlign: 'left'
-      },
-      logoWrapper: { textAlign: 'center', marginBottom: '16px' },
-      heading: {
-        textAlign: 'center',
-        color: '#1e293b',
-        marginBottom: '8px',
-        fontSize: '1.7rem',
-        fontWeight: '700',
-      },
-      subHeading: {
-        textAlign: 'center',
-        color: '#64748b',
-        marginBottom: '32px',
-        fontSize: '1rem',
-        fontWeight: '400',
-      },
-      form: { display: 'flex', flexDirection: 'column' },
-      label: { marginBottom: '8px', fontSize: '0.9rem', color: '#334155', fontWeight: '600' },
-      inputContainer: { position: 'relative', marginBottom: '25px' },
-      inputIcon: { position: 'absolute', left: '15px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af' },
-      input: {
-        width: '100%',
-        boxSizing: 'border-box',
-        padding: '12px 12px 12px 50px',
-        borderRadius: '8px',
-        border: '1px solid #cbd5e0',
-        fontSize: '1rem',
-        backgroundColor: '#ffffff',
-        color: '#1e293b',
-      },
-      button: {
-        padding: '14px',
-        backgroundColor: '#1d4ed8',
-        color: '#fff',
-        border: 'none',
-        borderRadius: '8px',
-        cursor: 'pointer',
-        fontWeight: '600',
-        fontSize: '1rem',
-        width: '100%',
-      },
-      disabledButton: {
-        padding: '14px',
-        backgroundColor: '#a0aec0',
-        color: '#e2e8f0',
-        border: 'none',
-        borderRadius: '8px',
-        fontSize: '1rem',
-        cursor: 'not-allowed',
-      },
-      footerText: { textAlign: 'center', marginTop: '32px', fontSize: '0.9rem' },
-      link: { color: '#1d4ed8', fontWeight: '600', textDecoration: 'none' },
-      successText: { color: '#166534', backgroundColor: '#dcfce7', border: '1px solid #86efac', borderRadius: '8px', padding: '12px', textAlign: 'center', marginBottom: '20px' },
-      errorText: { color: '#b91c1c', backgroundColor: '#fee2e2', border: '1px solid #fca5a5', borderRadius: '8px', padding: '12px', textAlign: 'center', marginBottom: '20px' },
-      copyrightText: {
-        textAlign: 'center',
-        marginTop: '24px',
-        paddingTop: '24px',
-        borderTop: '1px solid #e2e8f0',
-        fontSize: '0.8rem',
-        color: '#9ca3af',
-      }
-};
 
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   

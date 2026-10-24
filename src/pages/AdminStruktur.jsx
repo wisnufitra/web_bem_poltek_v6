@@ -39,6 +39,10 @@ import {
   ArrowRightLeft,
   ShieldAlert,
 } from 'lucide-react';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { notify, confirmAsync } from '../utils/notify';
+import InlineCss from '../components/common/InlineCss';
+import { CSS_STYLES, INLINE_CSS_1 } from './AdminStruktur.styles';
 
 const AdminStruktur = () => {
     const navigate = useNavigate();
@@ -133,12 +137,12 @@ const AdminStruktur = () => {
             setKabinetList(list);
             if (list.length > 0 && !selectedKabinet) setSelectedKabinet(list.find(k => k.isActive) || list[0]);
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminStruktur'); setLoading(false); });
 
         const qPembina = query(collection(db, "pembina"));
         const unsubPembina = onSnapshot(qPembina, (snapshot) => {
             setPembinaList(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminStruktur'); });
 
         return () => { unsubKabinet(); unsubPembina(); };
     }, [isAuthorized, navigate, selectedKabinet]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -162,7 +166,7 @@ const AdminStruktur = () => {
             // ---------------------------
             
             setDivisiList(list);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/AdminStruktur'); });
         return () => unsubDivisi();
     }, [selectedKabinet, metadataMaster, isAuthorized]);
 
@@ -229,7 +233,7 @@ const AdminStruktur = () => {
             setShowAddForm(false);
             setNewPeriode({ namaKabinet: '', tahunPeriode: '', orgId: Object.keys(metadataMaster)[0] || '' });
             showToast("Periode baru berhasil dibuat!");
-        } catch (error) { alert("Gagal membuat periode."); }
+        } catch (error) { notify("Gagal membuat periode."); }
     };
 
     const handleTambahDivisiKustom = async (e) => {
@@ -241,20 +245,20 @@ const AdminStruktur = () => {
             });
             setNewDivisiName(''); setShowAddDivisi(false);
             showToast("Divisi khusus berhasil ditambahkan!");
-        } catch (error) { alert("Gagal menambah divisi."); }
+        } catch (error) { notify("Gagal menambah divisi."); }
     };
 
     const hapusDivisiKustom = async (divisiId, namaDivisi) => {
-        if (!window.confirm(`Yakin ingin membubarkan divisi "${namaDivisi}" dan menghapus seluruh anggotanya secara permanen?`)) return;
+        if (!await confirmAsync(`Yakin ingin membubarkan divisi "${namaDivisi}" dan menghapus seluruh anggotanya secara permanen?`)) return;
         try {
             await deleteDoc(doc(db, "kabinet", selectedKabinet.id, "divisi", divisiId));
             showToast("Divisi berhasil dibubarkan.");
-        } catch (error) { alert("Gagal menghapus divisi."); }
+        } catch (error) { notify("Gagal menghapus divisi."); }
     };
 
     const toggleStatusPublik = async (kabinetId, statusSekarang) => {
         const pesan = statusSekarang ? "Sembunyikan kabinet ini dari publik?" : "Tampilkan kabinet ini ke publik? (Kabinet lain akan disembunyikan)";
-        if (!window.confirm(pesan)) return;
+        if (!await confirmAsync(pesan)) return;
         try {
             const batch = writeBatch(db);
             kabinetList.forEach(k => {
@@ -263,7 +267,7 @@ const AdminStruktur = () => {
             });
             await batch.commit();
             showToast("Status publikasi diperbarui.");
-        } catch (error) { alert("Gagal mengubah status."); }
+        } catch (error) { notify("Gagal mengubah status."); }
     };
 
     // ==========================================
@@ -309,7 +313,7 @@ const AdminStruktur = () => {
                 setPembinaFotoPreview(previewUrl);
             }
         } catch (error) {
-            alert("Gagal memproses gambar.");
+            notify("Gagal memproses gambar.");
         }
     };
 
@@ -407,7 +411,7 @@ const AdminStruktur = () => {
                 setAnggotaFotoPreview('');
                 setModalMode(null);
                 closeConfirm();
-            } catch (error) { alert("Gagal menyimpan data."); closeConfirm(); }
+            } catch (error) { notify("Gagal menyimpan data."); closeConfirm(); }
             finally { setSavingAnggota(false); }
         });
     };
@@ -439,7 +443,7 @@ const AdminStruktur = () => {
     };
 
     const ubahUrutanDivisi = async (divisiIndex, arah) => {
-        if (!window.confirm("Simpan urutan divisi ini? (Catatan: Ini tidak akan mengubah metadata utama)")) return;
+        if (!await confirmAsync("Simpan urutan divisi ini? (Catatan: Ini tidak akan mengubah metadata utama)")) return;
         
         let arr = [...divisiList];
         
@@ -462,7 +466,7 @@ const AdminStruktur = () => {
             setDivisiList(arr); 
             showToast("Urutan divisi berhasil diperbarui!");
         } catch (error) {
-            alert("Gagal mengubah urutan divisi.");
+            notify("Gagal mengubah urutan divisi.");
         }
     };
     
@@ -473,7 +477,7 @@ const AdminStruktur = () => {
     // tiap elemen array anggota yang masih memilikinya. Aman dijalankan berkali-kali (idempotent).
     const [isCleaningNim, setIsCleaningNim] = useState(false);
     const handleBersihkanNimPublik = async () => {
-        if (!window.confirm('Hapus NIM dari SEMUA data struktur publik (semua kabinet, semua periode)? Data lain (nama/jabatan/foto/kontak) tidak berubah. Aman dijalankan berkali-kali. Lanjutkan?')) return;
+        if (!await confirmAsync('Hapus NIM dari SEMUA data struktur publik (semua kabinet, semua periode)? Data lain (nama/jabatan/foto/kontak) tidak berubah. Aman dijalankan berkali-kali. Lanjutkan?')) return;
         setIsCleaningNim(true);
         try {
             const kabinetSnap = await getDocs(collection(db, "kabinet"));
@@ -494,7 +498,7 @@ const AdminStruktur = () => {
             }
             showToast(`Selesai: ${anggotaDibersihkan} data anggota dibersihkan di ${dokumenDiubah} divisi.`);
         } catch (error) {
-            alert(`Gagal membersihkan data: ${error.message}`);
+            notify(`Gagal membersihkan data: ${error.message}`);
         } finally {
             setIsCleaningNim(false);
         }
@@ -536,12 +540,12 @@ const AdminStruktur = () => {
             setPembinaFotoFile(null);
             setPembinaFotoPreview('');
             setModalPembina(false);
-        } catch (error) { alert("Gagal menyimpan pembina."); }
+        } catch (error) { notify("Gagal menyimpan pembina."); }
         finally { setSavingPembina(false); }
     };
     
     const hapusPembina = async (id) => {
-        if(!window.confirm("Yakin hapus pembina ini?")) return;
+        if(!await confirmAsync("Yakin hapus pembina ini?")) return;
         await deleteDoc(doc(db, "pembina", id));
         showToast("Pembina dihapus.");
     };
@@ -559,14 +563,7 @@ const AdminStruktur = () => {
     if (!isAuthorized) {
         return (
             <div className="access-denied-wrapper">
-                <style>{`
-                    .access-denied-wrapper { height: calc(100vh - 120px); display: flex; align-items: center; justify-content: center; background: transparent; padding: 20px; }
-                    .denied-card { background: white; padding: 40px; border-radius: 20px; text-align: center; max-width: 500px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); border: 1px solid #fecaca; }
-                    .denied-card h2 { color: #0f172a; margin: 16px 0 8px; font-size: 1.5rem; }
-                    .denied-card p { color: #64748b; line-height: 1.6; margin-bottom: 24px; font-size: 0.95rem; }
-                    .btn-back-home { background: #0f172a; color: white; border: none; padding: 12px 24px; border-radius: 10px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; transition: 0.2s; }
-                    .btn-back-home:hover { opacity: 0.8; }
-                `}</style>
+                <InlineCss css={INLINE_CSS_1} />
                 <div className="denied-card">
                     <ShieldAlert size={80} color="#ef4444" style={{ margin: '0 auto' }} />
                     <h2>Akses Ditolak</h2>
@@ -639,8 +636,8 @@ const AdminStruktur = () => {
                                         <select className="input-sm" value={newPeriode.orgId} onChange={e => setNewPeriode({...newPeriode, orgId: e.target.value})} required>
                                             {Object.keys(metadataMaster).map(key => <option key={key} value={key}>{metadataMaster[key].name || key}</option>)}
                                         </select>
-                                        <input className="input-sm mt-2" placeholder="Nama Kabinet (Contoh: Sinergi)" value={newPeriode.namaKabinet} onChange={e => setNewPeriode({...newPeriode, namaKabinet: e.target.value})} required />
-                                        <input className="input-sm mt-2" placeholder="Tahun (cth: 2025/2026)" value={newPeriode.tahunPeriode} onChange={e => setNewPeriode({...newPeriode, tahunPeriode: e.target.value})} required />
+                                        <input maxLength={300} className="input-sm mt-2" placeholder="Nama Kabinet (Contoh: Sinergi)" value={newPeriode.namaKabinet} onChange={e => setNewPeriode({...newPeriode, namaKabinet: e.target.value})} required />
+                                        <input maxLength={300} className="input-sm mt-2" placeholder="Tahun (cth: 2025/2026)" value={newPeriode.tahunPeriode} onChange={e => setNewPeriode({...newPeriode, tahunPeriode: e.target.value})} required />
                                         <div className="form-actions mt-2">
                                             <button type="submit" className="btn-sm btn-success">Simpan</button>
                                             <button type="button" onClick={() => setShowAddForm(false)} className="btn-sm btn-secondary-outline">Batal</button>
@@ -709,14 +706,14 @@ const AdminStruktur = () => {
                                     
                                     <div className="search-bar-global mt-3">
                                         <Search className="search-icon" size={18}/>
-                                        <input 
+                                        <input maxLength={300} 
                                             type="text" 
                                             placeholder="Cari anggota berdasarkan nama atau jabatan di kabinet ini..." 
                                             value={searchTermAnggota} 
                                             onChange={(e) => setSearchTermAnggota(e.target.value)} 
                                             className="search-input-global"
                                         />
-                                        {searchTermAnggota && <button onClick={() => setSearchTermAnggota('')} className="search-clear"><X size={16}/></button>}
+                                        {searchTermAnggota && <button aria-label="Tutup" onClick={() => setSearchTermAnggota('')} className="search-clear"><X size={16}/></button>}
                                     </div>
                                 </div>
 
@@ -740,7 +737,7 @@ const AdminStruktur = () => {
                                                 <button onClick={() => setShowAddDivisi(true)} className="btn-outline-dashed">+ Tambah Divisi Baru (Khusus Periode Ini)</button>
                                             ) : (
                                                 <form onSubmit={handleTambahDivisiKustom} style={{display:'flex', gap:'8px', width:'100%'}}>
-                                                    <input autoFocus className="input-field" placeholder="Nama Divisi/Biro Baru..." value={newDivisiName} onChange={e=>setNewDivisiName(e.target.value)} required/>
+                                                    <input maxLength={300} autoFocus className="input-field" placeholder="Nama Divisi/Biro Baru..." value={newDivisiName} onChange={e=>setNewDivisiName(e.target.value)} required/>
                                                     <button type="submit" className="btn-primary">Simpan</button>
                                                     <button type="button" onClick={()=>setShowAddDivisi(false)} className="btn-secondary-outline">Batal</button>
                                                 </form>
@@ -783,7 +780,7 @@ const AdminStruktur = () => {
 
                                                             return (
                                                                 <div key={idx} className={`anggota-card ${!isLinked ? 'legacy-card' : ''}`}>
-                                                                    <img src={fotoTampil} alt={namaTampil} className="ac-foto" />
+                                                                    <img loading="lazy" decoding="async" src={fotoTampil} alt={namaTampil} className="ac-foto" />
                                                                     <div className="ac-info">
                                                                         <span className="ac-jabatan">{ang.jabatan}</span>
                                                                         <h4 className="ac-nama">{namaTampil}</h4>
@@ -794,8 +791,8 @@ const AdminStruktur = () => {
                                                                     </div>
                                                                     <div className="ac-actions">
                                                                         <div className="order-actions">
-                                                                            <button onClick={() => ubahUrutan(divisi.id, idx, 'UP')} disabled={idx === 0 || searchTermAnggota !== ''}><ChevronUp size={14}/></button>
-                                                                            <button onClick={() => ubahUrutan(divisi.id, idx, 'DOWN')} disabled={idx === divisi.anggota.length - 1 || searchTermAnggota !== ''}><ChevronDown size={14}/></button>
+                                                                            <button aria-label="Naik" onClick={() => ubahUrutan(divisi.id, idx, 'UP')} disabled={idx === 0 || searchTermAnggota !== ''}><ChevronUp size={14}/></button>
+                                                                            <button aria-label="Buka/tutup" onClick={() => ubahUrutan(divisi.id, idx, 'DOWN')} disabled={idx === divisi.anggota.length - 1 || searchTermAnggota !== ''}><ChevronDown size={14}/></button>
                                                                         </div>
                                                                         <div className="main-actions">
                                                                             {!isLinked && <button onClick={() => openModal('LINK', divisi.id, idx, ang)} className="btn-act btn-link" title="Tautkan Akun"><LinkIcon size={14}/></button>}
@@ -846,7 +843,7 @@ const AdminStruktur = () => {
                                     const fotoTampil = p.foto && p.foto.trim() !== '' ? p.foto : `https://ui-avatars.com/api/?name=${encodeURIComponent(p.nama)}&background=e0e7ff`;
                                     return (
                                         <div key={p.id} className="anggota-card" style={{flexDirection:'column', textAlign:'center', alignItems:'center'}}>
-                                            <img src={fotoTampil} alt={p.nama} className="ac-foto" style={{width:80, height:80}} />
+                                            <img loading="lazy" decoding="async" src={fotoTampil} alt={p.nama} className="ac-foto" style={{width:80, height:80}} />
                                             <h4 className="ac-nama mt-2">{p.nama}</h4>
                                             <p className="ac-jabatan" style={{marginBottom: '8px'}}>{p.jabatan}</p>
                                             
@@ -896,7 +893,7 @@ const AdminStruktur = () => {
                                             </div>
                                             <div className="luc-body" style={{flexDirection: 'column', gap: '8px', padding: '16px'}}>
                                                 <div style={{display: 'flex', gap: '16px', alignItems: 'center'}}>
-                                                    <img src={linkedUser.foto || `https://ui-avatars.com/api/?name=${linkedUser.namaTampilan}`} alt="ava" style={{width: '60px', height: '60px', borderRadius: '50%', border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.1)'}} />
+                                                    <img loading="lazy" decoding="async" src={linkedUser.foto || `https://ui-avatars.com/api/?name=${linkedUser.namaTampilan}`} alt="ava" style={{width: '60px', height: '60px', borderRadius: '50%', border: '2px solid white', boxShadow: '0 2px 4px rgba(0,0,0,0.1)'}} />
                                                     <div className="luc-info" style={{flex: 1}}>
                                                         <strong style={{fontSize: '1.1rem'}}>{linkedUser.namaTampilan}</strong>
                                                         <div className="luc-meta"><Hash size={12}/> {linkedUser.nim || '-'} &nbsp; • &nbsp; <GraduationCap size={12}/> {linkedUser.prodi || '-'}</div>
@@ -921,13 +918,13 @@ const AdminStruktur = () => {
                                     <label>Cari Akun untuk Ditautkan (Opsional)</label>
                                     <div className="search-input-wrap">
                                         <Search size={16} className="search-icon"/>
-                                        <input type="text" placeholder="Ketik nama / NIM..." value={searchUser} onChange={(e) => setSearchUser(e.target.value)} />
+                                        <input maxLength={300} type="text" placeholder="Ketik nama / NIM..." value={searchUser} onChange={(e) => setSearchUser(e.target.value)} />
                                     </div>
                                     {searchUser && (
                                         <div className="search-results">
                                             {filteredUsersSearch.map(u => (
                                                 <div key={u.uid} className={`search-item ${formData.uid === u.uid ? 'selected' : ''}`} onClick={() => setFormData({...formData, uid: u.uid})}>
-                                                    <img src={u.foto || `https://ui-avatars.com/api/?name=${u.namaTampilan}`} alt="u"/>
+                                                    <img loading="lazy" decoding="async" src={u.foto || `https://ui-avatars.com/api/?name=${u.namaTampilan}`} alt="u"/>
                                                     <div><strong>{u.namaTampilan}</strong><span>{u.nim}</span></div>
                                                 </div>
                                             ))}
@@ -942,11 +939,11 @@ const AdminStruktur = () => {
                                 <div className="form-row-2">
                                     <div className="form-group mt-3">
                                         <label>Nama Lengkap (Manual)</label>
-                                        <input className="input-field" placeholder="Ketik manual..." value={formData.namaLegacy} onChange={e => setFormData({...formData, namaLegacy: e.target.value})} required={!formData.uid}/>
+                                        <input maxLength={300} className="input-field" placeholder="Ketik manual..." value={formData.namaLegacy} onChange={e => setFormData({...formData, namaLegacy: e.target.value})} required={!formData.uid}/>
                                     </div>
                                     <div className="form-group mt-3">
                                         <label>Program Studi (Opsional)</label>
-                                        <input className="input-field" placeholder="Ketik prodi..." value={formData.prodiLegacy || ''} onChange={e => setFormData({...formData, prodiLegacy: e.target.value})}/>
+                                        <input maxLength={300} className="input-field" placeholder="Ketik prodi..." value={formData.prodiLegacy || ''} onChange={e => setFormData({...formData, prodiLegacy: e.target.value})}/>
                                     </div>
                                 </div>
                             )}
@@ -997,7 +994,7 @@ const AdminStruktur = () => {
                             {/* KETIK JABATAN MANUAL */}
                             {isJabatanManual && (
                                 <div className="form-group mt-2">
-                                    <input autoFocus className="input-field" placeholder="Ketik Jabatan Khusus (Cth: Staf Ahli)..." value={formData.jabatanCustom} onChange={(e) => setFormData({...formData, jabatanCustom: e.target.value})} required />
+                                    <input maxLength={300} autoFocus className="input-field" placeholder="Ketik Jabatan Khusus (Cth: Staf Ahli)..." value={formData.jabatanCustom} onChange={(e) => setFormData({...formData, jabatanCustom: e.target.value})} required />
                                 </div>
                             )}
 
@@ -1005,7 +1002,7 @@ const AdminStruktur = () => {
                             <div className="form-group mt-3">
                                 <label>Foto Resmi Kabinet (Otomatis Kompres)</label>
                                 <div className="upload-box">
-                                    {(anggotaFotoPreview || formData.fotoResmi) && <img src={anggotaFotoPreview || formData.fotoResmi} alt="Preview" className="photo-preview"/>}
+                                    {(anggotaFotoPreview || formData.fotoResmi) && <img loading="lazy" decoding="async" src={anggotaFotoPreview || formData.fotoResmi} alt="Preview" className="photo-preview"/>}
                                     <div className="upload-actions">
                                         <label className="btn-upload">
                                             <UploadCloud size={16}/> Pilih Gambar Baru
@@ -1039,50 +1036,50 @@ const AdminStruktur = () => {
                             <div className="form-row-2">
                                 <div className="form-group">
                                     <label>Nama Lengkap & Gelar <span className="req">*</span></label>
-                                    <input className="input-field" placeholder="Cth: Dr. Ir. Budi, M.T." value={pembinaForm.nama || ''} onChange={(e) => setPembinaForm({...pembinaForm, nama: e.target.value})} required/>
+                                    <input maxLength={300} className="input-field" placeholder="Cth: Dr. Ir. Budi, M.T." value={pembinaForm.nama || ''} onChange={(e) => setPembinaForm({...pembinaForm, nama: e.target.value})} required/>
                                 </div>
                                 <div className="form-group">
                                     <label>Jabatan Organisasi <span className="req">*</span></label>
-                                    <input className="input-field" placeholder="Cth: Pembina BEM" value={pembinaForm.jabatan || ''} onChange={(e) => setPembinaForm({...pembinaForm, jabatan: e.target.value})} required/>
+                                    <input maxLength={300} className="input-field" placeholder="Cth: Pembina BEM" value={pembinaForm.jabatan || ''} onChange={(e) => setPembinaForm({...pembinaForm, jabatan: e.target.value})} required/>
                                 </div>
                             </div>
 
                             <div className="form-row-2">
                                 <div className="form-group mt-2">
                                     <label>NIP / NIDN (Opsional)</label>
-                                    <input className="input-field" placeholder="Nomor Induk..." value={pembinaForm.nip || ''} onChange={(e) => setPembinaForm({...pembinaForm, nip: e.target.value})} />
+                                    <input maxLength={300} className="input-field" placeholder="Nomor Induk..." value={pembinaForm.nip || ''} onChange={(e) => setPembinaForm({...pembinaForm, nip: e.target.value})} />
                                 </div>
                                 <div className="form-group mt-2">
                                     <label>Pangkat / Golongan (Opsional)</label>
-                                    <input className="input-field" placeholder="Cth: Lektor Kepala / IVa" value={pembinaForm.golongan || ''} onChange={(e) => setPembinaForm({...pembinaForm, golongan: e.target.value})} />
+                                    <input maxLength={300} className="input-field" placeholder="Cth: Lektor Kepala / IVa" value={pembinaForm.golongan || ''} onChange={(e) => setPembinaForm({...pembinaForm, golongan: e.target.value})} />
                                 </div>
                             </div>
 
                             <div className="form-row-2">
                                 <div className="form-group mt-2">
                                     <label>Email (Opsional)</label>
-                                    <input type="email" className="input-field" placeholder="email@polteknuklir.ac.id" value={pembinaForm.email || ''} onChange={(e) => setPembinaForm({...pembinaForm, email: e.target.value})} />
+                                    <input maxLength={254} type="email" className="input-field" placeholder="email@polteknuklir.ac.id" value={pembinaForm.email || ''} onChange={(e) => setPembinaForm({...pembinaForm, email: e.target.value})} />
                                 </div>
                                 <div className="form-group mt-2">
                                     <label>No. WhatsApp / HP (Opsional)</label>
-                                    <input className="input-field" placeholder="0812..." value={pembinaForm.nohp || ''} onChange={(e) => setPembinaForm({...pembinaForm, nohp: e.target.value})} />
+                                    <input maxLength={300} className="input-field" placeholder="0812..." value={pembinaForm.nohp || ''} onChange={(e) => setPembinaForm({...pembinaForm, nohp: e.target.value})} />
                                 </div>
                             </div>
 
                             <div className="form-row-2">
                                 <div className="form-group mt-2">
                                     <label>URL LinkedIn (Opsional)</label>
-                                    <input type="url" className="input-field" placeholder="https://linkedin.com/in/..." value={pembinaForm.linkedin || ''} onChange={(e) => setPembinaForm({...pembinaForm, linkedin: e.target.value})} />
+                                    <input maxLength={500} type="url" className="input-field" placeholder="https://linkedin.com/in/..." value={pembinaForm.linkedin || ''} onChange={(e) => setPembinaForm({...pembinaForm, linkedin: e.target.value})} />
                                 </div>
                                 <div className="form-group mt-2">
                                     <label>Username Instagram (Opsional)</label>
-                                    <input className="input-field" placeholder="Tanpa @ (cth: bem_poltek)" value={pembinaForm.instagram || ''} onChange={(e) => setPembinaForm({...pembinaForm, instagram: e.target.value})} />
+                                    <input maxLength={300} className="input-field" placeholder="Tanpa @ (cth: bem_poltek)" value={pembinaForm.instagram || ''} onChange={(e) => setPembinaForm({...pembinaForm, instagram: e.target.value})} />
                                 </div>
                             </div>
 
                             <div className="form-group mt-2">
                                 <label>URL Google Scholar (Opsional)</label>
-                                <input type="url" className="input-field" placeholder="Link ke profil publikasi..." value={pembinaForm.scholar || ''} onChange={(e) => setPembinaForm({...pembinaForm, scholar: e.target.value})} />
+                                <input maxLength={500} type="url" className="input-field" placeholder="Link ke profil publikasi..." value={pembinaForm.scholar || ''} onChange={(e) => setPembinaForm({...pembinaForm, scholar: e.target.value})} />
                             </div>
 
                             <div className="form-group mt-2">
@@ -1093,7 +1090,7 @@ const AdminStruktur = () => {
                             <div className="form-group mt-3">
                                 <label>Foto Profil Pembina</label>
                                 <div className="upload-box">
-                                    {(pembinaFotoPreview || pembinaForm.foto) && <img src={pembinaFotoPreview || pembinaForm.foto} alt="Prev" className="photo-preview"/>}
+                                    {(pembinaFotoPreview || pembinaForm.foto) && <img loading="lazy" decoding="async" src={pembinaFotoPreview || pembinaForm.foto} alt="Prev" className="photo-preview"/>}
                                     <div className="upload-actions">
                                         <label className="btn-upload">
                                             <UploadCloud size={16}/> Pilih Gambar Baru
@@ -1142,243 +1139,11 @@ const AdminStruktur = () => {
                 </div>
             )}
             
-            <style>{CSS_STYLES}</style>
+            <InlineCss css={CSS_STYLES} />
         </div>
     );
 };
 
 // --- CSS STYLES ---
-const CSS_STYLES = `
-    .struktur-page { font-family: 'Inter', sans-serif; background-color: #f8fafc; min-height: 100vh; padding: 32px; color: #0f172a; }
-    .page-center { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-    .page-header { margin-bottom: 24px; display: flex; gap: 24px; align-items: flex-start;}
-    .page-title { font-size: 1.8rem; font-weight: 800; margin: 0; color: #1e293b; }
-    .page-subtitle { color: #64748b; margin: 4px 0 0 0; }
-    .btn-back { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; background: white; border: 1px solid #e2e8f0; border-radius: 8px; font-weight: 600; cursor: pointer; }
-    
-    .tab-container { display: flex; border-bottom: 1px solid #e2e8f0; margin-bottom: 24px; gap: 24px;}
-    .tab-button { background: transparent; border: none; padding: 12px 0; font-size: 1.05rem; font-weight: 700; color: #64748b; cursor: pointer; border-bottom: 3px solid transparent; transition: 0.2s;}
-    .tab-button.active { color: #2563eb; border-bottom-color: #2563eb; }
-    
-    /* ANALITIK MINI & SEARCH GLOBAL */
-    .dashboard-top-panel { background: white; padding: 20px; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02);}
-    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .stat-card { display: flex; justify-content: space-between; align-items: center; padding: 16px; background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; }
-    .stat-title { margin: 0; color: #64748b; font-size: 0.85rem; font-weight: 600; text-transform: uppercase;} .stat-value { margin: 4px 0 0; font-size: 1.8rem; font-weight: 800; color: #0f172a; }
-    .stat-icon-wrapper { color: #3b82f6; background-color: #eff6ff; border-radius: 12px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
-
-    .search-bar-global { position: relative; width: 100%; display: flex; align-items: center; }
-    .search-bar-global .search-icon { position: absolute; left: 16px; color: #94a3b8; }
-    .search-input-global { width: 100%; padding: 14px 16px 14px 44px; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 1rem; outline: none; transition: 0.2s; box-sizing: border-box; background: #fff;}
-    .search-input-global:focus { border-color: #3b82f6; box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1); }
-    .search-clear { position: absolute; right: 16px; background: none; border: none; color: #94a3b8; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 4px;}
-    .search-clear:hover { color: #ef4444; }
-
-    .main-layout { display: grid; grid-template-columns: 320px 1fr; gap: 24px; align-items: start; }
-    
-    /* SIDEBAR STICKY */
-    .sidebar-wrapper { position: sticky; top: 24px; } 
-
-    .card { background: white; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02); overflow: hidden; }
-    .card-header-flex { display: flex; justify-content: space-between; align-items: center; padding: 20px; border-bottom: 1px solid #f1f5f9; background: #fff;}
-    .card-title { margin: 0; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 8px;}
-    
-    .form-tambah-periode { padding: 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 10px;}
-    .form-label { font-size: 0.8rem; font-weight: 700; color: #64748b; }
-    .input-sm { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.9rem; outline: none; }
-    .form-actions { display: flex; gap: 8px; }
-    .btn-sm { flex: 1; padding: 8px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; text-align: center; }
-    .btn-success { background: #16a34a; color: white; border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer; display:flex; gap:6px; align-items:center;} 
-    
-    /* PERBAIKAN TOMBOL BATAL & OUTLINE */
-    .btn-secondary-outline { background: white; color: #475569; border: 1px solid #cbd5e1; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; transition: 0.2s;}
-    .btn-secondary-outline:hover { background: #f1f5f9; border-color: #94a3b8; color: #0f172a;}
-    
-    .btn-danger-outline { background: white; color: #ef4444; border: 1px solid #fca5a5; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; display: flex; gap: 6px; align-items: center;}
-    
-    .btn-outline-dashed { width: 100%; padding: 12px; background: #f8fafc; border: 2px dashed #cbd5e1; color: #475569; font-weight: 600; border-radius: 12px; cursor: pointer; transition: 0.2s;}
-    .btn-outline-dashed:hover { border-color: #3b82f6; color: #2563eb; background: #eff6ff;}
-
-    .periode-list { display: flex; flex-direction: column; padding: 12px;}
-    .periode-item { padding: 12px 16px; border-radius: 12px; cursor: pointer; transition: 0.2s; display: flex; justify-content: space-between; align-items: center;}
-    .periode-item.selected { background: #eff6ff; border: 1px solid #bfdbfe; }
-    .pi-info h4 { margin: 0 0 4px 0; font-size: 0.95rem; font-weight: 700;}
-    .pi-info p { margin: 0; font-size: 0.8rem; color: #64748b; }
-    .badge-active { background: #dcfce7; color: #16a34a; font-size: 0.7rem; font-weight: 800; padding: 4px 8px; border-radius: 12px; display: flex; align-items: center; gap: 4px; border: 1px solid #bbf7d0;}
-    
-    .editor-header { padding: 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;}
-    .editor-title { margin: 0 0 4px 0; font-size: 1.5rem; color: #0f172a; }
-    .editor-subtitle { margin: 0; font-size: 0.9rem; color: #64748b; }
-    .btn-icon-primary { background: #eff6ff; color: #2563eb; border: none; padding: 6px; border-radius: 8px; cursor: pointer; }
-    .btn-icon-danger { background: #fef2f2; color: #ef4444; border: 1px solid #fecaca; padding: 8px; border-radius: 8px; cursor: pointer; display: flex; align-items: center;}
-    .btn-icon-danger:hover { background: #fee2e2; }
-
-    /* EDITOR AREA */
-    .editor-body { padding: 24px; background: #f8fafc; }
-    .divisi-wrapper { display: flex; flex-direction: column; gap: 24px; }
-    .divisi-box { background: white; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.02);}
-    .divisi-box-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: #fff; border-bottom: 1px solid #f1f5f9; }
-    .divisi-box-header h3 { margin: 0; font-size: 1.1rem; color: #0f172a; display: flex; align-items: center; gap: 10px;}
-    .btn-tambah-anggota { display: flex; align-items: center; gap: 6px; background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-    
-    .pembina-container { padding: 24px; background: #f8fafc;}
-    .anggota-grid { padding: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-    .anggota-card { display: flex; align-items: center; gap: 16px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; position: relative;}
-    .anggota-card.legacy-card { background: #fffbeb; border-color: #fde68a; } 
-    
-    .ac-foto { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid #f1f5f9;}
-    .ac-info { flex: 1; overflow: hidden; }
-    .ac-jabatan { font-size: 0.75rem; font-weight: 800; color: #3b82f6; text-transform: uppercase; }
-    .ac-nama { margin: 2px 0; font-size: 0.95rem; font-weight: 700; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ac-prodi { margin: 0 0 6px 0; font-size: 0.8rem; color: #64748b; }
-    
-    .badge-linked { display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 12px; font-weight: 700;}
-    .badge-legacy { display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; background: #ffedd5; color: #c2410c; padding: 2px 8px; border-radius: 12px; font-weight: 700;}
-    
-    .ac-actions { display: flex; gap: 10px; align-items: center;}
-    .order-actions { display: flex; flex-direction: column; gap: 2px; }
-    .order-actions button { background: #f1f5f9; border: none; border-radius: 4px; width: 24px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #64748b;}
-    
-    .main-actions { display: flex; flex-direction: column; gap: 4px; }
-    .btn-act { background: #f1f5f9; color: #475569; border: none; width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-    .btn-act.btn-link { background: #eff6ff; color: #2563eb; } 
-    .btn-act.btn-del { background: #fef2f2; color: #ef4444; } 
-
-    /* PEMBINA CARD BUTTONS */
-    .pembina-card-actions { display: flex; gap: 8px; margin-top: 16px; width: 100%; justify-content: center; }
-    .btn-card-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease; border: 1px solid transparent; flex: 1; max-width: 100px; }
-    .btn-edit { background-color: #f1f5f9; color: #475569; border-color: #e2e8f0; }
-    .btn-edit:hover { background-color: #e2e8f0; color: #1e293b; border-color: #cbd5e1; }
-    .btn-delete { background-color: transparent; color: #ef4444; border-color: #fca5a5; }
-    .btn-delete:hover { background-color: #fef2f2; color: #dc2626; border-color: #ef4444; }
-
-    /* MODAL */
-    .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.6); display: flex; justify-content: center; align-items: center; z-index: 9999; }
-    .modal-content { background: white; width: 100%; max-width: 500px; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); }
-    .modal-header { padding: 20px 24px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
-    .modal-header h3 { margin: 0; font-size: 1.2rem; color: #0f172a; }
-    .modal-body { padding: 24px; max-height: 80vh; overflow-y: auto;}
-    .form-group label { display: block; font-size: 0.85rem; font-weight: 700; margin-bottom: 8px; color: #334155;}
-    .req { color: #ef4444; }
-    .input-field { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; outline: none; box-sizing: border-box;}
-    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .mt-2 { margin-top: 8px; } .mt-3 { margin-top: 16px; }
-    .mb-4 { margin-bottom: 16px; }
-    .w-full { width: 100%; }
-    
-    .bg-blue-50 { background-color: #eff6ff; }
-    .border-blue { border: 1px solid #bfdbfe; border-radius: 8px; }
-
-    .upload-box { display: flex; gap: 16px; align-items: center; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px dashed #cbd5e1;}
-    .photo-preview { width: 60px; height: 60px; border-radius: 8px; object-fit: cover; border: 1px solid #e2e8f0;}
-    .btn-upload { display: inline-flex; align-items: center; gap: 6px; background: white; border: 1px solid #cbd5e1; padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer;}
-    .search-input-wrap { position: relative; }
-    .search-input-wrap .search-icon { position: absolute; left: 12px; top: 10px; color: #94a3b8; }
-    .search-input-wrap input { width: 100%; padding: 10px 12px 10px 36px; border: 1px solid #cbd5e1; border-radius: 8px; outline: none; box-sizing: border-box;}
-    .search-results { border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px; max-height: 150px; overflow-y: auto; background: white; }
-    .search-item { padding: 10px; display: flex; gap: 12px; align-items: center; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
-    .search-item.selected { background: #eff6ff; border-left: 3px solid #2563eb; }
-    .search-item img { width: 32px; height: 32px; border-radius: 50%; }
-    .search-item strong { display: block; font-size: 0.9rem; color: #0f172a; }
-    .search-item span { font-size: 0.75rem; color: #64748b; }
-
-    /* LINKED USER CARD (Detail Profil Canggih) */
-    .linked-user-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; margin-bottom: 16px;}
-    .luc-header { background: #dcfce7; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #bbf7d0;}
-    .luc-h-title { display: flex; align-items: center; gap: 8px; color: #16a34a; font-weight: 700; font-size: 0.85rem;}
-    .btn-unlink-sm { background: white; border: 1px solid #fca5a5; color: #ef4444; padding: 4px 10px; border-radius: 6px; cursor: pointer; display:flex; align-items:center; gap: 4px; font-size: 0.75rem; font-weight: 600;}
-    .btn-unlink-sm:hover { background: #fef2f2; }
-    .luc-body { display: flex; gap: 16px; padding: 16px; }
-    .luc-body img { width: 70px; height: 70px; border-radius: 50%; object-fit: cover; border: 2px solid white; box-shadow: 0 2px 4px rgba(0,0,0,0.05);}
-    .luc-info strong { display: block; font-size: 1.05rem; color: #0f172a; margin-bottom: 4px;}
-    .luc-meta { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; margin-bottom: 2px;}
-    .luc-socials { display: flex; gap: 12px; margin-top: 8px; flex-wrap: wrap;}
-    .luc-socials div { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; background: white; border: 1px solid #e2e8f0; padding: 2px 6px; border-radius: 4px; color: #64748b;}
-
-    .mutasi-box { 
-        background: #f8fafc; 
-        border: 2px dashed #cbd5e1; 
-        border-radius: 12px; 
-        padding: 16px; 
-        transition: all 0.3s ease; 
-    }
-    .mutasi-box:focus-within { border-color: #3b82f6; background: #eff6ff; }
-    
-    /* Animasi saat Mutasi Terjadi */
-    .mutasi-box.is-mutating {
-        border-color: #f59e0b;
-        background: #fffbeb;
-    }
-
-    .mutasi-header { display: flex; align-items: center; gap: 8px; color: #1e40af; margin-bottom: 12px; }
-    .mutasi-header label { margin: 0; font-size: 0.9rem; font-weight: 700; color: #1e40af; }
-    
-    .mutasi-select-active { 
-        border-color: #f59e0b; 
-        background-color: white; 
-        color: #b45309; 
-        font-weight: 600; 
-    }
-
-    .mutasi-alert { 
-        display: flex; 
-        gap: 12px; 
-        background: white; 
-        border: 1px solid #fde68a; 
-        padding: 12px; 
-        border-radius: 8px; 
-        color: #b45309; 
-        margin-top: 12px; 
-        align-items: flex-start;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.02);
-    }
-    .mutasi-alert-icon { flex-shrink: 0; margin-top: 2px; }
-    .mutasi-alert-text { font-size: 0.85rem; line-height: 1.6; }
-    
-    .badge-divisi { 
-        display: inline-block; 
-        background: #fef3c7; 
-        border: 1px solid #fcd34d; 
-        padding: 2px 8px; 
-        border-radius: 6px; 
-        font-weight: 700; 
-        color: #d97706; 
-        margin: 2px 4px;
-        font-size: 0.8rem;
-    }
-
-    /* --- CUSTOM CONFIRM POPUP STYLES --- */
-    .confirm-modal { text-align: center; max-width: 400px; padding: 32px 24px; animation: popIn 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-    
-    .confirm-icon-box { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; }
-    .confirm-icon-box.danger { background: #fee2e2; color: #ef4444; border: 4px solid #fecaca; }
-    .confirm-icon-box.warning { background: #fef3c7; color: #d97706; border: 4px solid #fde68a; }
-    .confirm-icon-box.primary { background: #dbeafe; color: #2563eb; border: 4px solid #bfdbfe; }
-    
-    .confirm-title { font-size: 1.3rem; font-weight: 800; color: #0f172a; margin: 0 0 10px; }
-    .confirm-message { font-size: 0.95rem; color: #475569; margin: 0 0 28px; line-height: 1.5; }
-    
-    .confirm-actions { display: flex; gap: 12px; justify-content: center; }
-    
-    .btn-danger { background: #ef4444; color: white; border: none; padding: 12px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s;}
-    .btn-danger:hover { background: #dc2626; box-shadow: 0 4px 12px rgba(239,68,68,0.3); }
-    
-    .btn-warning { background: #f59e0b; color: white; border: none; padding: 12px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s;}
-    .btn-warning:hover { background: #d97706; box-shadow: 0 4px 12px rgba(245,158,11,0.3); }
-
-    @keyframes popIn { 
-        0% { transform: scale(0.9); opacity: 0; } 
-        100% { transform: scale(1); opacity: 1; } 
-    }
-    
-    .mutasi-hint { color: #64748b; display: block; margin-top: 8px; font-size: 0.75rem; }
-    
-    .modal-footer { margin-top: 24px; display: flex; justify-content: flex-end; gap: 12px; }
-    .btn-primary { padding: 10px 16px; background: #2563eb; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; color: white; display: flex; align-items: center; gap: 6px; }
-    .toast { position: fixed; top: 20px; right: 20px; background: #1e293b; color: white; padding: 12px 24px; border-radius: 8px; z-index: 1000; animation: slideDown 0.3s ease; }
-    .animate-spin { animation: spin 1s linear infinite; }
-    @keyframes spin { 100% { transform: rotate(360deg); } }
-    @keyframes slideDown { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-`;
 
 export default AdminStruktur;

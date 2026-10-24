@@ -6,6 +6,7 @@ import { collection, getDocs, query } from 'firebase/firestore';
 import { useAdmin } from '../layouts/AdminLayout';
 
 import { Users, CheckSquare, Bell, Clock, Vote, BarChart2, CalendarX, Mail, Hash, BadgeCheck, MapPin, AlertTriangle } from 'lucide-react';
+import { createStyleElement } from '../utils/cspSafeStyle';
 
 const CountdownTimer = React.memo(({ targetDate, status, onExpire }) => {
     const calculateTimeLeft = useCallback(() => {
@@ -274,7 +275,7 @@ const DashboardPemilih = () => {
 };
 
 // CSS Injection sudah sama dengan yang sebelumnya saya berikan untuk Deep Blue / Emas Theme
-const styleSheet = document.createElement("style");
+const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     :root {

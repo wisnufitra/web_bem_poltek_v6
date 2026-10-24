@@ -5,6 +5,10 @@ import App from './App';
 import reportWebVitals from './reportWebVitals';
 import { installUnsafeLinkGuard } from './utils/safeUrl';
 import ErrorBoundary from './components/ErrorBoundary';
+import { installStyleTagShim } from './utils/cspSafeStyle';
+
+// Pustaka pihak ketiga yang menyuntik <style> (mis. drag-and-drop) tetap bergaya di bawah CSP ketat
+installStyleTagShim();
 
 // Lapisan terakhir melawan <a href="javascript:..."> (pelengkap CSP & safeHref per-komponen)
 installUnsafeLinkGuard();

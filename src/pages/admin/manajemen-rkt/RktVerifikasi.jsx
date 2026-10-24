@@ -12,37 +12,39 @@ import { sendWaNotification } from '../../../utils/sendWaNotification';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
 import { useAdmin } from '../../../layouts/AdminLayout';
 import { useNavigate } from 'react-router-dom';
-import { 
-    FileText, CheckCircle, XCircle, Clock, AlertCircle, Building2, ArrowLeft,
-    Search, ExternalLink, UploadCloud, Download, Calendar, LockKeyhole,
-    MessageSquare, History, DollarSign, Loader2, Send, ChevronDown, Filter,
-    ChevronUp, CheckCircle2, FileCheck, Layers, Info, ClipboardCheck, MessageCircle, ScrollText
+import {
+  FileText,
+  CheckCircle,
+  XCircle,
+  Clock,
+  AlertCircle,
+  Building2,
+  ArrowLeft,
+  Search,
+  ExternalLink,
+  UploadCloud,
+  Calendar,
+  LockKeyhole,
+  MessageSquare,
+  History,
+  DollarSign,
+  Loader2,
+  Send,
+  ChevronDown,
+  Filter,
+  CheckCircle2,
+  FileCheck,
+  Layers,
+  Info,
+  ClipboardCheck,
+  MessageCircle,
+  ScrollText,
 } from 'lucide-react';
-
-// --- COMPONENTS KECIL ---
-
-const Toast = ({ message, type, onClose }) => {
-    useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
-    const bg = type === 'error' ? '#ef4444' : '#10b981';
-    return (
-        <div style={{ position: 'fixed', bottom: 30, left: '50%', transform: 'translateX(-50%)', backgroundColor: bg, color: 'white', padding: '14px 28px', borderRadius: 50, zIndex: 10000, boxShadow: '0 20px 40px rgba(0,0,0,0.2)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 10, animation: 'slideUp 0.4s ease' }}>
-            {type === 'error' ? <XCircle size={22}/> : <CheckCircle size={22}/>} {message}
-        </div>
-    );
-};
-
-const getInitials = (name) => {
-    if (!name) return '?';
-    const parts = name.split(' ');
-    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
-
-const getRoleLabel = (key) => {
-    if (!key) return 'System'; // Tambahan pengaman kecil
-    const labels = { 'bem_dagri': 'Kemendagri', 'bem_sekjen': 'Sekretaris Jendral' , 'bem_bendahara': 'Bendahara BEM', 'dpm_banggar': 'Banggar DPM' };
-    return labels[key] || key;
-};
+import { reportSnapshotError } from '../../../utils/snapshotError';
+import InlineCss from '../../../components/common/InlineCss';
+import { INLINE_CSS_1, INLINE_CSS_2, styles } from './RktVerifikasi.styles';
+import { Toast } from '../../../components/common/Toast';
+import { ChatBubble, QuickStats, RevisionHistoryWidget, TimelineItem, getRoleLabel } from './RktVerifikasi.parts';
 
 // PERBAIKAN (audit menyeluruh 2026-07-30): urutan tahap approval yang WAJIB dipatuhi
 // secara berurutan, sesuai urutan kolom & visual stepper yang sudah ditampilkan di tabel
@@ -55,155 +57,6 @@ const APPROVAL_STAGE_ORDER = ['bem_dagri', 'bem_sekjen', 'bem_bendahara', 'dpm_b
 // yang penamaannya sedikit beda dari key tahap approval RKT di atas ('bem_bendahara' vs 'bem_keu').
 // Map ini menjembatani supaya notifikasi WA ke tahap berikutnya sampai ke nomor yang benar.
 const WA_ROLE_KEY_MAP = { bem_dagri: 'bem_dagri', bem_sekjen: 'bem_sekjen', bem_bendahara: 'bem_keu', dpm_banggar: 'dpm_banggar' };
-
-const ChatBubble = ({ comment, isMe }) => {
-    const roleColors = {
-        'ORMAWA': { bg: '#EFF6FF', text: '#1E3A8A', border: '#BFDBFE', label: 'Pengaju' },
-        'VERIFIKATOR': { bg: '#F0FDF4', text: '#14532D', border: '#BBF7D0', label: 'Reviewer' }
-    };
-    const style = comment.role === 'ORMAWA' || !comment.role ? roleColors.ORMAWA : roleColors.VERIFIKATOR;
-
-    return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', marginBottom: 16, marginTop: 4 }}>
-            <div style={{display:'flex', gap: 10, flexDirection: isMe ? 'row-reverse' : 'row', maxWidth: '90%'}}>
-                <div className="mobile-chat-avatar" style={{width: 32, height: 32, borderRadius: '50%', flexShrink: 0, background: isMe ? '#2563EB' : '#FFF', border: isMe ? 'none' : `1px solid ${style.border}`, color: isMe ? '#FFF' : style.text, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: 700, boxShadow: '0 2px 4px rgba(0,0,0,0.05)'}}>
-                    {getInitials(comment.sender)}
-                </div>
-                <div>
-                    <div style={{display:'flex', alignItems:'center', gap: 6, marginBottom: 4, justifyContent: isMe ? 'flex-end' : 'flex-start', flexWrap: 'wrap'}}>
-                        <span style={{fontSize:'0.75rem', fontWeight: 700, color: '#334155'}}>{comment.sender}</span>
-                        <span style={{fontSize:'0.6rem', fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: style.bg, color: style.text, border: `1px solid ${style.border}`}}>
-                            {style.label || comment.role}
-                        </span>
-                    </div>
-                    <div style={{ padding: '12px 16px', borderRadius: 16, fontSize: '0.9rem', lineHeight: 1.5, background: isMe ? '#EFF6FF' : '#FFF', color: '#1E293B', border: `1px solid ${isMe ? '#BFDBFE' : '#E2E8F0'}`, borderTopRightRadius: isMe ? 4 : 16, borderTopLeftRadius: isMe ? 16 : 4, boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
-                        <div style={{whiteSpace: 'pre-wrap'}}>{comment.text}</div>
-                    </div>
-                    <div style={{ fontSize: '0.65rem', color: '#94A3B8', marginTop: 6, textAlign: isMe ? 'right' : 'left' }}>
-                        {new Date(comment.timestamp).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'})}
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const TimelineItem = ({ log, isLast }) => {
-    const config = (act => {
-        if (act.includes('APPROVE')) return { icon: <CheckCircle2 size={16}/>, color: '#16a34a', bg: '#dcfce7', border: '#bbf7d0' };
-        if (act.includes('REJECT') || act.includes('REVISION')) return { icon: <XCircle size={16}/>, color: '#dc2626', bg: '#fee2e2', border: '#fecaca' };
-        if (act.includes('UPLOAD')) return { icon: <UploadCloud size={16}/>, color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' };
-        return { icon: <Clock size={16}/>, color: '#64748b', bg: '#f1f5f9', border: '#e2e8f0' };
-    })(log.action || '');
-
-    return (
-        <div style={{display:'flex', gap: 16, position:'relative'}}>
-            {/* Garis Vertikal */}
-            {!isLast && <div style={{position:'absolute', left: 15, top: 36, bottom: -8, width: 2, background: '#e2e8f0', zIndex: 0}}></div>}
-            
-            {/* Ikon Lingkaran */}
-            <div style={{width: 32, height: 32, borderRadius: '50%', background: config.bg, color: config.color, display:'flex', alignItems:'center', justifyContent:'center', zIndex: 1, flexShrink: 0, boxShadow: `0 0 0 4px white, 0 0 0 5px ${config.border}`}}>
-                {config.icon}
-            </div>
-            
-            {/* Konten Log */}
-            <div style={{flex:1, paddingBottom: 28}}>
-                <div className="timeline-header-responsive" style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 6, gap: 12}}>
-                    <div>
-                        <div style={{fontSize:'0.95rem', fontWeight: 800, color:'#0f172a', letterSpacing: '0.5px'}}>{log.action}</div>
-                        <div style={{fontSize:'0.85rem', color:'#64748b', marginTop: 4}}>
-                            <span style={{fontWeight: 700, color: '#334155'}}>{log.actor}</span> • {log.role || 'System'}
-                        </div>
-                    </div>
-                    <div className="timeline-date-responsive" style={{fontSize:'0.75rem', color:'#94a3b8', textAlign:'right', flexShrink: 0}}>
-                        <div style={{fontWeight: 700, color: '#475569'}}>{new Date(log.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'})}</div>
-                        <div style={{marginTop: 2}}>{new Date(log.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'})}</div>
-                    </div>
-                </div>
-                
-                {/* Kotak Catatan / Note */}
-                {log.note && (
-                    <div style={{marginTop: 12, background: '#f8fafc', padding: '14px 16px', borderRadius: 12, borderLeft: `4px solid ${config.color}`, fontSize: '0.9rem', color: '#334155', lineHeight: 1.5, borderTop: '1px solid #f1f5f9', borderRight: '1px solid #f1f5f9', borderBottom: '1px solid #f1f5f9'}}>
-                        <div style={{whiteSpace: 'pre-wrap'}}>{log.note}</div>
-                    </div>
-                )}
-                
-                {/* Tombol Unduh Lampiran Feedback */}
-                {log.attachmentUrl && (
-                    <a href={safeHref(log.attachmentUrl)} target="_blank" rel="noreferrer" style={{display:'inline-flex', alignItems:'center', gap: 8, marginTop: 12, padding: '8px 16px', borderRadius: 20, border: '1px solid #e2e8f0', fontSize: '0.8rem', fontWeight: 700, color: '#2563eb', textDecoration: 'none', background: '#FFF'}} className="file-link-hover shadow-sm">
-                        <Download size={14}/> Unduh Coretan / Feedback
-                    </a>
-                )}
-            </div>
-        </div>
-    );
-};
-
-const RevisionHistoryWidget = ({ history }) => {
-    const [isExpanded, setIsExpanded] = useState(false);
-    const revisions = history?.filter(h => (h.action.includes('REJECT') || h.action.includes('REVISION')) && h.note).reverse() || [];
-    
-    if (revisions.length === 0) return null;
-
-    return (
-        <div style={{marginBottom: 24, border: '1px solid #fdba74', borderRadius: 16, overflow: 'hidden', background: '#FFF', boxShadow: '0 4px 6px -1px rgba(253, 186, 116, 0.1)'}}>
-            <button onClick={() => setIsExpanded(!isExpanded)} style={{width: '100%', padding: '16px 20px', background: '#ffedd5', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: '0.2s'}} className="hover-bg-orange">
-                <div style={{display:'flex', alignItems:'center', gap: 10, color: '#9a3412', fontWeight: 800, fontSize: '0.95rem'}}>
-                    <History size={18}/> Riwayat Penolakan ({revisions.length})
-                </div>
-                {isExpanded ? <ChevronUp size={20} color="#9a3412"/> : <ChevronDown size={20} color="#9a3412"/>}
-            </button>
-            
-            {isExpanded && (
-                <div style={{maxHeight: 300, overflowY: 'auto', padding: '20px', background: '#fff7ed'}}>
-                    {revisions.map((rev, i) => (
-                        <div key={i} style={{marginBottom: i === revisions.length -1 ? 0 : 16, borderBottom: i === revisions.length -1 ? 'none' : '1px dashed #fed7aa', paddingBottom: i === revisions.length -1 ? 0 : 16}}>
-                            <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:8}}>
-                                <div>
-                                    <div style={{fontSize: '0.85rem', fontWeight: 800, color: '#7c2d12'}}>{rev.actor}</div>
-                                    <div style={{fontSize: '0.7rem', color: '#9a3412', marginTop: 2, fontWeight: 600}}>{getRoleLabel(rev.role)}</div>
-                                </div>
-                                <div style={{fontSize: '0.7rem', color: '#c2410c', opacity: 0.8, fontWeight: 600, textAlign: 'right'}}>
-                                    {new Date(rev.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short'})}
-                                </div>
-                            </div>
-                            <div style={{fontSize: '0.85rem', color: '#431407', background:'rgba(255, 255, 255, 0.6)', padding: '12px', borderRadius: 8, borderLeft: '3px solid #f97316', lineHeight: 1.4}}>
-                                {rev.note}
-                            </div>
-                            {rev.attachmentUrl && (
-                                <a href={safeHref(rev.attachmentUrl)} target="_blank" rel="noreferrer" style={{display:'inline-flex', alignItems:'center', gap:6, fontSize:'0.75rem', marginTop:10, textDecoration:'none', color:'#c2410c', fontWeight:800, padding: '6px 12px', background: '#ffedd5', borderRadius: 20}}>
-                                    <FileText size={14}/> Lihat Coretan
-                                </a>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            )}
-        </div>
-    );
-};
-
-const QuickStats = ({ uploadedAt, history }) => {
-    const today = new Date();
-    const upDate = new Date(uploadedAt);
-    const diffTime = Math.abs(today - upDate);
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-    const revCount = history?.filter(h => h.action.includes('REVISION') || h.action.includes('REJECT')).length || 0;
-
-    return (
-        <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:24}}>
-            <div style={{background: '#EFF6FF', padding: '16px 12px', borderRadius: 12, border: '1px solid #BFDBFE', textAlign:'center'}}>
-                <div style={{fontSize:'0.7rem', color:'#1E40AF', fontWeight:800, textTransform:'uppercase'}}>Durasi Review</div>
-                <div style={{fontSize:'1.3rem', fontWeight:800, color:'#1E40AF', marginTop:4}}>{diffDays} Hari</div>
-            </div>
-            <div style={{background: '#FFF7ED', padding: '16px 12px', borderRadius: 12, border: '1px solid #FFEDD5', textAlign:'center'}}>
-                <div style={{fontSize:'0.7rem', color:'#C2410C', fontWeight:800, textTransform:'uppercase'}}>Total Revisi</div>
-                <div style={{fontSize:'1.3rem', fontWeight:800, color:'#9A3412', marginTop:4}}>{revCount}x</div>
-            </div>
-        </div>
-    );
-};
-
 
 const RktVerifikasi = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
@@ -360,7 +213,7 @@ const RktVerifikasi = () => {
                 if (updatedItem) setSelectedItem(updatedItem);
             }
             setLoading(false);
-        });
+        }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktVerifikasi'); setLoading(false); });
         return () => unsubscribe();
     // Sengaja hanya selectedItem?.id: efek ini memanggil setSelectedItem, selectedItem utuh = langganan ulang tanpa henti
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -673,13 +526,7 @@ const RktVerifikasi = () => {
     if (!isAuthorized) {
         return (
             <div className="access-denied-wrapper">
-                <style>{`
-                    .access-denied-wrapper { height: calc(100vh - 80px); display: flex; align-items: center; justify-content: center; background: #f8fafc; font-family: 'Inter', sans-serif;}
-                    .denied-card { background: white; padding: 48px; border-radius: 24px; text-align: center; max-width: 450px; box-shadow: 0 20px 40px -10px rgba(0,0,0,0.1); border: 1px solid #fee2e2; width: 90%; }
-                    .denied-card h2 { color: #0f172a; margin: 20px 0 8px; font-size: 1.6rem; font-weight: 800; }
-                    .ab-btn { background: #0f172a; color: white; border: none; padding: 14px 28px; border-radius: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: 0.2s; margin-top: 24px; width: 100%;}
-                    .icon-wrap-denied { width: 80px; height: 80px; background: #fef2f2; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto; box-shadow: inset 0 0 0 10px white, 0 0 0 1px #fca5a5;}
-                `}</style>
+                <InlineCss css={INLINE_CSS_1} />
                 <div className="denied-card">
                     <div className="icon-wrap-denied"><LockKeyhole size={40} color="#ef4444" /></div>
                     <h2>Akses Terkunci</h2>
@@ -756,7 +603,7 @@ const RktVerifikasi = () => {
                 <div style={styles.controls} className="controls-responsive">
                     <div style={styles.searchBox} className="search-box-wrap">
                         <Search size={18} color="#94a3b8" />
-                        <input 
+                        <input maxLength={300} 
                             placeholder="Cari Organisasi Pengusul..." 
                             value={searchTerm} 
                             onChange={(e) => setSearchTerm(e.target.value)} 
@@ -892,7 +739,7 @@ const RktVerifikasi = () => {
                                     </span>
                                 </div>
                             </div>
-                            <button onClick={closeReviewModal} style={styles.closeBtn} className="close-btn-mobile"><XCircle size={28}/></button>
+                            <button aria-label="Tutup" onClick={closeReviewModal} style={styles.closeBtn} className="close-btn-mobile"><XCircle size={28}/></button>
                         </div>
 
                         {/* Tabs */}
@@ -1019,7 +866,7 @@ const RktVerifikasi = () => {
                                                 </label>
                                                 <div style={{display: 'flex', alignItems: 'center', gap: 12, marginTop: 12}}>
                                                     <span style={{fontWeight: 800, color: '#16a34a', fontSize: '1.3rem'}}>Rp</span>
-                                                    <input 
+                                                    <input maxLength={300} 
                                                         type="text" 
                                                         style={{...styles.input, fontWeight: 800, fontSize:'1.4rem', border: 'none', background: 'transparent', borderBottom: '3px solid #16a34a', borderRadius: 0, padding: '4px 0', color: '#0f172a'}} 
                                                         placeholder="0"
@@ -1080,8 +927,8 @@ const RktVerifikasi = () => {
                                             )}
                                         </div>
                                         <div style={styles.chatInputArea} className="chat-input-mobile">
-                                            <input style={styles.chatInput} value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Ketik pesan..." onKeyPress={e=>e.key==='Enter' && sendComment()}/>
-                                            <button onClick={sendComment} style={styles.chatSendBtn}><Send size={18}/></button>
+                                            <input maxLength={300} style={styles.chatInput} value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Ketik pesan..." onKeyDown={e=>e.key==='Enter' && sendComment()}/>
+                                            <button aria-label="Kirim" onClick={sendComment} style={styles.chatSendBtn}><Send size={18}/></button>
                                         </div>
                                     </div>
                                 )}
@@ -1102,210 +949,11 @@ const RktVerifikasi = () => {
                 </div>
             )}
             
-            <style>{`
-                /* ANIMASI & EFEK UMUM */
-                .spin { animation: spin 1s linear infinite; } 
-                @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } } 
-                @keyframes slideUp { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
-                @keyframes modalFadeIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-                .pulse-dot { width: 10px; height: 10px; background-color: #f59e0b; border-radius: 50%; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
-                @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-
-                /* CSS MURNI UNTUK HOVER & TABEL PREMIUM */
-                .table th { 
-                    text-align: left !important; 
-                    padding: 18px 24px !important; 
-                    background: #f1f5f9 !important; 
-                    color: #475569 !important; 
-                    font-size: 0.75rem !important; 
-                    font-weight: 800 !important; 
-                    text-transform: uppercase !important; 
-                    border-bottom: 2px solid #cbd5e1 !important; 
-                    letter-spacing: 0.05em; 
-                    white-space: nowrap; 
-                }
-                .table th:last-child { text-align: center !important; }
-                .table td { 
-                    padding: 24px !important; 
-                    border-bottom: 1px solid #f1f5f9 !important; 
-                    vertical-align: middle !important; 
-                }
-                .table th:first-child, .table td:first-child { padding-left: 32px !important; }
-                .table th:last-child, .table td:last-child { padding-right: 32px !important; }
-                
-                /* EFEK HOVER PC */
-                @media (min-width: 1025px) {
-                    .table-row { transition: all 0.2s ease; }
-                    .table-row:hover { background-color: #f8fafc; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
-                    .table-row:hover button { transform: scale(1.05); }
-                    .file-link-hover:hover { background-color: #eff6ff !important; border-color: #bfdbfe !important; transform: translateY(-2px); }
-                    .hover-bg-orange:hover { background-color: #fed7aa !important; }
-                    .close-btn-mobile:hover { background-color: #e2e8f0 !important; }
-                }
-
-                /* ========================================= */
-                /* CSS RESPONSIVE UTAMA (MEDIA QUERIES)      */
-                /* ========================================= */
-
-                /* UNTUK TABLET (Layar dibawah 1024px) */
-                @media (max-width: 1024px) {
-                    /* KUNCI PERBAIKAN: Gunakan display block agar panel kiri dan kanan tidak menyusut paksa */
-                    .responsive-modal-grid {
-                        display: block !important; 
-                        overflow-y: auto !important; 
-                    }
-                    .left-panel-responsive {
-                        border-right: none !important;
-                        border-bottom: 1px solid #e2e8f0;
-                        padding: 24px !important;
-                        height: auto !important;
-                    }
-                    .right-panel-responsive {
-                        overflow-y: visible !important;
-                        flex: none !important;
-                        height: auto !important;
-                    }
-                    .table td, .table th { padding: 16px 12px !important; }
-                }
-
-                /* UNTUK HP / SMARTPHONE (Layar dibawah 768px) */
-                @media (max-width: 768px) {
-                    /* Jarak Aman Utama */
-                    .page-container { padding: 20px 14px !important; }
-                    .page-title { font-size: 1.6rem !important; }
-                    
-                    /* Header & Filter numpuk ke bawah */
-                    .header-responsive { flex-direction: column !important; align-items: stretch !important; gap: 16px; margin-bottom: 24px !important; }
-                    .legend-box { width: 100%; text-align: left !important; box-sizing: border-box; max-width: 100% !important; }
-                    .controls-responsive { flex-direction: column !important; align-items: stretch !important; gap: 12px !important;}
-                    .search-box-wrap { width: 100%; flex: none !important; box-sizing: border-box; }
-                    .filter-wrapper { width: 100%; flex: none !important; box-sizing: border-box; }
-
-                    /* Modal di HP jadi Full Screen */
-                    .modal-overlay-responsive { padding: 0 !important; }
-                    .modal-box-responsive { 
-                        height: 100vh !important; 
-                        width: 100% !important; 
-                        border-radius: 0 !important; 
-                    }
-                    .modal-header-responsive { padding: 16px !important; flex-wrap: wrap; }
-                    .mobile-pad { padding: 20px 16px !important; }
-                    
-                    /* Tab bisa di-scroll ke samping di HP */
-                    .tab-container-responsive {
-                        overflow-x: auto !important;
-                        white-space: nowrap !important;
-                        padding: 0 8px !important;
-                        -webkit-overflow-scrolling: touch;
-                        flex-wrap: nowrap !important;
-                    }
-                    .tab-btn-responsive { flex: 0 0 auto !important; padding: 12px 16px !important; font-size: 0.85rem !important; }
-                    
-                    /* Status & Tombol */
-                    .status-grid-responsive { grid-template-columns: 1fr !important; gap: 12px !important; }
-                    .action-buttons-mobile { flex-direction: column !important; gap: 12px !important; }
-                    .action-buttons-mobile button { padding: 14px !important; font-size: 0.95rem !important; }
-
-                    /* Chat & Timeline */
-                    .chat-input-mobile { padding: 16px !important; }
-                    .mobile-chat-avatar { display: none !important; } /* Sembunyikan avatar chat di HP agar teks muat */
-                    .timeline-header-responsive { flex-direction: column !important; align-items: flex-start !important; gap: 4px !important; }
-                    .timeline-date-responsive { text-align: left !important; display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-                }
-            `}</style>
+            <InlineCss css={INLINE_CSS_2} />
         </div>
     );
 };
 
 // --- STYLES (PURE INLINE APPROACH) ---
-const styles = {
-    container: { fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', padding: '40px', backgroundColor: '#f8fafc', color: '#1e293b', minHeight: '100vh', boxSizing: 'border-box' },
-    loadingContainer: { height: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-    
-    // Header
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 32, flexWrap: 'wrap', gap: 20 },
-    title: { fontSize: '2rem', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: '#0f172a' },
-    subtitle: { color: '#64748b', margin: '6px 0 0 0', fontSize: '1rem', fontWeight: 500 },
-    legendBox: { 
-        background: 'white', 
-        padding: '16px 24px', 
-        borderRadius: 16, 
-        border: '1px solid #e2e8f0', 
-        boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' 
-        /* textAlign: 'right', flex, dan maxWidth dihapus agar rapi memeluk konten */
-    },
-    permBadge: { background: '#eff6ff', color: '#2563eb', fontSize: '0.75rem', fontWeight: 800, padding: '6px 12px', borderRadius: 20, border: '1px solid #bfdbfe', display: 'inline-flex', alignItems: 'center', gap: 6 },
-    
-    // Filters & Controls
-    controls: { display: 'flex', gap: 16, marginBottom: 28, flexWrap: 'wrap' },
-    searchBox: { flex: '1 1 300px', display: 'flex', alignItems: 'center', background: 'white', border: '1px solid #e2e8f0', borderRadius: 14, padding: '0 16px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)', transition: '0.2s' },
-    searchInput: { border: 'none', padding: '14px', outline: 'none', width: '100%', fontSize: '0.95rem', background: 'transparent', color: '#0f172a', fontWeight: 500 },
-    filterSelect: { 
-        padding: '14px 44px', 
-        borderRadius: '14px', 
-        border: '1px solid #e2e8f0', 
-        background: 'white', 
-        cursor: 'pointer', 
-        fontSize: '0.95rem', 
-        fontWeight: 700, 
-        color: '#334155', 
-        outline: 'none', 
-        boxShadow: '0 2px 4px rgba(0,0,0,0.02)',
-        appearance: 'none', 
-        WebkitAppearance: 'none',
-        width: '100%',
-        minWidth: '240px'
-    },
-
-    // Table Context
-    tableCard: { background: 'white', borderRadius: 20, border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.05)', width: '100%' },
-    table: { width: '100%', borderCollapse: 'collapse', minWidth: 900 },
-    moneyMeta: { fontSize: '0.75rem', color: '#047857', marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, background: '#ecfdf5', padding: '4px 10px', borderRadius: 6, border: '1px solid #a7f3d0' },
-    versionBadge: { background: '#1e293b', color: 'white', padding: '4px 10px', borderRadius: 6, fontSize: '0.75rem', fontWeight: 800, boxShadow: '0 2px 4px rgba(0,0,0,0.1)' },
-    actionBtn: { border: 'none', padding: '10px 20px', borderRadius: 10, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 800, transition: '0.2s', boxShadow: '0 4px 6px rgba(37, 99, 235, 0.15)' },
-    statusBadge: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 14px', borderRadius: 20, fontSize: '0.75rem', fontWeight: 800 },
-    dotPendingContainer: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: '50%', background: '#fffbeb', border: '1px solid #fde68a' },
-
-    // MODAL STYLES
-    modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, backdropFilter: 'blur(4px)', padding: 20, boxSizing: 'border-box' },
-    modalBox: { background: 'white', width: '100%', maxWidth: 1200, height: '90vh', borderRadius: 24, overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column', animation: 'modalFadeIn 0.2s ease-out' },
-    modalHeader: { padding: '24px 32px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'white', flexShrink: 0 },
-    versionTag: { background: '#f1f5f9', color: '#475569', fontSize: '0.75rem', padding: '4px 10px', borderRadius: 6, fontWeight: 800 },
-    closeBtn: { background: '#f8fafc', width: 44, height: 44, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', cursor: 'pointer', color: '#64748b', transition: '0.2s', flexShrink: 0 },
-    
-    modalGrid: { display: 'grid', gridTemplateColumns: '340px 1fr', flex: 1, overflow: 'hidden' }, 
-    leftPanel: { padding: 32, background: '#f8fafc', borderRight: '1px solid #e2e8f0', overflowY: 'auto', display: 'flex', flexDirection: 'column' },
-    rightPanel: { display: 'flex', flexDirection: 'column', overflowY: 'auto' },
-    
-    budgetHighlightCard: { background: 'white', border: '1px solid #e2e8f0', borderRadius: 16, padding: 20, boxShadow: '0 4px 6px rgba(0,0,0,0.02)' },
-    budgetLabel: { fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 800 },
-    budgetValue: { fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', marginTop: 6 },
-    
-    pdfCard: { background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', boxShadow: '0 4px 6px rgba(0,0,0,0.02)' },
-    fileLinkBox: { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, textDecoration: 'none', color: '#1e293b', fontSize: '0.85rem', fontWeight: 700, transition: '0.2s' },
-    
-    tabContainer: { display: 'flex', borderBottom: '1px solid #e2e8f0', background: 'white', padding: '0 24px', flexShrink: 0, gap: 4 },
-    tab: { padding: '18px 24px', border: 'none', background: 'white', cursor: 'pointer', color: '#64748b', fontWeight: 700, fontSize: '0.9rem', borderBottom: '3px solid transparent', transition: '0.2s', outline: 'none' },
-    tabActive: { padding: '18px 24px', border: 'none', background: 'white', cursor: 'pointer', color: '#2563eb', fontWeight: 800, fontSize: '0.9rem', borderBottom: '3px solid #2563eb', outline: 'none' },
-    
-    label: { display: 'block', fontSize: '0.9rem', fontWeight: 800, color: '#1e293b', marginBottom: 8 },
-    input: { padding: '12px 16px', borderRadius: 12, border: '1px solid #cbd5e1', fontSize: '1rem', width: '100%', outlineColor: '#2563eb', boxSizing: 'border-box' },
-    tag: { padding: '8px 16px', borderRadius: 20, border: '1px solid #cbd5e1', background: 'white', color: '#475569', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, transition: '0.2s' },
-    tagActive: { padding: '8px 16px', borderRadius: 20, border: '1px solid #2563eb', background: '#eff6ff', color: '#2563eb', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 800 },
-    textArea: { width: '100%', padding: '16px', borderRadius: 16, border: '1px solid #cbd5e1', boxSizing: 'border-box', fontFamily: 'inherit', fontSize: '0.95rem', outlineColor: '#2563eb', resize: 'vertical' },
-    uploadArea: { border: '2px dashed #cbd5e1', padding: 24, borderRadius: 16, textAlign: 'center', background: '#f8fafc', display: 'flex', flexDirection: 'column', alignItems: 'center', transition: '0.2s' },
-
-    btnApprove: { background: '#10b981', color: 'white', border: 'none', padding: '16px', borderRadius: 14, fontWeight: 800, fontSize: '1rem', cursor: 'pointer', flex: 1, display: 'flex', justifyContent: 'center', gap: 10, alignItems: 'center', boxShadow: '0 8px 16px rgba(16,185,129,0.25)', transition: '0.2s' },
-    btnReject: { background: 'white', color: '#ef4444', border: '2px solid #fecaca', padding: '16px', borderRadius: 14, fontWeight: 800, fontSize: '1rem', cursor: 'pointer', flex: 1, display: 'flex', justifyContent: 'center', gap: 10, alignItems: 'center', transition: '0.2s' },
-    
-    // Chat
-    chatInputArea: { display: 'flex', gap: 12, padding: '20px 24px', borderTop: '1px solid #e2e8f0', background: 'white', flexShrink: 0 },
-    chatInput: { flex: 1, padding: '14px 20px', borderRadius: 30, border: '1px solid #cbd5e1', outline: 'none', background: '#f8fafc', fontSize: '0.95rem', fontFamily: 'inherit', boxSizing: 'border-box' },
-    chatSendBtn: { background: '#2563eb', color: 'white', border: 'none', width: 48, height: 48, borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 14px rgba(37,99,235,0.3)', transition: '0.2s', flexShrink: 0 },
-    
-    statusGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 },
-    infoBox: { padding: 24, border: '1px solid #e2e8f0', borderRadius: 16, background: '#f8fafc' },
-    metaRow: { marginBottom: 16, fontSize: '0.95rem', color: '#475569', display: 'flex', alignItems: 'center', gap: 12 }
-};
 
 export default RktVerifikasi;
