@@ -19,10 +19,10 @@ const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
  * apa pun timezone lokal perangkat yang menjalankan kode ini (trik umum: geser epoch +7 jam,
  * lalu selalu baca lewat getUTC*() supaya tidak lagi terpengaruh timezone lokal).
  */
-export const getWIBNow = () => new Date(Date.now() + WIB_OFFSET_MS);
+export const getWIBNow = (): Date => new Date(Date.now() + WIB_OFFSET_MS);
 
 /** Format tanggal WIB hari ini sebagai "yyyy-MM-dd". */
-export const getWIBDateString = (wibShiftedDate = getWIBNow()) => {
+export const getWIBDateString = (wibShiftedDate: Date = getWIBNow()): string => {
     const y = wibShiftedDate.getUTCFullYear();
     const m = String(wibShiftedDate.getUTCMonth() + 1).padStart(2, '0');
     const d = String(wibShiftedDate.getUTCDate()).padStart(2, '0');
@@ -34,7 +34,7 @@ export const getWIBDateString = (wibShiftedDate = getWIBNow()) => {
  * getter LOKAL. JANGAN pakai toISOString().split('T')[0] untuk ini: toISOString() selalu UTC, jadi tengah malam
  * WIB (UTC+7) berubah menjadi tanggal SEBELUMNYA (bug rentang tanggal di ProkerDivisi.jsx, 2026-10-21).
  */
-export const toLocalDateString = (d) => {
+export const toLocalDateString = (d: Date): string => {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
@@ -42,7 +42,7 @@ export const toLocalDateString = (d) => {
 };
 
 /** Format jam:menit WIB saat ini sebagai "HH:mm". */
-export const getWIBTimeString = (wibShiftedDate = getWIBNow()) => {
+export const getWIBTimeString = (wibShiftedDate: Date = getWIBNow()): string => {
     const h = String(wibShiftedDate.getUTCHours()).padStart(2, '0');
     const min = String(wibShiftedDate.getUTCMinutes()).padStart(2, '0');
     return `${h}:${min}`;
@@ -54,4 +54,4 @@ export const getWIBTimeString = (wibShiftedDate = getWIBNow()) => {
  * yang menjalankan kode ini (memakai offset +07:00 eksplisit, bukan mengandalkan interpretasi
  * "local time" dari `new Date("yyyy-MM-ddTHH:mm")`).
  */
-export const wibDateTimeToInstant = (tanggal, waktu) => new Date(`${tanggal}T${waktu}:00+07:00`);
+export const wibDateTimeToInstant = (tanggal: string, waktu: string): Date => new Date(`${tanggal}T${waktu}:00+07:00`);

@@ -13,6 +13,18 @@ installStyleTagShim();
 // Lapisan terakhir melawan <a href="javascript:..."> (pelengkap CSP & safeHref per-komponen)
 installUnsafeLinkGuard();
 
+// Vite: bila potongan kode (chunk) halaman gagal dimuat -- biasanya karena deploy baru menghapus berkas ber-hash lama yang
+// masih dirujuk tab yang terbuka -- muat ulang SEKALI secara otomatis. Bila sudah pernah (flag sama dengan ErrorBoundary),
+// biarkan galat naik ke ErrorBoundary yang menampilkan layar pemulihan, bukan loop reload.
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    if (sessionStorage.getItem('chunk_reload_done')) return;
+    sessionStorage.setItem('chunk_reload_done', '1');
+  } catch (e) { return; }
+  event.preventDefault();
+  window.location.reload();
+});
+
 // Produksi: console.log dimatikan (dulu mencetak nomor tujuan WhatsApp, hasil debug, dsb. ke konsol pengunjung).
 // console.error/warn tetap hidup untuk diagnosis.
 if (process.env.NODE_ENV === 'production') {

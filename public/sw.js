@@ -4,10 +4,11 @@
 // terus dilayani index.html lama (yang menunjuk ke file JS ber-hash yang sudah tidak ada -> layar kosong) dan
 // TIDAK PERNAH menerima versi/header keamanan baru. Strategi sekarang:
 //   - Navigasi (HTML)         : jaringan dulu, cache hanya sebagai cadangan offline.
-//   - /static/* (ber-hash)    : cache dulu (isinya tidak pernah berubah untuk URL yang sama).
+//   - /assets/* (ber-hash)    : cache dulu (isinya tidak pernah berubah untuk URL yang sama). Dulu /static/* (CRA);
+//                               sejak migrasi ke Vite (Tahap 6) aset ber-hash ada di /assets/.
 //   - Lainnya (gambar, dll.)  : jaringan dulu, cadangan cache.
 // Mengganti nama cache + skipWaiting/clients.claim membuat versi ini langsung menggantikan yang lama.
-const CACHE_NAME = "bem-poltek-v2";
+const CACHE_NAME = "bem-poltek-v3";
 const PRECACHE = ["/manifest.json", "/logo-bempoltek2.png"];
 
 self.addEventListener("install", (event) => {
@@ -51,7 +52,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Aset ber-hash: cache dulu
-  if (url.pathname.startsWith("/static/")) {
+  if (url.pathname.startsWith("/assets/")) {
     event.respondWith(
       caches.match(req).then((cached) => cached || fetch(req).then((res) => putInCache(req, res)))
     );

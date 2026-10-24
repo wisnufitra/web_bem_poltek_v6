@@ -2,7 +2,7 @@
 <html lang="id">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%PUBLIC_URL%/logo_kabinet.png" />
+    <link rel="icon" href="/logo_kabinet.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <meta name="theme-color" content="#2563eb" />
@@ -28,21 +28,22 @@
     <meta property="og:url" content="https://bempolteknuklir.online/" />
     <meta property="og:title" content="BEM Poltek Nuklir" />
     <meta property="og:description" content="Website Resmi Badan Eksekutif Mahasiswa Politeknik Teknologi Nuklir Indonesia." />
-    <meta property="og:image" content="%PUBLIC_URL%/logo_kabinet.png" />
+    <meta property="og:image" content="https://bempolteknuklir.online/logo_kabinet.png" />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="BEM Poltek Nuklir" />
     <meta name="twitter:description" content="Portal Resmi BEM Politeknik Teknologi Nuklir Indonesia." />
-    <meta name="twitter:image" content="%PUBLIC_URL%/logo_kabinet.png" />
+    <meta name="twitter:image" content="https://bempolteknuklir.online/logo_kabinet.png" />
 
-    <link rel="apple-touch-icon" href="%PUBLIC_URL%/icons/icon-192.png" />
-    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.json" />
 
     <title>BEM Poltek Nuklir</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
-    <!-- Registrasi service worker ada di src/index.js (bukan skrip inline) agar CSP bisa melarang skrip inline. -->
+    <!-- Registrasi service worker ada di src/index.jsx (bukan skrip inline) agar CSP bisa melarang skrip inline. -->
+    <script type="module" src="/src/index.jsx"></script>
   </body>
 </html>

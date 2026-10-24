@@ -6,6 +6,6 @@
 // sesi browser admin saat tautan itu diklik saat meninjau pengajuan (stored XSS lintas
 // privilege). Hanya URL berskema http/https yang dianggap aman untuk dijadikan href yang bisa
 // diklik; nilai lain harus ditolak saat input atau ditampilkan sebagai teks biasa (bukan link).
-export function isSafeUrl(value) {
+export function isSafeUrl(value: unknown): boolean {
     return typeof value === 'string' && /^https?:\/\//i.test(value.trim());
 }

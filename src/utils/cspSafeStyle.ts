@@ -9,37 +9,40 @@
 // Urutan cascade: dulu urutan elemen <style> di DOM. Sekarang setiap potongan CSS punya PENANDA <template> di posisi yang
 // sama dengan <style> lama, dan lembar gaya diurutkan mengikuti posisi penanda di DOM.
 
-const entries = new Map();   // penanda (Element) -> { css, sheet, link, href, seen, dirty }
-const retired = new WeakSet(); // lembar gaya milik entri yang sudah dilepas (agar tidak dianggap 'asing' lalu tertinggal)
-let observer = null;
+interface Entry { css: string; sheet: CSSStyleSheet | null; link: HTMLLinkElement | HTMLStyleElement | null; href: string | null; seen: boolean; dirty: boolean }
 
-const supportsAdopt = () =>
+const entries = new Map<Element, Entry>();   // penanda (Element) -> entri
+const retired = new WeakSet<CSSStyleSheet>(); // lembar gaya milik entri yang sudah dilepas (agar tidak dianggap 'asing' lalu tertinggal)
+let observer: MutationObserver | null = null;
+
+const supportsAdopt = (): boolean =>
   typeof document !== 'undefined' && typeof CSSStyleSheet !== 'undefined'
   && typeof CSSStyleSheet.prototype.replaceSync === 'function' && 'adoptedStyleSheets' in document;
 
 // @import tidak berlaku di lembar gaya bentukan; font dimuat lewat <link> di index.html.
-const cleanCss = (css) => String(css == null ? '' : css).replace(/@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;/gi, '');
+const cleanCss = (css: unknown): string => String(css == null ? '' : css).replace(/@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;/gi, '');
 
-const retire = (e) => { if (e.sheet) retired.add(e.sheet); };
+const retire = (e: Entry): void => { if (e.sheet) retired.add(e.sheet); };
 
-const dropLink = (e) => {
+const dropLink = (e: Entry): void => {
   if (e.link) { e.link.remove(); e.link = null; }
   if (e.href) { try { URL.revokeObjectURL(e.href); } catch (err) { /* abaikan */ } e.href = null; }
 };
 
 // createElement asli (shim createElement('style') tidak boleh dipanggil dari sini: akan berulang tanpa henti)
-const nativeCreate = (tag) => Document.prototype.createElement.call(document, tag);
+const nativeCreate = <K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] => Document.prototype.createElement.call(document, tag) as HTMLElementTagNameMap[K];
 
-const ensureLink = (marker, e) => {
+const ensureLink = (marker: Element, e: Entry): void => {
   if (e.link && !e.dirty) return;
   dropLink(e);
-  let node;
+  let node: HTMLLinkElement | HTMLStyleElement;
   try {
     e.href = URL.createObjectURL(new Blob([e.css], { type: 'text/css' }));
-    node = nativeCreate('link');
-    node.rel = 'stylesheet';
-    node.href = e.href;
-    node.setAttribute('data-inline-css-link', '');
+    const link = nativeCreate('link');
+    link.rel = 'stylesheet';
+    link.href = e.href;
+    link.setAttribute('data-inline-css-link', '');
+    node = link;
   } catch (err) {
     // Lingkungan tanpa blob URL: terakhir, elemen <style> biasa (hanya berlaku bila CSP mengizinkan; tidak pernah melempar)
     e.href = null;
@@ -53,24 +56,24 @@ const ensureLink = (marker, e) => {
 };
 
 // Samakan keadaan dokumen dengan registri: buang entri yang penandanya sudah dicabut, urutkan sisanya menurut DOM.
-export const syncStyles = () => {
+export const syncStyles = (): void => {
   if (typeof document === 'undefined') return;
-  const live = [];
+  const live: Array<[Element, Entry]> = [];
   for (const [marker, e] of [...entries]) {
     if (marker.isConnected) { e.seen = true; live.push([marker, e]); }
     else if (e.seen) { dropLink(e); retire(e); entries.delete(marker); }
   }
   live.sort(([a], [b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   if (supportsAdopt()) {
-    const ours = new Set([...entries.values()].map((e) => e.sheet));
+    const ours = new Set<CSSStyleSheet | null>([...entries.values()].map((e) => e.sheet));
     const foreign = Array.from(document.adoptedStyleSheets || []).filter((s) => !ours.has(s) && !retired.has(s));
-    document.adoptedStyleSheets = [...foreign, ...live.map(([, e]) => e.sheet).filter(Boolean)];
+    document.adoptedStyleSheets = [...foreign, ...live.map(([, e]) => e.sheet).filter((s): s is CSSStyleSheet => !!s)];
   } else {
     live.forEach(([marker, e]) => ensureLink(marker, e));
   }
 };
 
-const ensureObserver = () => {
+const ensureObserver = (): void => {
   if (observer || typeof MutationObserver === 'undefined' || typeof document === 'undefined' || !document.head) return;
   // Hanya anak langsung <head>: cukup untuk penanda yang dipasang/dicabut lewat head.appendChild/removeChild.
   observer = new MutationObserver(() => syncStyles());
@@ -78,7 +81,7 @@ const ensureObserver = () => {
 };
 
 // Tetapkan isi CSS untuk sebuah penanda.
-export const setMarkerCss = (marker, cssText) => {
+export const setMarkerCss = (marker: Element, cssText: unknown): void => {
   const css = cleanCss(cssText);
   let e = entries.get(marker);
   if (!e) { e = { css, sheet: null, link: null, href: null, seen: false, dirty: true }; entries.set(marker, e); }
@@ -86,13 +89,14 @@ export const setMarkerCss = (marker, cssText) => {
   e.dirty = true;
   if (supportsAdopt()) {
     if (!e.sheet) e.sheet = new CSSStyleSheet();
-    try { e.sheet.replaceSync(css); } catch (err) { /* CSS rusak: abaikan seperti parser browser */ }
+    try { (e.sheet as CSSStyleSheet).replaceSync(css); } catch (err) { /* CSS rusak: abaikan seperti parser browser */ }
   }
   ensureObserver();
   syncStyles();
 };
 
-export const releaseMarker = (marker) => {
+export const releaseMarker = (marker: Element | null): void => {
+  if (!marker) return;
   const e = entries.get(marker);
   if (!e) return;
   dropLink(e);
@@ -104,11 +108,11 @@ export const releaseMarker = (marker) => {
 // Pengganti `document.createElement('style')` untuk kode imperatif (mis. `el.innerHTML = css; document.head.appendChild(el)`).
 // Mengembalikan <template> penanda: penetapan innerHTML/innerText/textContent menerapkan CSS lewat mekanisme di atas;
 // mencopot elemen dari DOM otomatis melepas CSS-nya.
-export const createStyleElement = () => {
-  const el = document.createElement('template');
+export const createStyleElement = (): HTMLTemplateElement => {
+  const el = nativeCreate('template');
   el.setAttribute('data-inline-css', '');
-  const get = () => (entries.get(el) || {}).css || '';
-  const set = (value) => setMarkerCss(el, value);
+  const get = (): string => entries.get(el)?.css || '';
+  const set = (value: unknown): void => setMarkerCss(el, value);
   ['innerHTML', 'innerText', 'textContent'].forEach((prop) => {
     Object.defineProperty(el, prop, { configurable: true, get, set });
   });
@@ -116,7 +120,7 @@ export const createStyleElement = () => {
 };
 
 // Dipakai tes
-export const __resetForTests = () => {
+export const __resetForTests = (): void => {
   entries.forEach((e) => dropLink(e));
   entries.clear();
   if (observer) { observer.disconnect(); observer = null; }
@@ -124,10 +128,11 @@ export const __resetForTests = () => {
 
 // Pecah teks CSS menjadi aturan tingkat-atas (paham komentar, string, tanda kurung). Tidak lagi dipakai oleh jalur utama
 // tetapi dipertahankan untuk pengujian/alat bantu.
-export const splitCssRules = (cssText) => {
+export const splitCssRules = (cssText: unknown): string[] => {
   const s = String(cssText == null ? '' : cssText).replace(/\/\*[\s\S]*?\*\//g, '');
-  const out = [];
-  let depth = 0, paren = 0, start = 0, quote = null;
+  const out: string[] = [];
+  let depth = 0, paren = 0, start = 0;
+  let quote: string | null = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue; }
@@ -148,17 +153,19 @@ export const splitCssRules = (cssText) => {
 // Pustaka pihak ketiga (mis. @hello-pangea/dnd) memanggil `document.createElement('style')`, mengisi textContent lalu
 // memasangnya ke <head>. Di bawah CSP ketat gayanya terblokir diam-diam. Shim ini membuat panggilan seperti itu pada
 // DOKUMEN UTAMA mengembalikan penanda CSP-aman (createStyleElement); dokumen iframe tidak disentuh.
-export const installStyleTagShim = () => {
-  if (typeof document === 'undefined' || document.__styleTagShim) return;
+export const installStyleTagShim = (): void => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const doc = (typeof document === 'undefined' ? null : document) as any;
+  if (!doc || doc.__styleTagShim) return;
   const original = document.createElement.bind(document);
-  document.createElement = (tagName, options) => (String(tagName).toLowerCase() === 'style' ? createStyleElement() : original(tagName, options));
-  document.__styleTagShim = true;
+  doc.createElement = (tagName: string, options?: ElementCreationOptions) => (String(tagName).toLowerCase() === 'style' ? createStyleElement() : original(tagName, options));
+  doc.__styleTagShim = true;
 };
 
 // Terapkan CSS ke dokumen LAIN (mis. iframe kloningan html2canvas) lewat lembar gaya bentukan milik dokumen itu.
-export const adoptCssIntoDocument = (doc, cssText) => {
+export const adoptCssIntoDocument = (doc: Document, cssText: unknown): boolean => {
   try {
-    const Sheet = doc.defaultView && doc.defaultView.CSSStyleSheet;
+    const Sheet = doc.defaultView && (doc.defaultView as Window & typeof globalThis).CSSStyleSheet;
     if (!Sheet || typeof Sheet.prototype.replaceSync !== 'function' || !('adoptedStyleSheets' in doc)) return false;
     const sheet = new Sheet();
     sheet.replaceSync(cleanCss(cssText));
@@ -169,7 +176,7 @@ export const adoptCssIntoDocument = (doc, cssText) => {
 
 // html2canvas menyembunyikan ::before/::after asli di kloningan lewat <style> miliknya (terblokir CSP ketat). Aturan yang sama
 // diterapkan ulang lewat opsi `onclone`.
-export const html2canvasOnClone = (clonedDoc) => {
+export const html2canvasOnClone = (clonedDoc: Document): void => {
   adoptCssIntoDocument(
     clonedDoc,
     '.___html2canvas___pseudoelement_before:before{content:"" !important;display:none !important}.___html2canvas___pseudoelement_after:after{content:"" !important;display:none !important}'

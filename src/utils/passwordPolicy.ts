@@ -9,7 +9,7 @@ const COMMON = new Set([
     'iloveyou', '11111111', '00000000', 'abc12345', 'admin123', 'bempoltek', 'poltek123', 'indonesia',
 ]);
 
-export const validatePassword = (pw) => {
+export const validatePassword = (pw: unknown): string | null => {
     if (typeof pw !== 'string' || pw.length < 8) return 'Password minimal 8 karakter.';
     if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password harus mengandung huruf dan angka.';
     if (COMMON.has(pw.toLowerCase())) return 'Password terlalu umum dan mudah ditebak. Gunakan kombinasi yang lebih unik.';

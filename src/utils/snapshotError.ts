@@ -5,16 +5,17 @@
 
 export const DATA_ERROR_EVENT = 'app:data-error';
 
-export const reportSnapshotError = (error, label = 'listener') => {
-  const code = (error && error.code) || 'unknown';
-  console.error(`[Firestore] ${label} gagal (${code}):`, (error && error.message) || error);
+export const reportSnapshotError = (error: unknown, label = 'listener'): void => {
+  const err = error as { code?: string; message?: string } | null | undefined;
+  const code = (err && err.code) || 'unknown';
+  console.error(`[Firestore] ${label} gagal (${code}):`, (err && err.message) || error);
   try {
     window.dispatchEvent(new CustomEvent(DATA_ERROR_EVENT, { detail: { code, label } }));
   } catch (e) { /* lingkungan tanpa window/CustomEvent: cukup dicatat di konsol */ }
 };
 
 // Pesan untuk pengguna per kode error Firestore; null = tidak perlu ditampilkan.
-export const describeDataError = (code) => {
+export const describeDataError = (code?: string): string | null => {
   switch (code) {
     case 'unavailable':
     case 'deadline-exceeded':

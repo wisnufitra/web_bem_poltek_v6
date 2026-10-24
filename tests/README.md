@@ -7,12 +7,12 @@ cd tests
 npm install
 ```
 
-## 1. Uji rules Firestore (156 skenario)
+## 1. Uji rules Firestore (189 skenario)
 
 ```bash
 npm run rules
 ```
-Menjalankan emulator Firestore + 3 rangkaian uji: `evoting` (suara, kiosk, token, panitia, petugas), `tahap0` (peminjaman SC, token WhatsApp), `tahap2` (log, pengajuan, koleksi poster). Wajib dijalankan setiap kali `firestore.rules` diubah.
+Menjalankan emulator Firestore + 4 rangkaian uji: `evoting` (suara, kiosk, token, panitia, petugas), `tahap0` (peminjaman SC, token WhatsApp), `tahap2` (log, pengajuan, koleksi poster), `tahap6` (privasi koleksi `users`, direktori nama). Wajib dijalankan setiap kali `firestore.rules` diubah.
 
 ## 2. Uji alur end-to-end di browser (pengajuan → persetujuan → pencoblosan → hasil)
 
@@ -31,7 +31,7 @@ ROOT=C:\temp\build_e2e npm run e2e:serve        # (bash: ROOT=/tmp/build_e2e npm
 
 # 3) isi akun uji lalu jalankan skenario
 npm run e2e:seed
-npm run e2e:run                                  # semua bagian A-H
+npm run e2e:run                                  # semua bagian A-H (61 langkah, termasuk unduh Berita Acara PDF)
 PARTS=A,B npm run e2e:run                        # sebagian saja (A..H)
 ```
 Jalur browser default: Microsoft Edge Windows; ganti dengan `BROWSER_PATH=/path/ke/chrome`.
@@ -55,4 +55,13 @@ npm run e2e:shotdiff -- shots_a shots_b             # % piksel berbeda antar dua
 ```
 Server statis menerapkan header **produksi** (`FB_JSON=../firebase.json`) dan `CSP_CONNECT_EXTRA="http://127.0.0.1:* ws://127.0.0.1:*"` hanya untuk mengizinkan emulator. Laporan memuat: pelanggaran CSP, error halaman, layar putih, teks "memuat" yang macet, luapan horizontal, gambar rusak, tombol ikon tanpa label, target sentuh <30 px. Login memakai persistensi sesi (per-tab), jadi semua rute `/admin` dibuka di satu tab.
 
-Tes unit (Jest, di akar proyek): `CI=true npx react-scripts test --watchAll=false`.
+## 5. Uji Tahap 5, Tahap 6, Publikasi
+
+```bash
+npm run e2e:seed && npm run e2e:tahap5       # halaman panitia tak macet, modal SC, kalender SC, dialog konfirmasi, tiket (html2canvas), drag-and-drop di bawah CSP ketat
+npm run e2e:seed && npm run e2e:tahap6       # logout lintas-tab, direktori nama, penguncian users
+npm run e2e:seed && npm run e2e:publikasi    # regresi halaman Publikasi kosong
+```
+Semuanya memakai server `e2e:serve` dengan **header produksi** (CSP ketat) sehingga pelanggaran CSP langsung terlihat. `crawl.js` menerima `AS=<akun>` (mis. `AS=v1`) untuk menjelajah sebagai peran lain dan melaporkan galat izin.
+
+Tes unit (Jest, di akar proyek): `npm run test:ci`. Build uji memakai Vite: `REACT_APP_USE_EMULATORS=true REACT_APP_EMU_FIRESTORE_PORT=8090 BUILD_PATH=<folder> npm run build`.

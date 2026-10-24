@@ -97,18 +97,27 @@ const step = async (name, fn) => {
     await page.goto(BASE + '/');
     await page.waitForTimeout(3000);
     let blocked = 0;
-    await page.route('**/static/js/*.chunk.js', (route) => { blocked++; route.abort(); });
+    // Vite: aset ber-hash ada di /assets/. Blokir semua JS kecuali berkas utama (yang dirujuk index.html), meniru deploy baru yang
+    // menghapus potongan kode lama. Perilaku yang diharapkan: SATU reload otomatis (vite:preloadError), lalu layar pemulihan.
+    const mainSrc = await page.evaluate(() => document.querySelector('script[type=module][src]').src);
+    const chunkRe = /\/assets\/[^/]+\.js(\?.*)?$/;
+    const blocker = (route) => { if (route.request().url() === mainSrc) route.continue(); else { blocked++; route.abort(); } };
+    await page.route(chunkRe, blocker);
+    let navs = 0;
+    page.on('framenavigated', (fr) => { if (fr === page.mainFrame()) navs++; });
     await page.locator('nav a[href="/berita"], a[href="/berita"]').first().click();
     await page.getByTestId('error-boundary').waitFor({ timeout: 20000 });
     const text = await page.getByTestId('error-boundary').innerText();
     if (!/Versi terbaru situs tersedia|kesalahan/.test(text)) throw new Error('teks fallback tak sesuai: ' + text.slice(0, 80));
-    await page.unroute('**/static/js/*.chunk.js');
+    await page.unroute(chunkRe, blocker);
+    const autoReloads = navs;
     await page.getByRole('button', { name: 'Muat Ulang Halaman' }).click();
     await page.waitForTimeout(3500);
     if (await page.getByTestId('error-boundary').count()) throw new Error('masih error setelah reload manual');
     const kids = await page.evaluate(() => document.getElementById('root').children.length);
     await ctx.close();
-    return `chunk diblokir ${blocked}x; setelah muat ulang halaman normal (root=${kids})`;
+    if (autoReloads > 2) throw new Error('reload otomatis lebih dari sekali (loop?): ' + autoReloads + ' navigasi');
+    return `chunk diblokir ${blocked}x; navigasi sebelum pemulihan ${autoReloads}; setelah muat ulang halaman normal (root=${kids})`;
   });
 
   console.log(results.join('\n'));

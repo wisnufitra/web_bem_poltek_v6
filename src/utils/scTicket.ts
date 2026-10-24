@@ -17,7 +17,7 @@ export const TICKET_BODY_LENGTH = 8;
 // Panjang minimum kode tiket valid -- harus sama dengan batas `bookingId.size() >= 11` di firestore.rules.
 export const MIN_TICKET_LENGTH = TICKET_PREFIX.length + TICKET_BODY_LENGTH;
 
-const randomString = (length) => {
+const randomString = (length: number): string => {
     const bytes = new Uint8Array(length);
     crypto.getRandomValues(bytes);
     let out = '';
@@ -25,14 +25,14 @@ const randomString = (length) => {
     return out;
 };
 
-export const generateTicketCode = () => TICKET_PREFIX + randomString(TICKET_BODY_LENGTH);
+export const generateTicketCode = (): string => TICKET_PREFIX + randomString(TICKET_BODY_LENGTH);
 
 // 20 karakter x 5 bit = 100 bit entropi -- tidak bisa ditebak/di-brute-force.
-export const generatePublicId = () => randomString(20);
+export const generatePublicId = (): string => randomString(20);
 
 // ID dokumen di `peminjamanSC_public` untuk sebuah booking. Booking lama (sebelum Tahap 0) belum
 // punya `publicId`, jadi jatuh kembali ke kode tiketnya (skema lama) sampai dijalankan tombol
 // "Terbitkan Ulang Kode Tiket" di dasbor admin.
-export const publicIdOf = (booking) => booking.publicId || booking.ticketCode || booking.id;
+export const publicIdOf = (booking: { publicId?: string; ticketCode?: string; id?: string }): string | undefined => booking.publicId || booking.ticketCode || booking.id;
 
-export const normalizeTicketCode = (value) => (value || '').trim().toUpperCase();
+export const normalizeTicketCode = (value?: string | null): string => (value || '').trim().toUpperCase();

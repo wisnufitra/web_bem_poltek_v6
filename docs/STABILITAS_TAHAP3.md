@@ -25,4 +25,4 @@ Upgrade `firebase` 12.6 → 12.19 (Tahap 2) menaikkan bundle utama dari **235 kB
 - **Ikon PWA**: `manifest.json` menyebut ikon 192 & 512 padahal satu berkas yang sama; perlu aset ikon baru.
 
 ## Menjalankan ulang
-`CI=true npx react-scripts test --watchAll=false` (unit) · `tests/README.md` (rules, alur e-voting, stabilitas).
+`npm run test:ci` (unit; sejak Tahap 6 memakai Jest mandiri, bukan react-scripts) · `tests/README.md` (rules, alur e-voting, stabilitas).
