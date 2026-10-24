@@ -1,0 +1,232 @@
+/* src/pages/KelolaPeminjamanSC.css */
+
+/* Mengimpor gaya umum dari halaman formulir untuk konsistensi */
+@import url('./FormPeminjamanSC.css');
+
+.kelola-main-content {
+    max-width: 800px;
+    margin: -40px auto 0; /* Tarik card ke atas menumpuk di atas header */
+    padding: 0 24px 48px 24px;
+    position: relative;
+    z-index: 10;
+}
+
+.kelola-container {
+    padding: 40px;
+}
+
+.kelola-subtitle {
+    text-align: center;
+    color: var(--text-muted);
+    margin-bottom: 32px;
+}
+
+/* --- Widget Pencarian Premium --- */
+.search-widget {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.search-icon-wrapper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 80px;
+    height: 80px;
+    border-radius: 24px;
+    background: linear-gradient(135deg, #eff6ff, #dbeafe);
+    color: var(--primary-color);
+    margin-bottom: 24px;
+    box-shadow: 0 4px 10px rgba(59, 130, 246, 0.1);
+}
+
+.search-form {
+    display: flex;
+    width: 100%;
+    max-width: 550px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+    border-radius: 14px;
+}
+
+.input-with-icon {
+    position: relative;
+    flex-grow: 1;
+}
+
+.input-icon {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #9ca3af;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Modifikasi .modern-input khusus untuk form pencarian */
+.search-input {
+    padding-left: 48px !important;
+    border-radius: 14px 0 0 14px !important;
+    border-right: none !important;
+    height: 56px;
+}
+.search-input:focus {
+    z-index: 1;
+}
+
+/* Tombol Cari */
+.search-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 56px;
+    padding: 0 28px;
+    border-radius: 0 14px 14px 0 !important;
+    font-weight: 600;
+    flex-shrink: 0; 
+    white-space: nowrap;
+    border: none;
+    font-size: 1.05rem;
+}
+
+/* --- Modifikasi Alert & Badge --- */
+.ticket-badge {
+    background: #eff6ff;
+    color: var(--primary-color);
+    padding: 6px 14px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 1.1rem;
+    border: 1px solid #bfdbfe;
+}
+
+.lock-reason-alert {
+    background-color: #fef2f2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+    padding: 16px;
+    margin-bottom: 24px;
+    border-radius: 12px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* --- Layout Form --- */
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.editable-section-title {
+    font-size: 0.95rem; 
+    font-weight: 600;
+    color: var(--primary-color); 
+    margin-bottom: 20px;
+    background: #eff6ff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    display: inline-block;
+}
+
+/* Penyesuaian state disabled pada modern-input */
+.modern-input:disabled {
+    background-color: #f1f5f9;
+    color: #64748b;
+    cursor: not-allowed;
+    border-color: #e2e8f0;
+    opacity: 0.8;
+}
+
+/* --- Action Buttons --- */
+.action-buttons-premium {
+    display: flex; 
+    justify-content: flex-end; 
+    gap: 16px;
+    margin-top: 32px; 
+    padding-top: 24px; 
+    border-top: 2px solid var(--input-bg);
+}
+
+/* Base Premium Button */
+.btn-premium {
+    background: linear-gradient(to right, var(--primary-hover), var(--primary-color));
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 4px 14px 0 rgba(59, 130, 246, 0.39);
+}
+.btn-premium:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
+}
+.btn-premium:disabled {
+    background: #cbd5e0;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}
+
+/* Varian Danger */
+.btn-danger {
+    background: linear-gradient(to right, #dc2626, #ef4444);
+    box-shadow: 0 4px 14px 0 rgba(239, 68, 68, 0.39);
+    padding: 12px 24px;
+}
+.btn-danger:hover:not(:disabled) {
+    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5);
+}
+
+/* --- Modal Confirmation --- */
+.modal-overlay {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background-color: rgba(15, 23, 42, 0.7); backdrop-filter: blur(8px);
+    display: flex; justify-content: center; align-items: center;
+    z-index: 1100; opacity: 0; animation: modalFadeIn 0.3s forwards;
+}
+.confirmation-modal {
+    background: var(--card-bg); border-radius: 24px;
+    width: 90%; max-width: 400px; padding: 32px;
+    text-align: center;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    opacity: 0; transform: translateY(20px) scale(0.95);
+    animation: modalScaleIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+.confirmation-icon {
+    width: 80px; height: 80px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 20px;
+}
+.confirmation-icon.danger {
+    background: #fef2f2; color: #ef4444;
+}
+.confirmation-title { font-size: 1.25rem; font-weight: 700; color: var(--text-main); margin-bottom: 12px; }
+.confirmation-message { color: var(--text-muted); line-height: 1.5; margin-bottom: 24px; font-size: 0.95rem;}
+.modal-footer { display: flex; gap: 12px; justify-content: center; }
+.button-secondary {
+    padding: 12px 24px; border-radius: 12px; font-weight: 600;
+    background: #f1f5f9; color: #475569; border: none; cursor: pointer;
+    transition: background 0.2s;
+}
+.button-secondary:hover { background: #e2e8f0; }
+
+@media (max-width: 768px) {
+    .kelola-main-content { margin-top: -30px; padding: 0 16px 32px; }
+    .kelola-container { padding: 24px; border-radius: 20px;}
+    .form-row { grid-template-columns: 1fr; gap: 0; }
+    .action-buttons-premium { flex-direction: column-reverse; }
+    .action-buttons-premium button { width: 100%; }
+}

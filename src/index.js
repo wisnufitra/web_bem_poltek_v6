@@ -1,0 +1,47 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './index.css';
+import App from './App';
+import reportWebVitals from './reportWebVitals';
+import { installUnsafeLinkGuard } from './utils/safeUrl';
+import ErrorBoundary from './components/ErrorBoundary';
+
+// Lapisan terakhir melawan <a href="javascript:..."> (pelengkap CSP & safeHref per-komponen)
+installUnsafeLinkGuard();
+
+// Produksi: console.log dimatikan (dulu mencetak nomor tujuan WhatsApp, hasil debug, dsb. ke konsol pengunjung).
+// console.error/warn tetap hidup untuk diagnosis.
+if (process.env.NODE_ENV === 'production') {
+  // eslint-disable-next-line no-console
+  console.log = () => {};
+}
+
+// Flag "sudah reload otomatis karena chunk lama" dihapus setelah halaman benar-benar stabil, supaya deploy
+// berikutnya boleh memicu reload otomatis lagi (lihat ErrorBoundary).
+window.addEventListener('load', () => {
+  setTimeout(() => { try { sessionStorage.removeItem('chunk_reload_done'); } catch (e) { /* abaikan */ } }, 8000);
+});
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(
+  <React.StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </React.StrictMode>
+);
+
+// If you want to start measuring performance in your app, pass a function
+// to log results (for example: reportWebVitals(console.log))
+// or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
+reportWebVitals();
+
+// Registrasi service worker. Dulu inline di public/index.html; dipindah ke sini supaya Content-Security-Policy
+// bisa melarang skrip inline (script-src tanpa 'unsafe-inline'). Hanya di produksi.
+if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register(`${process.env.PUBLIC_URL}/sw.js`)
+      .catch((err) => console.warn('ServiceWorker gagal didaftarkan: ', err));
+  });
+}

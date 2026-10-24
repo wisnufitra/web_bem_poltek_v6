@@ -1,0 +1,213 @@
+/* src/pages/HalamanSukses.css */
+
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@700&display=swap');
+
+:root {
+    --primary: #3b82f6;
+    --primary-dark: #1e3a8a;
+    --success: #10b981;
+    --bg-light: #f8fafc;
+    --text-main: #0f172a;
+    --text-muted: #64748b;
+    --border: #e2e8f0;
+}
+
+.sukses-page-container {
+    display: flex; 
+    flex-direction: column; 
+    align-items: center;
+    min-height: calc(100vh - 80px);
+    background-color: var(--bg-light);
+    /* Latar belakang dengan aksen confetti samar */
+    background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+    background-size: 30px 30px;
+    padding: 100px 24px 60px 24px; 
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    box-sizing: border-box; 
+}
+
+.sukses-card {
+    background: #ffffff;
+    border-radius: 28px; 
+    padding: 60px 40px 40px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.1);
+    max-width: 600px; 
+    width: 100%; 
+    text-align: center;
+    border: 1px solid rgba(255,255,255,0.8);
+    position: relative;
+    opacity: 0; 
+    transform: translateY(30px);
+    animation: fadeInSlideUp 0.6s 0.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeInSlideUp { 
+    to { opacity: 1; transform: translateY(0); } 
+}
+
+.sukses-icon-wrapper {
+    width: 80px; height: 80px;
+    border-radius: 50%; 
+    background-color: #dcfce7;
+    color: var(--success);
+    display: flex; align-items: center; justify-content: center;
+    border: 8px solid #f8fafc; /* Efek memotong kotak */
+    position: absolute; 
+    top: 0; left: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 10px 20px -5px rgba(16, 185, 129, 0.4);
+}
+
+.sukses-title {
+    font-size: 2.2rem; font-weight: 800; color: var(--text-main);
+    margin: 0 0 12px 0; letter-spacing: -1px;
+}
+.sukses-subtitle {
+    font-size: 1.05rem; color: var(--text-muted); margin-bottom: 40px;
+    line-height: 1.6;
+}
+
+/* --- TIKET DIGITAL BOARDING PASS STYLE --- */
+.digital-ticket-wrapper {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    margin-bottom: 24px;
+    position: relative;
+    text-align: left;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+    /* Penting: Set overflow agar lengkungan terlihat */
+    overflow: hidden; 
+}
+
+.dt-header {
+    background: var(--primary-dark);
+    color: white;
+    padding: 14px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.dt-brand { font-weight: 800; letter-spacing: 1px; font-size: 0.9rem; }
+.dt-status { background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; }
+
+.dt-body {
+    display: flex;
+    position: relative;
+    background: #fff;
+}
+
+/* Lengkungan potongan tiket (Kiri & Kanan) */
+.dt-body::before, .dt-body::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    background-color: var(--bg-light);
+    border-radius: 50%;
+    transform: translateY(-50%);
+    border: 1px solid var(--border);
+    z-index: 2;
+}
+.dt-body::before { left: -13px; }
+.dt-body::after { right: -13px; }
+
+/* Bagian Kiri (Info Form) */
+.dt-info {
+    flex: 2;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.dt-row.split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dt-group label {
+    display: block; font-size: 0.75rem; color: #94a3b8; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; letter-spacing: 0.5px;
+}
+.dt-val {
+    font-size: 0.95rem; font-weight: 700; color: var(--text-main);
+    display: flex; align-items: center; gap: 6px;
+}
+.dt-val svg { color: var(--primary); }
+
+/* Garis Pemisah (Perforation) */
+.dt-divider {
+    width: 0px;
+    border-left: 2px dashed var(--border);
+    margin-top: 16px;
+    margin-bottom: 16px;
+}
+
+/* Bagian Kanan (QR Code) */
+.dt-qr-section {
+    flex: 1;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #f8fafc;
+}
+.dt-qr-code {
+    background: white; padding: 8px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 12px;
+}
+.dt-ticket-label { font-size: 0.7rem; color: #94a3b8; font-weight: 700; letter-spacing: 1px; }
+.dt-ticket-code {
+    font-family: 'Space Mono', monospace; font-size: 1.2rem; font-weight: 700; color: var(--text-main); margin-top: 2px;
+}
+
+/* --- KONTROL TIKET (Salin & Unduh) --- */
+.ticket-controls {
+    display: flex; gap: 12px; justify-content: center; margin-bottom: 32px;
+}
+.control-btn {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 20px; border-radius: 12px;
+    font-weight: 700; font-size: 0.9rem; cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: inherit;
+}
+.control-btn.copy { background: white; color: var(--text-main); border: 1px solid var(--border); }
+.control-btn.copy:hover { background: #f1f5f9; }
+.control-btn.copy.active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+
+.control-btn.download { background: var(--primary); color: white; border: none; box-shadow: 0 4px 10px rgba(59, 130, 246, 0.3); }
+.control-btn.download:hover { background: var(--primary-dark); transform: translateY(-2px); }
+.control-btn.download:disabled { background: #94a3b8; cursor: not-allowed; transform: none; box-shadow: none; }
+
+.spinner { animation: spin 1s linear infinite; }
+@keyframes spin { 100% { transform: rotate(360deg); } }
+
+/* --- SEPARATOR & AKSI BAWAH --- */
+.divider-line { height: 1px; background: linear-gradient(90deg, transparent, var(--border), transparent); margin: 0 0 32px 0; }
+
+.actions-title {
+    font-size: 0.85rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 16px 0;
+}
+.button-group { display: flex; justify-content: center; gap: 16px; }
+
+.btn-nav {
+    padding: 12px 24px; border-radius: 12px; font-weight: 700; font-size: 0.95rem; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: 0.2s; cursor: pointer;
+    font-family: inherit;
+}
+.btn-nav.outline { background: transparent; color: var(--text-muted); border: 2px solid var(--border); }
+.btn-nav.outline:hover { color: var(--text-main); border-color: #cbd5e1; }
+.btn-nav.solid { background: #0f172a; color: white; border: none; }
+.btn-nav.solid:hover { background: #1e293b; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2); }
+
+/* --- RESPONSIVE --- */
+@media (max-width: 640px) {
+    .sukses-card { padding: 50px 24px 32px; border-radius: 20px; }
+    
+    /* Layout tiket jadi atas bawah di HP */
+    .dt-body { flex-direction: column; }
+    .dt-body::before, .dt-body::after { display: none; /* Sembunyikan potongan bulat di HP agar tidak aneh */ }
+    .dt-divider { width: 100%; height: 0px; border-left: none; border-top: 2px dashed var(--border); margin: 0; }
+    .dt-row.split { grid-template-columns: 1fr; gap: 12px; }
+    .dt-qr-section { padding: 20px; background: white; border-top: 1px dashed var(--border); }
+    
+    .ticket-controls { flex-direction: column; }
+    .button-group { flex-direction: column; gap: 12px; }
+}

@@ -1,0 +1,1238 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =================================================================
+    // 1. FUNGSI HELPER (GLOBAL)
+    // =================================================================
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Cek Role Master (Super Admin)
+    function isMaster() {
+      let data = getUserData();
+      return (data.role == 'master') || (data.role_global == 'master');
+    }
+
+    // Cek Role Admin (Pengurus Inti Organisasi)
+    function isAdmin() {
+      let data = getUserData();
+      return isMaster() || (data.role == 'admin') || (data.role_global == 'admin');
+    }
+
+    // Admin TAPI BUKAN master -- dipakai untuk mencegah admin biasa menaikkan
+    // siapa pun (termasuk dirinya sendiri) menjadi 'master' lewat rule /users.
+    function isAdminOnly() {
+      let data = getUserData();
+      return !isMaster() && ((data.role == 'admin') || (data.role_global == 'admin'));
+    }
+
+    // Cek Role Panitia (Untuk Event Voting & Panitia POSTER)
+    //
+    // PERBAIKAN KEAMANAN: fallback lama `assignments.size() > 0` dihapus.
+    // Firestore Rules tidak bisa melakukan iterasi/predicate atas array of maps
+    // (tidak ada .exists()/.any() untuk cek "ada assignment dengan role != peserta"),
+    // sehingga fallback lama menganggap SEMUA user dengan minimal satu assignment
+    // sebagai panitia -- termasuk setiap maba, karena tiap maba otomatis punya
+    // assignment { entity_id:'poster_2026', role:'peserta' } (lihat DOKUMENTASI_LMS_POSTER.md
+    // bab 3). Ini membuka celah eskalasi privilege besar di banyak collection di bawah
+    // (users, poster_grades, poster_presensi, voters, pemilihan_events, dst).
+    //
+    // role_global sudah didokumentasikan sebagai sumber kebenaran resmi untuk tier akses
+    // ('peserta_poster' | 'mahasiswa' | 'panitia' | 'admin' | 'master'), dan UI admin
+    // (UserManagement.jsx) selalu menulis role_global bersamaan saat assignments diubah.
+    // Jadi cukup andalkan field role_global/role secara langsung.
+    //
+    // CATATAN OPERASIONAL: setelah rules ini di-deploy, pastikan semua akun panitia aktif
+    // (POSTER maupun panitia_voting e-voting) benar-benar punya role_global == 'panitia'
+    // (atau 'admin'/'master') di Firestore Console -- akun yang sebelumnya hanya mengandalkan
+    // assignments tanpa role_global yang benar akan kehilangan akses tulis sampai diperbaiki
+    // lewat Manajemen Pengguna.
+    function isPanitia() {
+      let data = getUserData();
+      return (data.role == 'panitia') || (data.role_global == 'panitia');
+    }
+
+    // Cek Panitia yang didelegasikan untuk EVENT PEMIRA TERTENTU saja.
+    // PERBAIKAN KEAMANAN KRITIS (audit E-Voting 2026-07-29): isPanitia() polos di atas hanya
+    // mengecek role_global=='panitia' GLOBAL -- tidak peduli event mana. Artinya panitia yang
+    // didelegasikan KPU untuk SATU event Pemira (mis. Pemilihan Ketua HIMA) otomatis bisa
+    // update/hapus data pemilih, ubah hasil suara, ubah kredensial petugas TPS di SEMUA event
+    // Pemira lain yang sedang/pernah berjalan, termasuk milik ormawa yang sama sekali tidak
+    // relevan dengannya. Field baru `panitiaVotingEventIds` (array of string eventId, BUKAN
+    // array of map) disinkronkan oleh AdminMasterVoting.jsx setiap kali Master
+    // assign/revoke delegasi panitia_voting -- dipilih scalar array secara sengaja karena
+    // Firestore Rules TIDAK BISA memeriksa keanggotaan pada array of maps, tapi BISA untuk
+    // array of scalar lewat operator `in`/`.hasAny()`.
+    function isPanitiaForEvent(eventId) {
+      let data = getUserData();
+      return isPanitia()
+             && ('panitiaVotingEventIds' in data)
+             && (eventId in data.panitiaVotingEventIds);
+    }
+
+    // Cek Admin yang jabatannya benar-benar ada di organisasi ENTITY_ID TERTENTU.
+    // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): isAdmin() polos di bawah hanya
+    // mengecek role_global=='admin' GLOBAL -- tidak peduli organisasi mana. Karena
+    // UserManagement.jsx menaikkan role_global jadi 'admin' begitu seseorang diberi jabatan
+    // APA PUN di organisasi APA PUN (bahkan "Anggota" UKM kecil), banyak collection yang
+    // rule-nya cuma isAdmin() (dokumen internal, inventaris_aset, berita, rkt_submissions,
+    // programs, dst) ternyata bisa ditulis oleh admin organisasi mana pun lewat panggilan
+    // Firestore SDK langsung -- bukan cuma oleh admin organisasi yang relevan. Field baru
+    // `assignedEntityIds` (array of string entity_id, BUKAN array of map -- sama seperti
+    // `panitiaVotingEventIds`, dipilih scalar array karena Rules tidak bisa membaca keanggotaan
+    // di array of maps) disinkronkan oleh UserManagement.jsx setiap kali admin memberi jabatan.
+    // CATATAN: ini scoping di level ORGANISASI, belum di level JABATAN SPESIFIK (mis. beda
+    // antara Kemendagri/Sekjen/Bendahara/Banggar di alur RKT) -- itu perbaikan lanjutan yang
+    // lebih besar, di luar cakupan pass ini. Menutup celah "organisasi mana pun" sudah
+    // signifikan menyempitkan permukaan serangan dibanding isAdmin() polos.
+    function isAdminOfEntity(entityId) {
+      let data = getUserData();
+      return isAdmin()
+             && ('assignedEntityIds' in data)
+             && (entityId in data.assignedEntityIds);
+    }
+
+    // Cek Petugas Kiosk (Untuk Event Voting)
+    //
+    // E-VOTING v2 (Tahap 1, 2026-10-17): petugas TPS kini memakai akun Firebase Auth (email+password)
+    // sungguhan yang dibuat panitia, BUKAN lagi sesi anonim + hash SHA-256 yang dicocokkan di
+    // browser. Dokumen users/{uid}-nya (role:'petugas', eventId, petugasRole) dibuat oleh panitia
+    // event itu / Master -- lihat rule `create` pada /users di bawah. Password diverifikasi oleh
+    // Firebase Auth sendiri; tidak ada lagi hash password di Firestore.
+    function isPetugas(eventId) {
+       let data = getUserData();
+       return data.role == 'petugas' && data.eventId == eventId;
+    }
+
+    // petugasRole: 'registrasi' (meja pembuat token) | 'bilik' (laptop pencoblosan)
+    function isPetugasRole(eventId, petugasRole) {
+       let data = getUserData();
+       return data.role == 'petugas' && data.eventId == eventId && data.petugasRole == petugasRole;
+    }
+
+    // --- Helper waktu event (E-Voting v2) ---
+    // Event sudah dimulai: status dipaksa 'berlangsung'/'selesai' ATAU waktu server >= tanggalMulai.
+    function eventStarted(ev) {
+       return (('status' in ev) && (ev.status == 'berlangsung' || ev.status == 'selesai'))
+              || (('tanggalMulai' in ev) && request.time >= ev.tanggalMulai);
+    }
+
+    // Bilik terbuka untuk menerima suara. Mencerminkan logika klien (computedStatus): status
+    // 'berlangsung' (dipaksa panitia) selalu buka, 'selesai' selalu tutup, selain itu mengikuti
+    // jadwal tanggalMulai..tanggalSelesai dengan WAKTU SERVER (bukan jam perangkat pemilih).
+    function eventIsOpen(ev) {
+       return (('status' in ev) && ev.status == 'berlangsung')
+              || ((!('status' in ev) || ev.status != 'selesai')
+                  && ('tanggalMulai' in ev) && ('tanggalSelesai' in ev)
+                  && request.time >= ev.tanggalMulai && request.time <= ev.tanggalSelesai);
+    }
+
+    function eventPath(eventId) {
+       return /databases/$(database)/documents/pemilihan_events/$(eventId);
+    }
+
+    // --- Slot suara tetap (E-Voting v2) ---
+    // Hitungan suara disimpan di pemilihan_events/{id}/hasil/suara sebagai map ber-slot TETAP
+    // (k1..k12 + abstain), bukan array of map seperti sebelumnya. Itu yang membuat rules bisa
+    // MEMVALIDASI bahwa satu suara = tepat +1 pada tepat satu slot (jumlah 13 slot naik 1, tiap
+    // slot tidak boleh turun, dan slot yang naik harus slot aktif) -- hal yang dulu dianggap tidak
+    // mungkin tanpa Cloud Function. Panitia memetakan tiap kandidat ke satu slot (kandidat[].slot).
+    function slotSum(m) {
+       return m.k1 + m.k2 + m.k3 + m.k4 + m.k5 + m.k6 + m.k7 + m.k8 + m.k9 + m.k10 + m.k11 + m.k12 + m.abstain;
+    }
+
+    function slotKeysValid(m) {
+       return m.keys().hasOnly(['k1','k2','k3','k4','k5','k6','k7','k8','k9','k10','k11','k12','abstain']);
+    }
+
+    function slotsNeverDecrease(o, n) {
+       return n.k1 >= o.k1 && n.k2 >= o.k2 && n.k3 >= o.k3 && n.k4 >= o.k4 && n.k5 >= o.k5
+              && n.k6 >= o.k6 && n.k7 >= o.k7 && n.k8 >= o.k8 && n.k9 >= o.k9 && n.k10 >= o.k10
+              && n.k11 >= o.k11 && n.k12 >= o.k12 && n.abstain >= o.abstain;
+    }
+
+    // Slot yang boleh naik hanya yang terdaftar di ev.slotAktif; 'abstain' hanya jika event
+    // mengizinkan kotak kosong.
+    function onlyActiveSlotsChange(o, n, ev) {
+       let a = ev.slotAktif;
+       return (n.k1 == o.k1 || 'k1' in a) && (n.k2 == o.k2 || 'k2' in a) && (n.k3 == o.k3 || 'k3' in a)
+              && (n.k4 == o.k4 || 'k4' in a) && (n.k5 == o.k5 || 'k5' in a) && (n.k6 == o.k6 || 'k6' in a)
+              && (n.k7 == o.k7 || 'k7' in a) && (n.k8 == o.k8 || 'k8' in a) && (n.k9 == o.k9 || 'k9' in a)
+              && (n.k10 == o.k10 || 'k10' in a) && (n.k11 == o.k11 || 'k11' in a) && (n.k12 == o.k12 || 'k12' in a)
+              && (n.abstain == o.abstain || ev.get('allowAbstain', false) == true);
+    }
+
+    function hasilIsZero(h) {
+       return h.keys().hasOnly(['suara', 'total', 'voteTimestamps'])
+              && slotKeysValid(h.suara) && slotSum(h.suara) == 0
+              && h.total == 0 && h.voteTimestamps.size() == 0;
+    }
+
+    // Panitia boleh mengedit event yang SUDAH berjalan, tapi tidak boleh menyentuh data yang
+    // menentukan hasil: status sudah-memilih pemilih yang ada (tidak boleh diubah/dihapus -- hanya
+    // boleh MENAMBAH pemilih baru ke DPT), lastVote, dan penanda votingModel.
+    function panitiaLiveEditOk(ev) {
+       let inc = request.resource.data;
+       return !inc.diff(ev).affectedKeys().hasAny(['lastVote', 'votingModel'])
+              && inc.pemilihInfo.diff(ev.pemilihInfo).changedKeys().size() == 0
+              && inc.pemilihInfo.diff(ev.pemilihInfo).removedKeys().size() == 0;
+    }
+
+    // Satu suara = satu batch atomik: [update pemilihan_events/{id}, update hasil/suara, (kiosk)
+    // delete kiosk_tokens/{kode}]. Rule ini dan rule hasil/suara saling mengecek lewat
+    // getAfter() sehingga tidak ada yang bisa menulis salah satunya saja. `lastVote.uid` dipakai
+    // sebagai "petunjuk" siapa pemilihnya -- karena Rules tidak bisa mengambil elemen dari Set
+    // hasil diff, klien wajib menyebutkannya, lalu rule memastikan HANYA kunci itu yang berubah
+    // di pemilihInfo.
+    function isValidVote(eventId, ev) {
+       let inc = request.resource.data;
+       let v = inc.lastVote.uid;
+       let hasil = /databases/$(database)/documents/pemilihan_events/$(eventId)/hasil/suara;
+       return ev.get('votingModel', '') == 'v2'
+              && eventIsOpen(ev)
+              && inc.diff(ev).affectedKeys().hasOnly(['pemilihInfo', 'lastVote'])
+              && inc.lastVote.keys().hasOnly(['uid', 'via', 'token'])
+              && inc.pemilihInfo.diff(ev.pemilihInfo).affectedKeys().hasOnly([v])
+              && (v in ev.pemilihUids)
+              && (!(v in ev.pemilihInfo) || ev.pemilihInfo[v].get('telahMemilih', false) != true)
+              && inc.pemilihInfo[v].telahMemilih == true
+              && inc.pemilihInfo[v].keys().hasOnly(['telahMemilih', 'via'])
+              && inc.pemilihInfo[v].via == inc.lastVote.via
+              && (
+                   // Jalur online: pemilih mencoblos sendiri dari akunnya (hanya jika bukan mode TPS).
+                   (inc.lastVote.via == 'online' && v == request.auth.uid
+                    && request.auth.token.firebase.sign_in_provider != 'anonymous'
+                    && ev.get('isOfflineMode', false) != true)
+                   ||
+                   // Jalur kiosk TPS: petugas bilik mencoblos atas nama pemilih yang memegang token
+                   // valid dari meja registrasi; token WAJIB dihapus di batch yang sama (sekali pakai).
+                   (inc.lastVote.via == 'kiosk' && ev.get('isOfflineMode', false) == true
+                    && isPetugasRole(eventId, 'bilik')
+                    && get(/databases/$(database)/documents/kiosk_tokens/$(inc.lastVote.token)).data.voterUid == v
+                    && get(/databases/$(database)/documents/kiosk_tokens/$(inc.lastVote.token)).data.eventId == eventId
+                    && request.time < get(/databases/$(database)/documents/kiosk_tokens/$(inc.lastVote.token)).data.expiredAtTs
+                    && !existsAfter(/databases/$(database)/documents/kiosk_tokens/$(inc.lastVote.token)))
+                 )
+              && getAfter(hasil).data.total == get(hasil).data.total + 1;
+    }
+
+    // Sisi hasil/suara dari satu suara (lihat isValidVote).
+    function isTallyIncrement(eventId) {
+       let ev = get(eventPath(eventId)).data;
+       let after = getAfter(eventPath(eventId)).data;
+       let o = resource.data;
+       let n = request.resource.data;
+       let v = after.lastVote.uid;
+       return ev.get('votingModel', '') == 'v2'
+              && eventIsOpen(ev)
+              && n.diff(o).affectedKeys().hasOnly(['suara', 'total', 'voteTimestamps'])
+              && slotKeysValid(n.suara)
+              && n.total == o.total + 1
+              && n.voteTimestamps.size() == o.voteTimestamps.size() + 1
+              && slotSum(n.suara) == slotSum(o.suara) + 1
+              && slotsNeverDecrease(o.suara, n.suara)
+              && onlyActiveSlotsChange(o.suara, n.suara, ev)
+              && after.pemilihInfo[v].telahMemilih == true
+              && (!(v in ev.pemilihInfo) || ev.pemilihInfo[v].get('telahMemilih', false) != true);
+    }
+
+    // Helper Lama (Kementerian, field `kementerian`) -- SEMUA DIHAPUS (2026-07-30, audit
+    // menyeluruh): isMasterOrKemenkeu() dihapus lebih dulu (satu-satunya pemakainya,
+    // /anggaran_program, sudah dipindah ke isAdminOfEntity('bem_pusat')); isKemendagriSekjendKemenkeu()/
+    // isSekjend()/isKemendagri() menyusul dihapus di pass ini karena pemakai TERAKHIR mereka
+    // (/berkas, /penanggalan -- collection yang ternyata tidak dipakai sama sekali, dan
+    // /submissionFormFields yang sudah dipindah ke isAdmin()) sudah tidak ada lagi. Field
+    // `kementerian` legacy ini sudah TIDAK diisi sistem penugasan modern sejak lama (lihat
+    // catatan berulang di file ini) -- kalau suatu saat butuh scoping presisi per-kementerian
+    // lagi, jangan hidupkan kembali field ini, pakai pola `assignedEntityIds`/isAdminOfEntity()
+    // atau scalar-array serupa yang sudah dipakai di seluruh file ini.
+    function isMasterOrKemenpora() { return isMaster() || getUserData().kementerian == 'Kementerian Pemuda dan Olahraga (PORA)'; }
+
+    // Helper voting lama (isVoterCastingVote) DIHAPUS pada E-Voting v2 (2026-10-17): ia tidak bisa
+    // memvalidasi hitungan suara dan menolak semua suara karena klien menulis voteTimestamps. Digantikan
+    // isValidVote() + isTallyIncrement() di bagian helper E-Voting v2 di atas.
+
+    // =================================================================
+    // 2. SISTEM MANAJEMEN USER & ORGANISASI (UserManagement.jsx)
+    // =================================================================
+
+    // Collection: users
+    match /users/{userId} {
+      // Semua user yang sudah login bisa membaca list (untuk cari DPT dll)
+      allow read, list: if request.auth != null;
+
+      // PERBAIKAN KEAMANAN KRITIS (2026-07-14): rule lama `allow create: if request.auth != null`
+      // dan `allow update: if (auth.uid==userId) || isAdmin() || isPanitia()` TANPA batasan field
+      // membuka 2 celah nyata:
+      //  1) SIAPA SAJA yang login bisa updateDoc(users/{uid_sendiri}, {role_global:'master', ...})
+      //     langsung dari browser console -> self-elevation jadi Super Admin.
+      //  2) Akun anonim (dipakai alur login kios e-voting) bisa create dokumen users dengan
+      //     field bebas {role:'petugas', eventId:'...'} -> jadi "petugas" pemilu manapun tanpa
+      //     kredensial sama sekali, lalu menulis bebas ke hasil pemilihan.
+      // Create sekarang HANYA boleh oleh pemilik uid sendiri, dipaksa role_global:'mahasiswa',
+      // dan melarang field role/eventId/assignments (menutup celah #2 sekaligus -- alur login
+      // "petugas" via self-declare berhenti berfungsi sampai dirancang ulang dengan mekanisme
+      // yang aman, sesuai keputusan: nonaktifkan sementara daripada biarkan celah terbuka).
+      //
+      // PERBAIKAN KRITIS (2026-07-29): rule di atas TANPA SADAR menutup total pendaftaran akun
+      // baru dari `lms-poster` (situs poster.bempolteknuklir.online, project Firebase SAMA --
+      // lihat catatan di section "SISTEM LMS POSTER 2026" bawah) sejak 2026-07-14, karena
+      // Register.jsx di situ menulis role_global:'peserta_poster' (BUKAN 'mahasiswa') DAN
+      // assignments berisi 1 entry {entity_id:'poster_2026', role:'peserta', ...}. Ditambahkan
+      // jalur create KEDUA khusus utk pola itu -- assignments harus PERSIS SATU entry dengan
+      // entity_id/role itu saja (tidak boleh entity_id/role lain, mencegah self-declare panitia
+      // atau assignment ke organisasi lain lewat jalur create ini).
+      allow create: if request.auth != null && request.auth.uid == userId
+                    && !('role' in request.resource.data)
+                    && !('eventId' in request.resource.data)
+                    && (
+                         (request.resource.data.role_global == 'mahasiswa'
+                          && (!('assignments' in request.resource.data) || request.resource.data.assignments.size() == 0))
+                         ||
+                         (request.resource.data.role_global == 'peserta_poster'
+                          && request.resource.data.assignments.size() == 1
+                          && request.resource.data.assignments[0].entity_id == 'poster_2026'
+                          && request.resource.data.assignments[0].role == 'peserta')
+                       );
+
+      // Update oleh diri sendiri: HANYA field profil non-sensitif, tidak pernah boleh
+      // menyentuh role_global/role/assignments/isVerifiedStudent/eventId/kementerian sendiri.
+      allow update: if request.auth != null && request.auth.uid == userId
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                         'namaTampilan', 'nim', 'prodi', 'programStudi', 'foto', 'sosmed',
+                         'bio', 'nohp', 'instagram', 'linkedin', 'scholar', 'email',
+                         'lastActive', 'read_announcements', 'read_pengumuman_bem',
+                         // 'materi_selesai' (2026-07-29): dipakai lms-poster (DetailMateri.jsx)
+                         // untuk Maba menandai materi POSTER 2026 yang sudah dia baca sendiri.
+                         'materi_selesai'
+                       ]);
+
+      // Update oleh Admin (memberi/mencabut jabatan user lain): dipertahankan seluas rule lama,
+      // TAPI tidak boleh menaikkan siapa pun jadi 'master' -- satu-satunya jalur sah untuk
+      // menjadikan seseorang master tetap lewat isMaster() (mis. Master lain / Console).
+      //
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): sebelumnya klausa ini (dan
+      // klausa isPanitia() di bawah) TIDAK melarang `userId == request.auth.uid` -- artinya
+      // seorang admin/panitia bisa memanggil updateDoc(users/{uid_SENDIRI}, ...) lewat jalur
+      // "admin mengubah user lain" ini, lalu diam-diam menambahkan field istimewa yang TIDAK
+      // dibatasi rule ini (mis. `panitiaVotingEventIds` milik event Pemira lain yang tak pernah
+      // didelegasikan ke dia, atau `kementerian`, atau `assignedEntityIds` organisasi yang tak
+      // pernah dia urus) -- self-escalation penuh tanpa pernah lewat AdminMasterVoting.jsx atau
+      // UserManagement.jsx yang seharusnya jadi satu-satunya jalur sah. Perbaikan: klausa
+      // "admin mengubah user lain" ini sekarang MUTLAK tidak berlaku untuk target diri sendiri
+      // -- update pada dokumen sendiri hanya boleh lewat klausa self-update di atas, yang
+      // whitelist field-nya sudah sengaja TIDAK memuat field istimewa apa pun.
+      allow update: if isAdminOnly() && request.auth.uid != userId
+                    && request.resource.data.role_global != 'master';
+      // PERBAIKAN KEAMANAN KRITIS (audit E-Voting 2026-07-29): rule lama menggabung isPanitia()
+      // dalam klausa yang SAMA dengan isAdminOnly() di atas (`(isAdminOnly()||isPanitia()) &&
+      // role_global!='master'`) -- artinya siapa pun yang PERNAH didelegasikan jadi panitia
+      // SATU event Pemira sekalipun bisa updateDoc(users/{uid_sendiri}, {role_global:'admin'})
+      // langsung dari console, self-escalation jadi Admin situs penuh (RKT, surat, dokumen, dst)
+      // -- jauh melampaui wewenang KPU yang dimaksud. Panitia SEKARANG hanya boleh mengubah
+      // role_global ke nilai NON-elevated (tetap boleh untuk keperluan sinkronisasi delegasi
+      // panitia_voting/poster_2026 yang sudah ada di AdminMasterVoting.jsx & lms-poster
+      // ManajemenPengguna.jsx -- kedua alur itu pada praktiknya SELALU dipanggil oleh akun yang
+      // juga isAdminOnly()/isMaster(), jadi tetap lolos lewat klausa itu; klausa ini murni
+      // menutup jalur ESKALASI, bukan mematikan delegasi yang sah). `userId != auth.uid` yang
+      // sama juga ditambahkan di sini (2026-07-30) untuk alasan identik dengan klausa di atas.
+      allow update: if isPanitia() && request.auth.uid != userId
+                    && !(request.resource.data.role_global in ['admin', 'master']);
+      allow update: if isMaster();
+
+      // E-VOTING v2 (Tahap 1, 2026-10-17): akun petugas TPS. Akun Firebase Auth-nya dibuat oleh
+      // panitia di browser (instance Firebase sekunder), lalu panitia/Master menulis dokumen
+      // users/{uidPetugas} ini DENGAN akunnya sendiri -- jadi `userId != request.auth.uid`, dan
+      // petugas TIDAK PERNAH bisa menetapkan role untuk dirinya sendiri (klausa create pertama di
+      // atas tetap melarang field `role`). Panitia hanya boleh membuat petugas untuk EVENT-nya
+      // sendiri; field dikunci ke whitelist ini.
+      allow create: if request.auth != null && request.auth.uid != userId
+                    && request.resource.data.role == 'petugas'
+                    && request.resource.data.petugasRole in ['registrasi', 'bilik']
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['role', 'petugasRole', 'eventId', 'username', 'nama', 'createdBy', 'createdAt'])
+                    && (isMaster() || isPanitiaForEvent(request.resource.data.eventId));
+
+      allow delete: if isMaster();
+      // Panitia boleh mencabut (menghapus dokumen) akun petugas event-nya -- akun Auth-nya jadi
+      // tidak punya hak apa pun begitu dokumen ini hilang.
+      allow delete: if resource.data.get('role', '') == 'petugas' && isPanitiaForEvent(resource.data.eventId);
+    }
+
+    // Collection: master_metadata (struktur organisasi + system_config)
+    match /master_metadata/{docId} {
+      // Semua user login wajib bisa baca ini agar dropdown muncul
+      //
+      // PERBAIKAN KEAMANAN KRITIS (Tahap 0, 2026-10-17): dokumen `whatsapp_config` berisi nomor WA
+      // para PIC/pejabat (+ dulu token Fonnte & URL webhook) tetapi ikut tercakup `read: if true`
+      // di sini, jadi siapa pun TANPA login bisa membacanya lewat SDK/REST dan mengirim WhatsApp
+      // atas nama BEM. Sekarang hanya admin yang boleh membaca (dibutuhkan sendWaNotification.js).
+      // Token Fonnte sendiri sudah dipindahkan ke Script Properties Google Apps Script (lihat
+      // gas/Gateway.gs) dan field `fonnte_token` dihapus dari dokumen ini oleh WhatsappConfig.jsx.
+      allow read: if docId != 'whatsapp_config' || isAdmin();
+
+      // PERBAIKAN KEAMANAN (2026-07-14): sebelumnya isAdmin() (role_global 'admin' DI DIVISI
+      // MANAPUN juga lolos). Dokumen di sini adalah basis SELURUH logic hak akses aplikasi
+      // (organization_structure) dan bisa mengunci seluruh situs (system_config.isSystemMaintenance),
+      // jadi dipersempit ke Master saja -- konsisten dengan proteksi internal baru di
+      // SettingsAdmin.jsx & SystemConfig.jsx.
+      allow write: if isMaster();
+    }
+
+    // Collection: histori (Audit Log User Management)
+    match /histori/{logId} {
+      // Admin boleh baca semua log
+      allow read: if isAdmin();
+      // User boleh create log (saat sistem mencatat aktivitas mereka).
+      // TAHAP 2 (2026-10-17): sebelumnya `request.auth != null` saja -- siapa pun yang login bisa menulis
+      // entri log atas nama ORANG LAIN (field `oleh`/`email` bebas) dan membanjiri audit trail. Sekarang
+      // `uid` wajib uid pengirim sendiri dan field dikunci ke yang ditulis logActivity.js.
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['action', 'oleh', 'email', 'uid', 'timestamp'])
+                    && request.resource.data.action is string && request.resource.data.action.size() <= 500;
+      // PERBAIKAN (audit menyeluruh 2026-07-30, temuan Sedang): tidak ada rule delete sama
+      // sekali sebelumnya -- fitur "hapus log terpilih" Master di AdminHistori.js selalu gagal
+      // permission-denied (default-deny Firestore untuk operasi tanpa rule yang cocok).
+      allow delete: if isMaster();
+    }
+
+    // =================================================================
+    // 3. SISTEM KEGIATAN & ANGGARAN (Proker & Verifikasi)
+    // =================================================================
+
+    // Collection: programs (Master Data Proker)
+    // Digunakan di Dashboard untuk hitung serapan anggaran
+    match /programs/{docId} {
+      // UBAH BARIS INI: Izinkan publik membaca data kegiatan untuk kalender
+      allow read: if true;
+
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow write: if isAdmin()`
+      // polos berarti admin organisasi APA PUN bisa menulis field yang seharusnya cuma milik
+      // Dagri (statusPenanggalan/isScheduleLocked/catatanDagri) pada kegiatan organisasi LAIN,
+      // melewati seluruh mekanisme radar-bentrok jadwal yang jadi inti fitur KelolaPenanggalan.jsx
+      // -- sekaligus bisa membuat/mengedit dokumen program organisasi lain begitu saja. Sekarang:
+      // create wajib organisasi pembuat sama dengan organisasi yang tertulis di dokumen; update
+      // field DAGRI-ONLY wajib BEM Pusat (mencakup Dagri) atau Master, organisasi pemilik boleh
+      // update field lain miliknya sendiri saja.
+      allow create: if isAdmin() && ('orgId' in request.resource.data)
+                    && isAdminOfEntity(request.resource.data.orgId);
+      allow update: if isMaster()
+                    || isAdminOfEntity('bem_pusat')
+                    || (('orgId' in resource.data) && isAdminOfEntity(resource.data.orgId)
+                        && !request.resource.data.diff(resource.data).affectedKeys()
+                             .hasAny(['statusPenanggalan', 'isScheduleLocked', 'catatanDagri']));
+      allow delete: if isMaster() || isAdminOfEntity('bem_pusat')
+                    || (('orgId' in resource.data) && isAdminOfEntity(resource.data.orgId));
+    }
+
+    // PERBAIKAN KEAMANAN (audit 2026-07-28, berlaku utk rkt_submissions/activity_proposals/
+    // external_letters di bawah): rule lama `request.auth != null` membiarkan SIAPA SAJA yang
+    // login -- termasuk mahasiswa tanpa jabatan apa pun -- membaca SELURUH proposal/RKT/surat
+    // semua organisasi lintas periode (RAB, kontak PIC, isi surat internal) lewat query tanpa
+    // filter organisasi. Ini nyata karena verifikator (RktVerifikasi.jsx, VerifikasiEksternal.jsx)
+    // memang query SEMUA organisasi sekaligus (where('periode',...) saja, TANPA where('orgId',...))
+    // -- Firestore Rules tidak bisa membedakan "admin organisasi mana yang berwenang" secara aman
+    // tanpa Custom Claims/Cloud Functions (di luar scope proyek ini, tidak pakai Cloud Functions
+    // sama sekali). Perbaikan realistis: wajibkan minimal isAdmin() (role_global admin/master),
+    // menutup celah KRITIS yang terbukti (mahasiswa biasa baca semua data). Admin organisasi lain
+    // yang tidak berwenang secara teori masih bisa baca/tulis lintas organisasi kalau memanggil
+    // API langsung -- follow-up arsitektur: migrasi ke Custom Claims kalau butuh scoping presisi
+    // per-organisasi (sama seperti catatan di /halaman & /dokumen_kategori di bawah).
+
+    // Collection: rkt_submissions (Proposal Tahunan)
+    match /rkt_submissions/{docId} {
+      allow read: if isAdmin();
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow create, update: if
+      // isAdmin()` polos berarti admin organisasi APA PUN -- termasuk UKM kecil yang tak ada
+      // hubungannya -- bisa menyetujui tahapan Kemendagri/Sekjen/Bendahara/Banggar RKT
+      // organisasi LAIN sekaligus menetapkan finalBudgetLimit sendiri, satu-satunya penjaga
+      // urutan approval sepenuhnya di sisi klien (RktVerifikasi.jsx). Sekarang: organisasi
+      // pengaju cuma boleh create/update RKT miliknya sendiri (orgId cocok); reviewer BEM Pusat
+      // (Dagri/Sekjen/Bendahara) & DPM (Banggar) boleh update RKT organisasi mana pun untuk
+      // proses approval. Segregasi presisi antar KEEMPAT peran reviewer itu sendiri (Dagri vs
+      // Sekjen vs Bendahara vs Banggar) masih butuh Custom Claims -- di luar scope pass ini,
+      // catatan sudah ada di komentar atas.
+      allow create: if isAdmin() && ('orgId' in request.resource.data)
+                    && isAdminOfEntity(request.resource.data.orgId);
+      allow update: if isMaster()
+                    || isAdminOfEntity('bem_pusat') || isAdminOfEntity('dpm_pusat')
+                    || (('orgId' in resource.data) && isAdminOfEntity(resource.data.orgId));
+    }
+
+    // Collection: activity_proposals (Proposal Kegiatan & LPJ)
+    match /activity_proposals/{docId} {
+      allow read: if isAdmin();
+      // PERBAIKAN (audit menyeluruh 2026-07-30, temuan Sedang -- lanjutan dari perbaikan Kritis
+      // rkt_submissions/programs): isAdmin() polos berarti admin organisasi APA PUN bisa
+      // membuat/mengubah proposal kegiatan organisasi LAIN. Dipersempit dengan pola yang sama:
+      // organisasi pengaju cuma boleh create/update proposalnya sendiri (orgId cocok); BEM Pusat
+      // (reviewer) boleh update proposal organisasi mana pun untuk proses approve/reject.
+      allow create: if isAdmin() && ('orgId' in request.resource.data)
+                    && isAdminOfEntity(request.resource.data.orgId);
+      allow update: if isMaster() || isAdminOfEntity('bem_pusat')
+                    || (('orgId' in resource.data) && isAdminOfEntity(resource.data.orgId));
+    }
+
+    // Collection: external_letters (Pengajuan Surat Lainnya & Verifikasi Eksternal)
+    match /external_letters/{docId} {
+      allow read: if isAdmin();
+      // PERBAIKAN KEAMANAN (audit menyeluruh 2026-07-30, temuan Tinggi): `isAdmin()` polos
+      // berarti admin organisasi APA PUN bisa membatalkan atau memanipulasi status persetujuan
+      // surat organisasi LAIN (tombol "Batalkan" di PengajuanSurat.jsx cuma dijaga sisi klien).
+      // `senderId` di dokumen ini adalah entity_id organisasi pengaju (BUKAN uid user), jadi bisa
+      // langsung dipakai isAdminOfEntity(). Reviewer BEM Pusat (Sekjen/Dagri/Kemenkeu) & DPM tetap
+      // bisa update surat organisasi mana pun untuk alur verifikasi (approve/reject responses.*).
+      allow create: if isAdmin() && ('senderId' in request.resource.data)
+                    && isAdminOfEntity(request.resource.data.senderId);
+      allow update: if isMaster()
+                    || isAdminOfEntity('bem_pusat') || isAdminOfEntity('dpm_pusat')
+                    || (('senderId' in resource.data) && isAdminOfEntity(resource.data.senderId));
+    }
+
+    // =================================================================
+    // 4. SISTEM E-VOTING (Pemira)
+    // =================================================================
+
+    match /pemilihan_events/{eventId} {
+      // E-VOTING v2 (Tahap 1, 2026-10-17). Baca butuh login NON-anonim: akun anonim (dulu dipakai
+      // login kiosk) bisa dibuat siapa saja tanpa kredensial apa pun, jadi `request.auth != null`
+      // saja tidak pernah benar-benar menutup scraping DPT (nama/email/NIM/prodi). Petugas TPS
+      // sekarang memakai akun email+password sungguhan, bukan anonim lagi.
+      // CATATAN sisa risiko: pemilih terdaftar mana pun masih bisa membaca DPT event lewat dokumen
+      // ini (daftar `pemilih`) -- pemisahan DPT ke subkoleksi privat belum dilakukan (Tahap 2).
+      allow read: if request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      allow create, delete: if isMaster();
+      // Update:
+      //  - Master: bebas.
+      //  - Panitia event ini (belum 'selesai'): bebas SEBELUM event dimulai; SESUDAH dimulai tidak
+      //    boleh mengubah/menghapus status memilih pemilih yang ada, lastVote, atau votingModel
+      //    (lihat panitiaLiveEditOk) -- hasil tidak bisa dimanipulasi dari sisi panitia.
+      //  - Petugas TIDAK LAGI punya jalur update umum; satu-satunya jalur tulis mereka adalah
+      //    suara kiosk di isValidVote().
+      //  - Pemilih/petugas bilik: hanya lewat isValidVote() (satu suara sah per batch atomik).
+      allow update: if isMaster()
+                    || (isPanitiaForEvent(eventId)
+                        && (!('status' in resource.data) || resource.data.status != 'selesai')
+                        && (!eventStarted(resource.data) || panitiaLiveEditOk(resource.data)))
+                    || isValidVote(eventId, resource.data);
+
+      // Hitungan suara v2: map ber-slot tetap (lihat komentar slotSum). Dokumen ini TIDAK ikut
+      // terbaca saat pemilih membaca event -- hanya Master/admin/panitia event, atau siapa pun yang
+      // login setelah hasil dipublikasikan (publishResults).
+      match /hasil/{hasilId} {
+        allow read: if request.auth != null
+                    && (isAdmin() || isPanitiaForEvent(eventId)
+                        || get(eventPath(eventId)).data.get('publishResults', false) == true);
+        // Dibuat nol oleh panitia SEBELUM event dimulai; Master bebas (mis. migrasi event lama).
+        allow create: if hasilId == 'suara'
+                      && (isMaster()
+                          || (isPanitiaForEvent(eventId) && !eventStarted(get(eventPath(eventId)).data)
+                              && hasilIsZero(request.resource.data)));
+        allow update: if hasilId == 'suara'
+                      && (isMaster()
+                          || (isPanitiaForEvent(eventId) && !eventStarted(get(eventPath(eventId)).data)
+                              && hasilIsZero(request.resource.data))
+                          || isTallyIncrement(eventId));
+        allow delete: if isMaster();
+      }
+    }
+
+    match /kiosk_tokens/{tokenId} {
+      // E-VOTING v2: token 6 digit dibuat petugas REGISTRASI (atau panitia/Master), dibaca &
+      // dihapus petugas event itu. `get` tidak bergantung pada resource.data supaya token yang
+      // tidak ada mengembalikan "tidak ditemukan" yang bersih, bukan permission-denied; isinya
+      // pun hanya berguna bersama login petugas. Update dilarang (kode tidak boleh ditimpa).
+      allow get: if isMaster() || isPanitia() || getUserData().role == 'petugas';
+      allow list: if isMaster()
+                  || isPetugas(resource.data.eventId)
+                  || (isPanitia() && isPanitiaForEvent(resource.data.eventId));
+      allow create: if (isMaster()
+                        || isPetugasRole(request.resource.data.eventId, 'registrasi')
+                        || (isPanitia() && isPanitiaForEvent(request.resource.data.eventId)))
+                    && request.resource.data.token == tokenId
+                    && request.resource.data.keys().hasOnly(['token', 'eventId', 'voterUid', 'voterName', 'voterProdi', 'booth', 'createdAt', 'expiredAt', 'expiredAtTs', 'createdBy'])
+                    && get(eventPath(request.resource.data.eventId)).data.get('isOfflineMode', false) == true
+                    && (request.resource.data.voterUid in get(eventPath(request.resource.data.eventId)).data.pemilihUids)
+                    && request.resource.data.expiredAtTs is timestamp
+                    && request.resource.data.expiredAtTs <= request.time + duration.value(10, 'm');
+      allow update: if isMaster();
+      allow delete: if isMaster()
+                    || isPetugas(resource.data.eventId)
+                    || (isPanitia() && isPanitiaForEvent(resource.data.eventId));
+    }
+
+    match /voters/{voterId} {
+      allow read: if request.auth != null;
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): isPanitia() polos sama seperti
+      // di atas -- diganti isPanitiaForEvent() berdasarkan field eventId di dokumen voter
+      // (dipakai Navbar.jsx sebagai fallback identitas). Guard `'eventId' in ...` berjaga-jaga
+      // untuk dokumen voter lama yang mungkin belum punya field ini -- gagal tertutup (ditolak),
+      // bukan error, konsisten dengan pola defensif lain di file ini.
+      allow create: if (request.auth.uid == voterId) || isMaster()
+                    || (isPanitia() && ('eventId' in request.resource.data)
+                        && isPanitiaForEvent(request.resource.data.eventId));
+      allow update, delete: if (request.auth.uid == voterId) || isMaster()
+                    || (isPanitia() && ('eventId' in resource.data)
+                        && isPanitiaForEvent(resource.data.eventId));
+    }
+
+    match /pemilihan_requests/{reqId} {
+      // TAHAP 2 (2026-10-17): sebelumnya `create: if true` -- siapa pun, bahkan tanpa login, bisa membanjiri
+      // antrean pengajuan Master dengan sampah. Halaman pengaju (RequestPemilihan.jsx) ada di dalam AdminLayout
+      // jadi pengaju selalu login. Bentuk dokumen dikunci persis seperti yang dikirim halaman itu.
+      allow create: if request.auth != null
+                    && request.resource.data.pengajuId == request.auth.uid
+                    && request.resource.data.status == 'menunggu'
+                    && request.resource.data.keys().hasOnly(['ormawa', 'namaEvent', 'deskripsi', 'fileSuratUrl', 'status', 'diajukanPada', 'diajukanOleh', 'pengajuId', 'namaPengaju'])
+                    && request.resource.data.namaEvent is string && request.resource.data.namaEvent.size() <= 200
+                    && request.resource.data.deskripsi.size() <= 3000;
+      // Pengaju boleh membaca (dan hanya membaca) pengajuannya sendiri -- supaya bisa melihat status
+      // menunggu/disetujui/ditolak beserta alasan penolakan. Query klien: where('pengajuId','==',uid).
+      allow read: if isMaster() || (request.auth != null && resource.data.pengajuId == request.auth.uid);
+      allow update, delete: if isMaster();
+    }
+
+    match /activity_logs/{logId} {
+      // PERBAIKAN (audit menyeluruh 2026-07-30, temuan Rendah): panel "log keamanan" yang
+      // dibaca panitia E-Voting (PanitiaRingkasan.jsx) mengandalkan collection ini -- rule lama
+      // `write: if request.auth != null` berarti SIAPA PUN yang login (termasuk mahasiswa biasa
+      // atau panitia POSTER 2026 yang tidak ada hubungannya) bisa menulis/memalsukan/membanjiri
+      // entri log yang ditampilkan seolah kejadian nyata saat pemilihan berlangsung. Dipersempit
+      // ke peran yang genuinely berwenang menulis log keamanan.
+      allow read: if request.auth != null;
+      allow write: if isAdmin() || isPanitia() || isMaster();
+    }
+
+    // =================================================================
+    // 5. FITUR TAMBAHAN / LEGACY
+    // =================================================================
+
+    match /berita/{docId} {
+      allow read: if true;
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): UI (KelolaBerita.js) mengunci
+      // pengelolaan berita resmi ke BEM Pusat saja, tapi rule sebelumnya isAdmin() global --
+      // admin organisasi mana pun bisa menerbitkan/mengedit/menghapus berita resmi BEM langsung
+      // lewat SDK. Diperbaiki ke isAdminOfEntity('bem_pusat').
+      allow write: if isMaster() || isAdminOfEntity('bem_pusat');
+    }
+    match /pengumuman/{id} {
+      // Sistem Pengumuman + Notification Center (2026-07-14, dikoreksi 2026-07-28).
+      // KOREKSI PENTING: percobaan pertama (2026-07-28 pagi) salah memakai `targetType=='semua'`
+      // ("Semua Mahasiswa" -- audiens login, LINTAS organisasi) sebagai penanda publik. Itu keliru
+      // secara semantik -- "Semua Mahasiswa" tetap harus login. Target BENAR-BENAR publik sekarang
+      // punya nilai sendiri: `targetType=='umum'`. Provable karena Pengumuman.js memfilter query
+      // dengan where('targetType','==','umum') persis saat user belum login (lihat komentar di
+      // file itu). `targetType=='mahasiswa'` (dulu bernama 'semua', alias lama dipertahankan untuk
+      // dokumen existing) dan `targetType=='organisasi'` (khusus 1+ organisasi tertentu, field
+      // `targetEntityIds` array) tetap butuh login; scoping halus "hanya organisasi sendiri"
+      // ditegakkan di app-level (pola sama dengan AdminStruktur.jsx/AdminLayanan.js) karena rules
+      // tidak bisa aman meng-iterasi array assignments milik pembaca ATAU array targetEntityIds
+      // dokumen.
+      allow read: if resource.data.targetType == 'umum' || request.auth != null;
+      // pembuatUid wajib cocok uid pengirim sendiri -- mencegah spoof atribusi & memastikan
+      // rule update/delete di bawah (berbasis pembuatUid) selalu bisa dipakai pemilik asli.
+      allow create: if request.auth != null && (isMaster() || isAdminOnly())
+                    && request.resource.data.pembuatUid == request.auth.uid;
+      allow update, delete: if isMaster() || (isAdminOnly() && resource.data.pembuatUid == request.auth.uid);
+    }
+    match /layanan/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /dokumen/{docId} {
+      // PERBAIKAN (audit 2026-07-28): dulu `read: if true` -- dokumen `akses:'internal'`
+      // sebenarnya bisa dibaca siapa saja lewat API langsung, filter publik (`akses!=='internal'`)
+      // cuma diterapkan di client (Dokumen.js). Sekarang publik hanya boleh baca dokumen
+      // `akses=='publik'` -- provable karena Dokumen.js query publik ditambah
+      // where('akses','==','publik').
+      //
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): write sebelumnya dilonggarkan
+      // ke isAdmin() polos (lihat alasan lama di bawah) -- tapi karena UserManagement.jsx
+      // menaikkan role_global jadi 'admin' untuk jabatan APA PUN di organisasi APA PUN, ini
+      // berarti admin UKM mana pun bisa baca/tulis dokumen INTERNAL BEM Pusat langsung lewat
+      // SDK, walau UI (AdminDokumen.js) sendiri menguncinya ke BEM Pusat saja. Diperbaiki
+      // pakai isAdminOfEntity('bem_pusat') (lihat definisi fungsi di bagian 1) -- field
+      // `assignedEntityIds` disinkronkan UserManagement.jsx setiap kali jabatan diberikan.
+      // (Alasan lama, tetap berlaku: field `kementerian` legacy sudah tidak diisi sistem modern,
+      // scoping presisi per-jabatan seperti Dagri/Sekjen/Keuangan spesifik masih butuh Custom
+      // Claims -- di luar scope; isAdminOfEntity('bem_pusat') tetap jauh lebih sempit dari
+      // isAdmin() global sebelumnya.)
+      allow read: if resource.data.akses == 'publik' || isMaster() || isAdminOfEntity('bem_pusat');
+      // Counter "views" publik (dipanggil dari halaman publik saat klik link) -- sebelumnya
+      // selalu ditolak diam-diam (rule write lama tidak punya pengecualian field seperti
+      // /repository), sehingga statistik klik di AdminDokumen.js selalu ~0.
+      allow update: if isMaster() || isAdminOfEntity('bem_pusat')
+                  || (resource.data.akses == 'publik'
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views']));
+      allow create, delete: if isMaster() || isAdminOfEntity('bem_pusat');
+    }
+    match /dokumen_kategori/{docId} {
+      allow read: if true;
+      // PERBAIKAN (audit 2026-07-28): dipersempit dari Master-only ke isAdmin(), konsisten
+      // dengan gerbang UI AdminDokumen.js (staf BEM Pusat mana pun + Master) -- sebelumnya
+      // staf non-Master gagal simpan kategori baru diam-diam.
+      allow write: if isAdmin();
+    }
+    match /repository/{docId} {
+      // PERBAIKAN KRITIS (audit 2026-07-27): rule lama hanya meloloskan status=='approved'
+      // atau isAdmin(), padahal KaryaSaya.jsx melakukan query
+      // where('uploader_uid','==',profil.uid) TANPA filter status -- Firestore menolak
+      // SELURUH query kalau tidak bisa membuktikan semua kemungkinan hasil lolos rule,
+      // sehingga dashboard "Karya Saya" mahasiswa (lihat status pending/draft/rejected
+      // miliknya sendiri) gagal total dengan permission-denied. Pola di bawah adalah pola
+      // aman standar Firestore: klausa `resource.data.uploader_uid == request.auth.uid`
+      // provable karena persis sama dengan filter query klien.
+      // Klausa kedua (klaim karya lama tanpa akun) memakai `request.auth.token.email`
+      // (email TERVERIFIKASI dari token Auth), BUKAN `users/{uid}.email` -- field itu bisa
+      // diedit bebas oleh pemiliknya sendiri (ada di whitelist self-update /users di atas),
+      // jadi tidak aman dipakai sebagai dasar kepemilikan.
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): dokumen ini menyimpan
+      // email_kontak & no_wa penulis -- field yang menurut PublikasiSubmit.jsx & Kebijakan
+      // Privasi (KelolaPublikasiInfo.jsx) SENGAJA dijanjikan "tidak akan dipublikasikan secara
+      // terbuka". Klausa `status=='approved'` di bawah ini sebelumnya membuka SELURUH dokumen
+      // (termasuk kedua field itu) ke publik tanpa login begitu status disetujui -- bertentangan
+      // langsung dengan janji tertulis situs sendiri. Firestore Rules tidak bisa menyembunyikan
+      // field tertentu saja dalam satu dokumen, jadi field kontak sekarang HANYA ada di sini
+      // (repository, privat) -- publik membaca lewat dokumen cermin non-PII baru di
+      // `repository_public` (lihat match block-nya di bawah), disinkronkan AdminPublikasi.jsx
+      // saat menyetujui/mengedit/menghapus karya. Pola sama seperti peminjamanSC/peminjamanSC_public.
+      allow read: if isAdmin()
+                  || (request.auth != null && resource.data.uploader_uid == request.auth.uid)
+                  || (request.auth != null
+                      && (resource.data.uploader_uid == 'anonymous_guest' || !('uploader_uid' in resource.data))
+                      && resource.data.email_kontak == request.auth.token.email);
+
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow create: if true` tanpa
+      // syarat apa pun -- siapa pun tanpa login bisa menulis dokumen ber-status:'approved' dan
+      // uploader_uid palsu, langsung tayang di halaman Publikasi publik sebagai karya
+      // "terverifikasi" tanpa pernah melalui alur review admin. Sekarang wajib login, wajib
+      // uploader_uid milik diri sendiri, dan status awal wajib 'draft'/'pending' (persis seperti
+      // yang dikirim PublikasiSubmit.jsx -- lihat komentar update di bawah untuk field 'status'
+      // yang tidak bisa dinaikkan sendiri jadi 'approved').
+      allow create: if request.auth != null
+                  && request.resource.data.uploader_uid == request.auth.uid
+                  && request.resource.data.status in ['draft', 'pending'];
+
+      allow update: if isAdmin()
+                  || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'downloads'])
+                  // Klaim: isi uploader_uid milik sendiri pada dokumen yang belum ada pemiliknya,
+                  // hanya kalau email_kontak dokumen cocok email terverifikasi pengklaim.
+                  || (request.auth != null
+                      && (resource.data.uploader_uid == 'anonymous_guest' || !('uploader_uid' in resource.data))
+                      && resource.data.email_kontak == request.auth.token.email
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uploader_uid'])
+                      && request.resource.data.uploader_uid == request.auth.uid)
+                  // Pemilik: boleh edit metadata / lanjutkan-isi form draft / retract (status->draft)
+                  // / resubmit setelah rejected, untuk karya miliknya sendiri. Whitelist field selebar
+                  // ini disengaja -- mencakup seluruh field formulir PublikasiSubmit.jsx (audit
+                  // 2026-07-27 menemukan alur "Lanjut Edit Form" mengirim update dengan SEMUA field
+                  // form sekaligus, bukan cuma metadata kecil) -- aman karena pemilik memang sudah
+                  // menguasai isi karyanya sendiri sebelum di-approve. Dua syarat keamanan tetap ada:
+                  // (a) resource.data.status != 'approved' -- karya yang SUDAH approved tidak bisa
+                  //     diedit sama sekali lewat jalur pemilik, harus lewat admin;
+                  // (b) request.resource.data.status != 'approved' -- pemilik tidak bisa meng-approve
+                  //     diri sendiri lewat jalur ini.
+                  || (request.auth != null && resource.data.uploader_uid == request.auth.uid
+                      && resource.data.status != 'approved'
+                      && request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly([
+                             'judul', 'judul_en', 'abstrak', 'abstrak_en',
+                             'jenis_karya', 'jenis_karya_lainnya', 'bidang', 'bidang_lainnya',
+                             'bahasa', 'pendanaan', 'doi', 'dataset_link', 'visibilitas',
+                             'tanggal_publikasi', 'email_kontak', 'no_wa', 'referensi',
+                             'submission_id', 'prodi', 'kata_kunci', 'penulis', 'kontributor',
+                             'file_url', 'file_view_url', 'file_type', 'file_size',
+                             'cover_url', 'plagiasi_url', 'status', 'submission_strength', 'updated_at'
+                           ])
+                      && request.resource.data.status != 'approved');
+
+      allow delete: if isAdmin()
+                  || (request.auth != null && resource.data.uploader_uid == request.auth.uid && resource.data.status != 'approved');
+    }
+    match /repository_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    // Collection BARU (2026-07-30, audit menyeluruh): cermin non-PII dari `repository` untuk
+    // konsumsi PUBLIK (PublikasiHome.jsx/PublikasiDetail.jsx) -- lihat komentar lengkap di
+    // match /repository di atas. Whitelist field SENGAJA tidak menyertakan email_kontak/no_wa/
+    // uploader_uid/submission_id/submission_strength/plagiasi_url. ID dokumen SAMA dengan ID
+    // dokumen `repository` aslinya, disinkronkan AdminPublikasi.jsx setiap kali status berubah
+    // (dibuat/diperbarui saat disetujui, dihapus saat ditarik/dihapus).
+    match /repository_public/{docId} {
+      allow read: if true;
+      // `submission_id` WAJIB ada di whitelist -- PublikasiDetail.jsx query publik memakai
+      // where('submission_id','==', slug dari URL), bukan sensitif (cuma slug routing publik).
+      // `created_at` ditambahkan (2026-07-30, setelah implementasi app-code) -- tanpa field ini
+      // query orderBy('created_at') PublikasiHome.jsx/PublikasiDetail.jsx (related articles)
+      // terhadap repository_public akan selalu kosong (Firestore mengecualikan dokumen yang
+      // tidak punya field yang di-orderBy). `nama_konferensi`/`penerbit` juga ditambahkan --
+      // metadata publik biasa (nama konferensi/penerbit), bukan PII, sempat terlewat dari
+      // whitelist awal sehingga senyap tidak tampil di halaman publik.
+      allow create, update: if isAdmin()
+                  && request.resource.data.keys().hasOnly([
+                       'judul', 'judul_en', 'abstrak', 'abstrak_en',
+                       'jenis_karya', 'jenis_karya_lainnya', 'bidang', 'bidang_lainnya',
+                       'bahasa', 'pendanaan', 'doi', 'dataset_link', 'referensi',
+                       'tanggal_publikasi', 'prodi', 'kata_kunci', 'penulis', 'kontributor',
+                       'file_url', 'file_view_url', 'file_type', 'file_size',
+                       'cover_url', 'status', 'created_at', 'updated_at', 'submission_id',
+                       'views', 'downloads', 'nama_konferensi', 'penerbit'
+                     ]);
+      // Counter "views"/"downloads" publik (dipanggil dari PublikasiDetail.jsx saat halaman
+      // dibuka/tombol unduh diklik) -- mengikuti pola yang sama seperti counter "views" publik
+      // di /dokumen. Dipisah dari klausa create/update admin di atas supaya publik TIDAK BISA
+      // mengubah field lain sekalipun mencoba menyelundupkannya bareng views/downloads.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'downloads']);
+      allow delete: if isAdmin();
+    }
+    // /struktur DIHAPUS (2026-07-30, audit menyeluruh -- temuan Rendah): tidak dipakai di
+    // manapun di bem-poltek/src maupun lms-poster/src (dicek keduanya sebelum dihapus, sesuai
+    // pelajaran insiden 2026-07-27/28). Struktur organisasi sesungguhnya memakai collection
+    // `kabinet`/`pembina`/`organisasi`, bukan ini.
+    match /halaman/{docId} {
+      allow read: if true;
+      // PERBAIKAN (2026-07-14): rule lama isMaster()-only bentrok dengan UI KelolaBeranda.jsx/
+      // KelolaTentang.js yang sengaja membuka form untuk SEMUA staf BEM Pusat (bukan cuma Master)
+      // -- akibatnya staf BEM Pusat non-Master klik Simpan tapi Firestore diam-diam menolak.
+      // Dilonggarkan ke isAdmin(), konsisten dengan pola collection CMS lain di file ini
+      // (berita/layanan/dokumen_kategori juga isAdmin()-only, bukan Master-only) -- blast radius
+      // "ubah teks/gambar beranda" jauh di bawah collection yang sengaja dikunci Master saja
+      // (master_metadata, dst).
+      // PERBAIKAN (audit menyeluruh 2026-07-30, temuan Sedang -- follow-up dari catatan di atas):
+      // penyempitan ke BEM Pusat saja kini tersedia lewat isAdminOfEntity('bem_pusat')
+      // (field assignedEntityIds, sudah di-backfill) -- diterapkan di sini, konsisten dengan
+      // /dokumen /berita /inventaris_aset yang sudah lebih dulu memakai pola ini.
+      allow write: if isMaster() || isAdminOfEntity('bem_pusat');
+    }
+    match /organisasi/{orgId} {
+      allow read: if true;
+      allow write: if isMaster();
+    }
+    match /kabinet/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    // /audit_logs DIHAPUS (2026-07-30, audit menyeluruh -- temuan Rendah): tidak dipakai di
+    // manapun (bem-poltek/src maupun lms-poster/src) -- audit trail sesungguhnya memakai
+    // collection `histori` (lihat logActivity.js) dan `poster_audit_logs` (punya lms-poster).
+    match /pembina/{pembinaId} {
+        allow read: if true;
+        allow write: if isAdmin();
+    }
+    match /pengaturan/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /peminjamanSC/{bookingId} {
+      // PERBAIKAN KEAMANAN (2026-07-27): rule lama `allow read: if true` membiarkan SIAPA SAJA
+      // tanpa login men-query SELURUH koleksi ini (mis. lewat where("status","==","aktif") yang
+      // dipakai kalender publik di FormPeminjamanSC.js) dan mendapat PII lengkap tiap peminjam
+      // (nama PIC, nomor HP/kontakpeminjam, deskripsi kegiatan) -- lalu ditampilkan mentah-mentah
+      // oleh EventDetailModal.js ke publik. Diperbaiki dengan arsitektur split public/private:
+      //   - Kalender publik & pengecekan bentrok jadwal sekarang baca collection baru
+      //     `peminjamanSC_public` di bawah (HANYA field non-PII).
+      //   - Dokumen di collection PRIVAT ini (data lengkap) sekarang memakai ID = ticketCode
+      //     (bukan lagi auto-id), jadi alur mandiri publik yang SUDAH ADA (lihat status/reschedule
+      //     /batal/check-in-out via nomor tiket di KelolaPeminjamanSC.js & AbsensiSC.js) tetap bisa
+      //     mengambil SATU dokumen lewat `getDoc` selama tahu ticketCode persis (`allow get`) --
+      //     konsisten dengan model keamanan lama di bawah yang sudah memakai "tahu ticketCode/ID
+      //     dokumen" sebagai bukti kepemilikan untuk operasi update.
+      //   - Yang DITUTUP adalah `list`/query bebas atas seluruh koleksi (mis. scrape semua booking
+      //     sekaligus) -- itu sekarang hanya untuk admin/Kemenpora.
+      //
+      // PERBAIKAN KEAMANAN KRITIS (Tahap 0, 2026-10-17): kode tiket lama `SC-XXXX` (4 karakter,
+      // Math.random) bisa ditebak lewat brute-force, dan ID dokumen `peminjamanSC_public` (yang
+      // boleh di-list siapa saja) SAMA dengan kode tiket -- jadi daftar kalender publik sama saja
+      // membagikan kunci ke seluruh dokumen privat (nama PIC, nomor HP). Sekarang:
+      //   - kode tiket baru = `SC-` + 8 karakter dari crypto.getRandomValues (src/utils/scTicket.js),
+      //     dan `get` publik HANYA berlaku untuk ID sepanjang >= 11 karakter -- kode lama 4
+      //     karakter tidak lagi bisa dipakai publik (jalankan tombol "Terbitkan Ulang Kode Tiket"
+      //     di dasbor admin untuk menerbitkan kode baru bagi booking lama);
+      //   - ID publik di `peminjamanSC_public` kini `publicId` acak terpisah (tersimpan di dokumen
+      //     privat), tidak lagi sama dengan kode tiket.
+      allow get: if bookingId.size() >= 11
+                 || (request.auth != null && (isAdmin() || isMasterOrKemenpora()));
+      allow list: if isAdmin() || isMasterOrKemenpora();
+      // Formulir publik (FormPeminjamanSC.jsx): siapa saja boleh mengajukan peminjaman baru, tapi
+      // bentuk dokumennya dipaksa persis seperti pengajuan asli (kode tiket valid & cocok dengan
+      // ID dokumen, status awal 'aktif', publicId acak). Admin dibebaskan (dipakai alat
+      // "Terbitkan Ulang Kode Tiket" yang menyalin booking dengan status apa pun).
+      allow create: if (bookingId.size() >= 11
+                        && request.resource.data.ticketCode == bookingId
+                        && request.resource.data.status == 'aktif'
+                        && request.resource.data.publicId is string
+                        && request.resource.data.publicId.size() >= 20)
+                    || (request.auth != null && (isAdmin() || isMasterOrKemenpora()));
+      // PERBAIKAN KEAMANAN: rule lama `allow write: if true || isMasterOrKemenpora();`
+      // memakai `true ||`, sehingga kondisi kedua tidak pernah dievaluasi dan SIAPA SAJA
+      // (termasuk tanpa login) bisa mengubah/menghapus booking siapa pun. Diganti dengan
+      // izin bertingkat: admin/kemenpora bebas penuh, sementara alur mandiri publik
+      // (reschedule, batal, check-in/out via nomor tiket -- lihat KelolaPeminjamanSC.js
+      // & AbsensiSC.js) hanya boleh mengubah field spesifik yang memang dipakai flow itu.
+      allow update: if isMasterOrKemenpora()
+                    || request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['tanggal', 'waktuMulai', 'waktuSelesai'])
+                    || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                        && request.resource.data.status == 'dibatalkan')
+                    || request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['waktuMulaiAktual', 'fotoAwalBase64'])
+                    || request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['waktuSelesaiAktual', 'fotoAkhirBase64']);
+      allow delete: if isMasterOrKemenpora();
+    }
+    match /peminjamanSC_public/{bookingId} {
+      // Collection baru NON-PII yang dibaca kalender publik (FormPeminjamanSC.js) dan komponen
+      // cek-bentrok-jadwal, supaya publik TIDAK PERNAH menyentuh data lengkap (nama/kontak
+      // /deskripsi) di `peminjamanSC` di atas lagi. ID dokumen di sini SAMA dengan ticketCode
+      // di `peminjamanSC`, supaya kedua sisi gampang disinkronkan oleh client saat create/
+      // reschedule/batal (lihat FormPeminjamanSC.js & KelolaPeminjamanSC.js).
+      allow read: if true;
+      // PERBAIKAN (2026-07-30): 'deskripsi' (Deskripsi Penggunaan -- field non-PII, jawaban
+      // "kegiatan ini untuk apa") ditambahkan ke whitelist supaya bisa disinkronkan ke sini dan
+      // ditampilkan di detail kalender publik (EventDetailModal.js). Field PII lain (nama PJ,
+      // NIM, kontak peminjam) SENGAJA tetap tidak ada di whitelist ini -- lihat komentar di
+      // match /peminjamanSC di atas soal alasan split public/private.
+      //
+      // PERBAIKAN KEAMANAN (Tahap 0, 2026-10-17): ID dokumen di sini SEKARANG `publicId` acak (20
+      // karakter, disimpan di dokumen privat), BUKAN lagi kode tiket -- lihat komentar di
+      // /peminjamanSC. Rule write juga diperketat: publik hanya boleh MEMBUAT dokumen baru berstatus
+      // 'aktif', dan hanya boleh MENGUBAH field jadwal/status (batal/reschedule), tidak lagi
+      // menimpa lokasi/organisasi/deskripsi milik orang lain. Admin/Kemenpora bebas (sinkronisasi
+      // dari dasbor admin).
+      // CATATAN SISA RISIKO: karena pemesan publik tidak login, siapa pun yang membuka daftar
+      // kalender masih secara teknis bisa mengubah jadwal/status dokumen PUBLIK orang lain (data
+      // privat & kontaknya tetap aman). Penutupan penuh butuh App Check / jalur tulis lewat server
+      // (Tahap 2).
+      allow create: if request.resource.data.keys()
+                          .hasOnly(['tanggal', 'waktuMulai', 'waktuSelesai', 'lokasi', 'status', 'organisasi', 'deskripsi'])
+                       && ((request.resource.data.status == 'aktif' && bookingId.size() >= 20)
+                           || (request.auth != null && isMasterOrKemenpora()));
+      allow update: if (request.auth != null && isMasterOrKemenpora()
+                        && request.resource.data.keys()
+                             .hasOnly(['tanggal', 'waktuMulai', 'waktuSelesai', 'lokasi', 'status', 'organisasi', 'deskripsi']))
+                    || (request.resource.data.diff(resource.data).affectedKeys()
+                          .hasOnly(['tanggal', 'waktuMulai', 'waktuSelesai', 'status'])
+                        && request.resource.data.status in ['aktif', 'dibatalkan']);
+      // Hapus permanen hanya lewat dasbor admin (AdminPeminjamanSC.js), disinkronkan dengan
+      // penghapusan dokumen privatnya di `peminjamanSC` -- publik tidak pernah menghapus,
+      // hanya create (booking baru) & update (reschedule/batal set status).
+      allow delete: if isMasterOrKemenpora();
+    }
+    match /anggaran_program/{docId} {
+      allow read: if true;
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): isMasterOrKemenkeu() mengecek
+      // field lama `kementerian` yang menurut komentar file rules ini sendiri "sudah tidak
+      // diisi sistem modern" -- staf Kemenkeu yang didelegasikan lewat sistem assignments modern
+      // LOLOS gerbang UI (AdminAnggaran.js) tapi SETIAP simpan/hapus gagal permission-denied,
+      // fitur inti pengelolaan anggaran BEM praktis tak bisa dipakai staf yang seharusnya
+      // berwenang. Diganti isAdminOfEntity('bem_pusat') -- sekaligus jadi perbaikan cakupan
+      // organisasi yang sama seperti /dokumen /berita /inventaris_aset di atas (bukan cuma
+      // isAdmin() global lagi).
+      allow write: if isMaster() || isAdminOfEntity('bem_pusat');
+    }
+    match /program_kerja/{docId} { // Legacy collection, keep just in case
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isMaster();
+    }
+    // /berkas dan /penanggalan DIHAPUS (2026-07-30, audit menyeluruh -- temuan Rendah): tidak
+    // dipakai di manapun (bem-poltek/src maupun lms-poster/src) -- collection sesungguhnya untuk
+    // kalender/penanggalan adalah `programs` (lihat match block-nya di bagian 3), dan untuk
+    // berkas KM adalah `submissions`/`submissionFormFields`/`external_letters` di bawah.
+    match /submissionFormFields/{fieldId} {
+      // PERBAIKAN BUG PRODUCTION (ditemukan lewat pengujian langsung 2026-07-14): rule ini
+      // sebelumnya mensyaratkan login (isMaster()/isSekjend()) untuk READ, padahal collection
+      // ini dibaca oleh halaman PUBLIK tanpa login (FormPengajuan.js & LacakStatus.js di alur
+      // /layanan/berkaskm) untuk menampilkan field formulir. Akibatnya form pengajuan berkas
+      // publik gagal total (stuck di "Memuat formulir...", error permission-denied di console).
+      // Rules lama sebelum digabung dengan LMS POSTER ("rules lama.txt") memang allow read: if true;
+      // — dikembalikan ke situ.
+      allow read: if true;
+      // PERBAIKAN (audit menyeluruh 2026-07-30, temuan Tinggi): write sebelumnya isSekjend()
+      // (field `kementerian` legacy yang sudah tidak diisi sistem modern -- Sekjen yang
+      // didelegasikan lewat assignments modern lolos gerbang UI AdminKelolaForm.js tapi
+      // permission-denied di setiap simpan). Dilonggarkan ke isAdmin(), konsisten dengan migrasi
+      // yang sudah dilakukan untuk /dokumen & /submissions (lihat komentar di sana).
+      allow write: if isAdmin();
+    }
+    // PERBAIKAN KRITIS (audit 2026-07-28): fitur publik "Lacak Status" Layanan Berkas KM
+    // (LacakStatus.js) query where('ticketId','==',X) -- dokumen `submissions` TIDAK PUNYA
+    // field kepemilikan/uid sama sekali (murni pola "nomor tiket"), jadi rule lama
+    // `allow read: if isAdmin()` membuat pengaju sendiri TIDAK BISA cek status tiketnya
+    // sendiri sama sekali (selalu permission-denied walau ticketId valid) -- fitur inti 100%
+    // tidak berfungsi untuk audiens yang dituju. Diperbaiki dengan pola sama seperti
+    // peminjamanSC: dokumen memakai ID = ticketId (bukan lagi auto-id, lihat FormPengajuan.js
+    // & LacakStatus.js), publik hanya boleh `get` SATU dokumen kalau tahu ticketId persis;
+    // `list`/query bebas (dipakai AdminBerkas.js tanpa where clause sama sekali) tetap
+    // dikunci ke isAdmin() saja. Typo lama `kementrian` (tanpa "e") di klausa update juga
+    // dihapus -- field itu legacy, sudah tidak diisi sistem penugasan modern; verifikasi
+    // sekarang cukup isAdmin() (AdminBerkas.js sendiri sudah divalidasi ulang pemetaan
+    // role-nya di sisi app, lihat komentar di file itu).
+    match /submissions/{submissionId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow create: if true` tanpa
+      // validasi apa pun berarti SIAPA SAJA tanpa login bisa menulis dokumen submissions
+      // langsung ber-status 'Selesai'/'Disetujui' lengkap dengan finalResponse berisi link
+      // phishing -- lalu tampil di "Lacak Status" publik sebagai surat balasan resmi BEM yang
+      // sudah disetujui, sepenuhnya melewati alur verifikasi 4 kementerian. Sekarang create
+      // diwajibkan berbentuk PERSIS seperti pengajuan baru asli (lihat FormPengajuan.js):
+      // status awal 'Diajukan', keempat verifier masih 'menunggu', dan finalResponse belum ada.
+      allow create: if request.resource.data.ticketId == submissionId
+                    && request.resource.data.currentStatus == 'Diajukan'
+                    && request.resource.data.verifiers.sekjend.status == 'menunggu'
+                    && request.resource.data.verifiers.kemendagri.status == 'menunggu'
+                    && request.resource.data.verifiers.kemenkeu.status == 'menunggu'
+                    && request.resource.data.verifiers.banggar.status == 'menunggu'
+                    && !('finalResponse' in request.resource.data);
+      // PERBAIKAN KEAMANAN (audit menyeluruh 2026-07-30, temuan Tinggi): `isAdmin()` polos
+      // berarti admin organisasi APA PUN (bukan cuma Sekjen/Dagri/Kemenkeu BEM Pusat/Banggar DPM
+      // yang jadi verifier sesungguhnya) bisa menulis field verifier kementerian mana pun, atau
+      // memicu approval final walau belum keempat verifier menyetujui -- AdminBerkas.js sudah
+      // membatasi TOMBOL mana yang muncul per kementerian di sisi klien, tapi rule-nya sendiri
+      // tidak menegakkan itu. Dipersempit ke BEM Pusat/DPM saja (segregasi presisi antar KEEMPAT
+      // kementerian itu sendiri masih perlu Custom Claims, di luar scope perbaikan ini).
+      allow update: if isMaster() || isAdminOfEntity('bem_pusat') || isAdminOfEntity('dpm_pusat');
+      allow delete: if isMaster();
+    }
+    match /standar_biaya/{docId} {
+        allow read: if true;
+        allow write: if isAdmin();
+    }
+    match /risalah_rapat/{docId} {
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow read: if true` tanpa
+      // syarat apa pun berarti SETIAP notulen rapat -- termasuk daftar hadir (nama peserta),
+      // hasil keputusan, dan lampiran untuk rapat yang membahas sengketa anggaran, masalah
+      // disiplin, atau strategi belum matang -- langsung tayang publik begitu disimpan, tanpa
+      // opsi "internal saja". Sekarang wajib field `isPublished` (default false di form admin,
+      // lihat AdminRisalah.js) sebelum publik bisa membacanya -- pola sama seperti `berita`.
+      allow read: if resource.data.isPublished == true || isAdmin();
+      allow write: if isAdmin();
+    }
+    match /inventaris_aset/{assetId} {
+      // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): UI (AdminAset.js) mengunci
+      // pengelolaan inventaris ke Kementerian Keuangan BEM Pusat saja, tapi rule sebelumnya
+      // isAdmin() global -- admin organisasi mana pun bisa update/delete aset fisik BEM Pusat
+      // langsung lewat SDK. Diperbaiki ke isAdminOfEntity('bem_pusat') (scoping organisasi;
+      // scoping presisi "Kemenkeu saja" di dalam BEM Pusat masih di sisi UI, sama seperti
+      // batasan yang sudah diterima di beberapa collection lain file ini).
+      allow read: if resource.data.isPublic == true || isMaster() || isAdminOfEntity('bem_pusat');
+      allow write: if isMaster() || isAdminOfEntity('bem_pusat');
+    }
+
+    // =================================================================
+    // 6. SISTEM LMS POSTER 2026
+    // =================================================================
+    // PERBAIKAN KRITIS (2026-07-29): section ini SEMPAT DIHAPUS 2026-07-27 karena dikira
+    // mati (nol referensi di src/ REPO INI). Ternyata KELIRU -- collection poster_* dipakai
+    // AKTIF oleh repo TERPISAH `C:\Wisnu\bem\lms-poster` (situs poster.bempolteknuklir.online,
+    // React+Vite, kode SENDIRI, TAPI memakai project Firebase YANG SAMA: `bem-poltek` --
+    // dikonfirmasi dari `.env`-nya, VITE_FIREBASE_PROJECT_ID=bem-poltek -- jadi satu Firestore/
+    // Rules/Auth dengan proyek CRA ini). Penghapusan section ini kemungkinan besar membuat
+    // situs LMS POSTER (yang sedang aktif dipakai untuk acara real "POSTER 2026", dikonfirmasi
+    // dari commit/edit terbaru di repo itu ~13 Juli 2026) rusak total selama beberapa hari.
+    // CATATAN PENTING KE DEPAN: repo `lms-poster` TIDAK PUNYA Cloud Functions sama sekali --
+    // semua validasi (termasuk skor CBT, sidang pleno kelulusan massal) murni client-side,
+    // jadi rules di bawah ini SATU-SATUNYA lapisan pertahanan untuk data itu. Kalau mau audit/
+    // ubah fitur LMS POSTER lagi, WAJIB baca kode di `lms-poster/src/`, JANGAN asumsikan
+    // "tidak dipakai" hanya karena repo `bem-poltek` sendiri tidak mereferensikannya.
+
+    match /poster_jadwal/{docId} {
+      // Semua maba & panitia yang sudah login bisa melihat jadwal
+      allow read: if request.auth != null;
+      // Hanya Admin atau Panitia yang boleh menambah/mengubah jadwal
+      allow write: if isAdmin() || isPanitia();
+    }
+
+    match /poster_pengumuman/{docId} {
+      // Semua maba & panitia yang sudah login bisa melihat pengumuman
+      allow read: if request.auth != null;
+      // Hanya Admin atau Panitia yang boleh menambah/mengubah pengumuman
+      allow write: if isAdmin() || isPanitia();
+    }
+    match /poster_materi/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() || isPanitia();
+    }
+    match /poster_submissions/{submissionId} {
+      // TAHAP 2 (2026-10-17, dicocokkan dengan kode lms-poster): Maba hanya meng-query tugasnya sendiri
+      // (where userId == uid) dan menulis dokumen dengan userId miliknya; panitia/admin membaca semua.
+      // Sebelumnya create & read terbuka untuk SEMUA user login -> siapa pun bisa membaca tugas orang lain
+      // dan membuat pengumpulan atas nama orang lain.
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null
+                  && (resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+      allow update: if isAdmin() || isPanitia();
+      // Izinkan Maba HAPUS data miliknya sendiri
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+    match /poster_presensi/{docId} {
+      // Maba boleh mengecek apakah dirinya sudah hadir
+      allow read: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+      // Hanya panitia/admin yang boleh menginput presensi Maba
+      allow write: if isAdmin() || isPanitia();
+    }
+    match /poster_komponen_nilai/{docId} {
+      // Semua Maba yang login boleh melihat daftar/skema komponen nilai
+      allow read: if request.auth != null;
+      // Hanya panitia yang boleh membuat atau mengubah skema penilaian
+      allow write: if isAdmin() || isPanitia();
+    }
+
+    match /poster_grades/{userId} {
+      // Maba HANYA boleh melihat dokumen nilainya sendiri. Panitia bisa lihat semua.
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin() || isPanitia());
+      // Panitia boleh menginput/mengubah nilai Maba secara bebas. TAMBAHAN (2026-07-29,
+      // ditemukan lewat audit kode lms-poster): Maba JUGA menulis nilainya SENDIRI secara
+      // otomatis saat submit CBT (PengerjaanKuis.jsx, setDoc merge field scores/lastUpdated) --
+      // rule lama tidak mengizinkan ini sama sekali (cuma isAdmin()||isPanitia()), dibatasi
+      // supaya Maba HANYA bisa sentuh dokumen miliknya sendiri & field yang memang dipakai
+      // alur itu (tidak bisa mengarang nilai bebas ke field lain).
+      allow write: if isAdmin() || isPanitia()
+                  || (request.auth != null && request.auth.uid == userId
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userId', 'lastUpdated', 'scores']));
+    }
+    match /poster_forum/{docId} {
+      // TAHAP 2 (2026-10-17, dicocokkan dengan ForumDiskusi.jsx): thread baru wajib atas nama pengirim sendiri
+      // (penulisId) tanpa balasan; user biasa HANYA boleh menambah TEPAT SATU balasan atas namanya sendiri
+      // (tidak bisa menimpa/menghapus balasan orang lain atau mengubah isi thread). Sebelumnya `update:
+      // if request.auth != null` memperbolehkan menimpa seluruh thread.
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+                    && request.resource.data.penulisId == request.auth.uid
+                    && request.resource.data.replies.size() == 0;
+      allow update: if isAdmin() || isPanitia()
+                    || (request.auth != null
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies'])
+                        && request.resource.data.replies.size() == resource.data.replies.size() + 1
+                        && request.resource.data.replies[request.resource.data.replies.size() - 1].pengirimId == request.auth.uid);
+      allow delete: if isAdmin() || isPanitia();
+    }
+    match /poster_evaluasi/{docId} {
+      allow read: if isAdmin() || isPanitia() ||
+        (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null;
+      allow update, delete: if isAdmin() || isPanitia();
+    }
+    match /poster_pelanggaran/{docId} {
+      // Maba HANYA bisa membaca catatan pelanggarannya sendiri (opsional jika ingin ditampilkan di sisi Maba nanti)
+      allow read: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+      // Hanya panitia dan admin yang boleh mencatat dan menghapus pelanggaran
+      allow write: if isAdmin() || isPanitia();
+    }
+    // /poster_nilai DIHAPUS (2026-07-30, audit menyeluruh -- temuan Rendah): tidak dipakai di
+    // manapun (bem-poltek/src maupun lms-poster/src) -- tampak seperti pendahulu yang sudah
+    // digantikan `poster_grades` (collection aktif dengan bentuk serupa, masih dipakai).
+    // 1. Data Induk Kuis
+    match /poster_quizzes/{docId} {
+      allow read: if request.auth != null; // Maba perlu baca daftar ujian
+      allow write: if isAdmin() || isPanitia(); // Hanya Panitia yang mengelola ujian
+    }
+
+    // 2. Data Butir Soal
+    match /poster_questions/{docId} {
+      // CATATAN (2026-07-29): dokumen soal (termasuk field jawabanBenar) bisa dibaca Maba
+      // SEBELUM submit karena aplikasi menghitung skor murni di client (tidak ada Cloud
+      // Function) -- keterbatasan desain aplikasi lms-poster, bukan sesuatu yang bisa
+      // ditutup di level rules tanpa mengubah arsitektur (di luar scope perbaikan ini).
+      allow read: if request.auth != null; // Maba butuh akses untuk menarik soal
+      allow write: if isAdmin() || isPanitia(); // Panitia yang membuat soal
+    }
+
+    // 3. Data Pengumpulan / Lembar Jawaban Maba
+    match /poster_attempts/{docId} {
+      // PERBAIKAN KEAMANAN (audit 2026-07-29, lms-poster): rule lama `allow create: if
+      // request.auth != null` TANPA validasi field apa pun -- siapa saja yang login bisa
+      // `addDoc` attempt PALSU atas nama user LAIN (field `userId` bebas dipilih client),
+      // yang efeknya MENGUNCI korban dari mengerjakan ujian sungguhan (PengerjaanKuis.jsx
+      // menolak mengerjakan ulang begitu ada 1 attempt tercatat untuk uid+quizId itu).
+      // Diperbaiki: `userId` pada dokumen WAJIB sama dengan uid pengirim sendiri.
+      // CATATAN JUJUR (keterbatasan arsitektur, bukan bug yang bisa ditutup di sini): field
+      // `score`/`answers` TETAP tidak divalidasi (dihitung murni di client, lms-poster tidak
+      // punya Cloud Functions) -- rule ini menutup celah "menyerang akun lain", TAPI TIDAK
+      // menutup celah "memalsukan skor diri sendiri" (butuh Cloud Functions/App Check untuk
+      // itu, di luar scope perbaikan rules-only).
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      // Maba boleh baca hasilnya sendiri, Panitia/Admin boleh baca semua lembar jawaban
+      allow read: if request.auth != null && (resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+      allow update, delete: if isAdmin() || isPanitia();
+    }
+
+    // --- RADAR PENGAWAS LIVE (ANTI-CURANG) ---
+    match /poster_cbt_sessions/{sessionId} {
+      // PERBAIKAN KEAMANAN (audit 2026-07-29): rule lama `write: if request.auth != null`
+      // tanpa syarat apa pun membuat SIAPA SAJA yang login bisa menimpa sesi CBT MILIK ORANG
+      // LAIN -- misal mereset `warnings` (jumlah pelanggaran) ke 0 punya orang lain untuk
+      // menutupi kecurangan, atau mengubah `status` sesi orang lain. Diperbaiki: tulis hanya
+      // boleh oleh pemilik sesi sendiri (field userId == uid pengirim) atau Panitia/Admin
+      // (untuk keperluan moderasi).
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+                  && (request.resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+    }
+    match /poster_kelompok/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() || isPanitia();
+    }
+    match /poster_master_divisi/{docId} {
+      // Semua pengguna yang login boleh membaca daftar divisi (untuk ditampilkan di dropdown)
+      allow read: if request.auth != null;
+      // Nanti HANYA Admin yang boleh menambah/mengubah nama divisi
+      allow write: if isAdmin();
+    }
+    match /poster_settings/{docId} {
+      // PERBAIKAN (2026-07-29): dokumen `global_config` di sini WAJIB bisa dibaca TANPA LOGIN
+      // -- halaman Register publik lms-poster mengecek flag pendaftaran_buka/maintenance_mode
+      // SEBELUM user auth ada sama sekali (Register.jsx). Rule lama `if true` sebenarnya sudah
+      // benar untuk kasus ini -- dipertahankan.
+      allow read: if true;
+      // HANYA Admin yang boleh mengubah pengaturan
+      allow write: if isAdmin();
+    }
+    // TAHAP 2 (2026-10-17): ketiga koleksi ini dulu `read, write: if request.auth != null` -- SIAPA PUN yang login
+    // (maba, mahasiswa biasa) bisa membuat/menghapus formulir, memalsukan/menghapus audit trail, dan membaca atau
+    // menimpa jawaban orang lain. Dicocokkan dengan kode lms-poster (ManajemenFormulir, FormulirMaba,
+    // ResponFormulir, AuditTrail, auditLogger):
+    match /poster_forms/{formId} {
+      allow read: if request.auth != null;           // Maba query where isActive == true
+      allow write: if isAdmin() || isPanitia();
+    }
+    match /poster_audit_logs/{logId} {
+      allow create: if isAdmin() || isPanitia();     // auditLogger.js dipanggil dari halaman panitia/admin
+      allow read: if isAdmin() || isPanitia();
+      allow update, delete: if isMaster();           // jejak forensik: tidak ada yang boleh mengedit
+    }
+    match /poster_form_responses/{responseId} {
+      // ID = `${formId}_${uid}` (satu jawaban per user per form, tidak bisa diedit sendiri sesuai UI)
+      allow create: if request.auth != null
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.formId is string
+                    && responseId == request.resource.data.formId + '_' + request.auth.uid;
+      allow read: if request.auth != null
+                  && (resource.data.userId == request.auth.uid || isAdmin() || isPanitia());
+      allow update, delete: if isAdmin() || isPanitia();
+    }
+
+    // --- PETA PESERTA LIVE ---
+    match /poster_locations/{userId} {
+      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin() || isPanitia());
+    }
+    // =================================================================
+
+    // --- ATURAN SAFETY NET (OPSIONAL) ---
+    // Mengizinkan user login baca/tulis di collection yang belum terdefinisi di atas.
+    // Hapus blok ini jika Anda ingin sistem yang sangat ketat (whitelist only).
+    // match /{document=**} {
+    //   allow read, write: if request.auth != null;
+    // }
+  }
+}

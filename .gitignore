@@ -1,0 +1,43 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# production
+/build
+
+# secrets & environment (JANGAN pernah di-commit -- rahasia ada di Script Properties Apps Script)
+.env
+.env.*
+!.env.example
+env
+*.pem
+*.key
+serviceAccount*.json
+
+# arsip / backup / output tools
+*.zip
+*.bak
+/.firebase/
+/.claude/settings.local.json
+
+# misc
+.DS_Store
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# harness uji (terpisah dari aplikasi)
+/tests/node_modules
+/tests/e2e/uids.json
+/tests/e2e/state.json
+/tests/e2e/shots/
+/tests/e2e/*.log
+/tests/e2e/shots*/
+/tests/e2e/shots_crawl/

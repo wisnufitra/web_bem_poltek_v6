@@ -1,0 +1,22 @@
+{
+  "short_name": "BEM Poltek",
+  "name": "BEM Poltek Nuklir",
+  "icons": [
+    {
+      "src": "logo_kabinet.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "logo_kabinet.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "theme_color": "#2563eb",
+  "background_color": "#ffffff"
+}
