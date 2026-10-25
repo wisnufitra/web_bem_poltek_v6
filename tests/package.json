@@ -14,7 +14,8 @@
     "e2e:shotdiff": "node e2e/shotdiff.js",
     "e2e:publikasi": "node e2e/publikasi.js",
     "e2e:tahap5": "node e2e/tahap5.js",
-    "e2e:tahap6": "node e2e/tahap6.js"
+    "e2e:tahap6": "node e2e/tahap6.js",
+    "e2e:tahap7": "node e2e/tahap7.js"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

@@ -94,6 +94,13 @@ const Login = () => {
       if (userDocSnap.exists()) {
         const userData = userDocSnap.data();
         ensureOwnDirectoryEntry(user.uid, userData.namaTampilan); // direktori nama: sembuhkan akun lama, tidak memblokir login
+
+        // "Ingat saya": simpan/hapus email untuk SEMUA peran (dulu hanya dilakukan di cabang mahasiswa, jadi admin/master/panitia
+        // tidak pernah diingat emailnya). Password TIDAK pernah disimpan situs: itu tugas pengelola kata sandi browser.
+        try {
+          if (remember) localStorage.setItem('savedEmail', email);
+          else localStorage.removeItem('savedEmail');
+        } catch (e) { /* penyimpanan diblokir: abaikan */ }
         
         // --- LOGIC PENYELARASAN DENGAN USER MANAGEMENT ---
         const role = userData.role_global || 'mahasiswa'; 
@@ -132,10 +139,7 @@ const Login = () => {
             // Tidak perlu menunggu 'isVerifiedStudent' dari Admin jika ingin langsung akses dashboard.
             
             if (user.emailVerified) {
-                 // Simpan session
-                 if (remember) localStorage.setItem('savedEmail', email);
-                 else localStorage.removeItem('savedEmail');
-                 await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+                 // (persistensi sesi sudah ditetapkan sebelum sign-in; email diingat di atas)
                  
                  // ARAHKAN KE DASHBOARD MAHASISWA
                  // Pastikan route '/dashboard-mahasiswa' atau '/' sudah dibuat di App.js
@@ -195,28 +199,32 @@ const Login = () => {
         <form onSubmit={handleLogin} className="login-form">
             
             <div className="form-group">
-                <label className="input-label">Email Pribadi</label>
+                <label className="input-label" htmlFor="login-email">Email Pribadi</label>
                 <div className={`input-wrapper ${loading ? 'disabled' : ''}`}>
                     <Mail size={18} className="input-icon" />
                     <input maxLength={254} 
+                        id="login-email"
+                        name="email"
                         type="email" 
                         placeholder="nama@gmail.com" 
                         value={email} 
                         onChange={(e) => setEmail(e.target.value)} 
                         required 
                         autoComplete="username"
-                        disabled={loading} // Disable saat loading
+                        readOnly={loading} // readOnly (bukan disabled) agar pengelola kata sandi browser tetap menangkap isian saat submit
                     />
                 </div>
             </div>
 
             <div className="form-group">
                 <div className="label-row">
-                    <label className="input-label">Password</label>
+                    <label className="input-label" htmlFor="login-password">Password</label>
                 </div>
                 <div className={`input-wrapper ${loading ? 'disabled' : ''}`}>
                     <Lock size={18} className="input-icon" />
                     <input 
+                        id="login-password"
+                        name="password"
                         type={showPassword ? "text" : "password"} 
                         placeholder="Masukkan password" 
                         value={password} 
@@ -225,7 +233,7 @@ const Login = () => {
                         onClick={checkCapsLock} // Cek saat klik
                         required 
                         autoComplete="current-password"
-                        disabled={loading}
+                        readOnly={loading}
                     />
                     <button type="button" className="toggle-password" onClick={() => setShowPassword(!showPassword)} disabled={loading} aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}>
                         {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}

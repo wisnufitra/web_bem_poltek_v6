@@ -35,7 +35,7 @@ const Beranda = () => {
                 setPageData(prev => ({ ...prev, ...data })); // Timpa default dengan data Firestore
             }
             setIsDataReady(true); // Data sudah masuk, picu animasi
-        }, (error) => { reportSnapshotError(error, 'pages/Beranda'); });
+        }, (error) => { reportSnapshotError(error, 'pages/Beranda'); setIsDataReady(true); /* tampilkan teks bawaan bila gagal */ });
 
         // 2. FETCH EVENT PEMILIHAN
         const qEvents = query(
@@ -102,10 +102,10 @@ const Beranda = () => {
                         <Zap size={16} color="#fbbf24"/> BEM KM Poltek Nuklir
                     </div>
                     <h1 className="b-hero-title fade-in-up" style={{animationDelay: '0.2s'}}>
-                        {pageData.heroTitle}
+                        {isDataReady ? pageData.heroTitle : ' '}
                     </h1>
                     <p className="b-hero-subtitle fade-in-up" style={{animationDelay: '0.3s'}}>
-                        {pageData.heroSubtitle}
+                        {isDataReady ? pageData.heroSubtitle : ' '}
                     </p>
                     
                     <div className="b-hero-actions fade-in-up" style={{animationDelay: '0.4s'}}>

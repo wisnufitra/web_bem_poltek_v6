@@ -214,7 +214,9 @@ const Struktur = () => {
                     <div className="header-icon-box"><Network size={36} strokeWidth={2}/></div>
                     <h1 className="page-title">Struktur Organisasi</h1>
                     <p className="page-subtitle">
-                        {activeKabinet ? `Kenali lebih dekat jajaran pengurus ${activeKabinet.namaKabinet} periode ${activeKabinet.tahunPeriode}.` : 'Pusat informasi jajaran pengurus dan pembina BEM Politeknik Teknologi Nuklir Indonesia.'}
+                        {activeKabinet
+                            ? `Kenali lebih dekat jajaran pengurus ${activeKabinet.namaKabinet} periode ${activeKabinet.tahunPeriode}.`
+                            : (loading ? ' ' : 'Pusat informasi jajaran pengurus dan pembina BEM Politeknik Teknologi Nuklir Indonesia.')}
                     </p>
                 </div>
             </header>
