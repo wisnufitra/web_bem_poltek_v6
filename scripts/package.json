@@ -8,7 +8,9 @@
     "backup:hitung": "node backup-firestore.js --hitung",
     "restore": "node restore-firestore.js",
     "test": "node codec.test.js",
-    "test:roundtrip": "firebase emulators:exec --only firestore --project demo-bem \"node roundtrip.test.js\""
+    "test:roundtrip": "firebase emulators:exec --only firestore --project demo-bem \"node roundtrip.test.js\"",
+    "sync:publikasi": "node sync-publikasi.js",
+    "test:sync": "firebase emulators:exec --only firestore --project demo-bem \"node sync-publikasi.test.js\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0"
