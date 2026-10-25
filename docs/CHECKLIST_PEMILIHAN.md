@@ -19,7 +19,22 @@ Pembaruan langsung: setiap suara yang masuk memperbarui dokumen event, dan **set
 
 Rumus kasar: `baca ≈ pemilih × 70 × 1,5 (muat ulang halaman) + pengunjung publik × 20`. Dengan angka itu, **kuota Spark habis di kisaran 450–700 pemilih daring** dalam sehari.
 
-**Yang disarankan:** beralih sementara ke paket **Blaze** (bayar sesuai pemakaian) *hanya selama pemilihan*, dengan batas anggaran. Kuota gratis tetap sama; biaya di atasnya sekitar US$0,06 per 100.000 baca, jadi 2.000 pemilih ≈ beberapa sen. Langkah: Firebase Console → *Usage and billing* → *Modify plan* → Blaze; lalu *Budgets & alerts* dengan batas mis. US$5 dan peringatan di US$1. Perlu kartu pembayaran; bisa kembali ke Spark sesudahnya.
+### Keputusan untuk pemilihan 200 pemilih (25 Okt 2026): tetap di Spark
+| Komponen | Baca |
+|---|---|
+| Dasar: 200 pemilih × 70 × 1,5 (muat ulang halaman) | ≈ 21.000 |
+| Pembaruan langsung di bilik: 10–20 orang bersamaan × 200 suara | 2.000–4.000 |
+| Panel KPU live + pengunjung publik | 2.000–5.000 |
+| **Perkiraan wajar** | **25.000–35.000** (batas 50.000) |
+| Kasus terburuk: seluruh 200 orang mencoblos serentak dalam hitungan menit | bisa +±20.000 → 45.000–50.000 |
+
+Maka: **Blaze tidak wajib.** Syaratnya:
+1. **Jangan memulai semua pemilih serentak.** Bagi jam pemilihan per angkatan/prodi atau jangan umumkan "mulai jam sekian untuk semua" (serentak adalah satu-satunya hal yang membuat kuota tipis).
+2. **Gladi bersih dan uji coba dilakukan di hari LAIN**, bukan di hari pemilihan (kuota dihitung per hari).
+3. Pantau Firestore → Usage tiap jam. **Bila baca melewati ±30.000 sebelum pemilihan selesai, pindah ke Blaze saat itu juga** (berlaku seketika, tanpa perubahan kode); itu jaring pengaman gratis selama di bawah kuota.
+4. Tidak ada perubahan kode pada alur e-voting (pengurangan baca di Bilik Saya tidak perlu dikerjakan dengan angka ini).
+
+**Opsi bila peserta bertambah atau ingin aman penuh:** beralih sementara ke paket **Blaze** (bayar sesuai pemakaian) *hanya selama pemilihan*, dengan batas anggaran. Kuota gratis tetap sama; biaya di atasnya sekitar US$0,06 per 100.000 baca, jadi 2.000 pemilih ≈ beberapa sen. Langkah: Firebase Console → *Usage and billing* → *Modify plan* → Blaze; lalu *Budgets & alerts* dengan batas mis. US$5 dan peringatan di US$1. Perlu kartu pembayaran; bisa kembali ke Spark sesudahnya.
 
 Pemantauan: Firebase Console → Firestore Database → tab **Usage** (baca/tulis hari ini). Pantau tiap jam saat pemilihan; bila baca melewati ±35.000 sebelum tengah hari, siapkan Blaze segera.
 
