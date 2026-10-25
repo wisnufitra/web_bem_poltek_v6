@@ -529,7 +529,7 @@ const AdminLayout = () => {
         divider: { border: 'none', borderTop: '1px solid #334155', margin: '16px 0' },
         mainContainer: { width: '100%', display: 'flex', flexDirection: 'column' },
         mobileHeader: { display: 'flex', alignItems: 'center', padding: '16px', backgroundColor: '#ffffff', boxShadow: '0 2px 4px rgba(0,0,0,0.1)', color: '#1e293b',paddingTop: '30px', zIndex: 900 },
-        hamburgerButton: { background: 'none', border: 'none', cursor: 'pointer', color: '#1e293b', padding: 0 },
+        hamburgerButton: { background: 'none', border: 'none', cursor: 'pointer', color: '#1e293b', padding: 0, minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginLeft: -8 },
         mobileHeaderText: { marginLeft: '16px', fontSize: '1.1rem', fontWeight: '600' },
         closeButton: { background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', padding: 4, flexShrink: 0 },
         content: { flex: 1, padding: '24px', overflowY: 'auto' },

@@ -101,6 +101,9 @@ const SystemConfig = () => {
                 </div>
             </div>
             <button 
+                role="switch"
+                aria-checked={!!value}
+                aria-label={label}
                 onClick={() => onChange(!value)}
                 style={{
                     ...styles.toggleBtn,

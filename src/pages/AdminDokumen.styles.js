@@ -96,7 +96,7 @@ export const CSS_STYLES = `
     .btn-act-flat.yellow { border-color: #fde68a; color: #d97706;} .btn-act-flat.yellow:hover { background: #d97706; color: white;}
     .btn-act-flat.red { border-color: #fecaca; color: #ef4444;} .btn-act-flat.red:hover { background: #ef4444; color: white;}
     
-    .custom-checkbox { width: 18px; height: 18px; cursor: pointer; accent-color: #2563eb; border-radius: 4px;}
+    .custom-checkbox { width: 24px; height: 24px; cursor: pointer; accent-color: #2563eb; border-radius: 4px;}
 
     .news-table-wrapper { overflow-x: auto; }
     .news-table { width: 100%; border-collapse: collapse; text-align: left; }

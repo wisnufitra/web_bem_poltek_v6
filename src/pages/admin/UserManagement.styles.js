@@ -35,7 +35,7 @@ export const cssStyles = `
     .th-content { display: flex; align-items: center; gap: 8px; }
 
     /* Forms Elements within Table */
-    .custom-checkbox { width: 18px; height: 18px; cursor: pointer; accent-color: #2563eb; }
+    .custom-checkbox { width: 24px; height: 24px; cursor: pointer; accent-color: #2563eb; }
 
     /* Cell Content */
     .user-cell { display: flex; align-items: center; gap: 16px; cursor: pointer; }

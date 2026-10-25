@@ -1,19 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../firebase/firebaseConfig';
-import {
-  collection,
-  query,
-  where,
-  orderBy,
-  limit,
-  onSnapshot,
-  doc,
-  updateDoc,
-  arrayUnion,
-} from 'firebase/firestore';
+import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { Bell, Megaphone, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
-import { reportSnapshotError } from '../utils/snapshotError';
+import { subscribePengumuman } from '../utils/pengumumanFeed';
 import InlineCss from './common/InlineCss';
 import { INLINE_CSS_1 } from './NotificationBell.styles';
 
@@ -38,56 +28,40 @@ const getKategoriConfig = (kategori) => KATEGORI_CONFIG[kategori] || KATEGORI_CO
  * @param {object} profil - object user dari Firestore (minimal: uid, role_global, assignments[], read_pengumuman_bem[])
  */
 const NotificationBell = ({ profil }) => {
-  const [pengumumanList, setPengumumanList] = useState([]);
+  const [rawDocs, setRawDocs] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
 
-  // Subscribe ke pengumuman yang published, filter relevansi target audience di JS.
+  // Langganan pengumuman DIBAGI satu untuk semua lonceng (utils/pengumumanFeed). Penyaringan relevansi dilakukan di sini,
+  // terpisah dari langganan, supaya prop `profil` yang selalu berganti objek tiap render tidak memicu pembacaan ulang Firestore.
+  const hasProfil = !!profil;
   useEffect(() => {
-    if (!profil) {
-      setPengumumanList([]);
-      return;
-    }
+    if (!hasProfil) { setRawDocs([]); return undefined; }
+    return subscribePengumuman(setRawDocs);
+  }, [hasProfil]);
 
-    const q = query(
-      collection(db, 'pengumuman'),
-      where('isPublished', '==', true),
-      orderBy('createdAt', 'desc'),
-      limit(30)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const assignmentIds = (profil.assignments || [])
-        .map((a) => a && a.entity_id)
-        .filter(Boolean);
-
-      const now = Date.now();
-
-      const relevan = snapshot.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((item) => {
-          if (item.expiresAt) {
-            const expiresMs = item.expiresAt.seconds
-              ? item.expiresAt.seconds * 1000
-              : new Date(item.expiresAt).getTime();
-            if (!Number.isNaN(expiresMs) && expiresMs < now) return false;
-          }
-          // 'umum' = publik, 'semua' = alias lama untuk 'mahasiswa' (dipertahankan untuk
-          // dokumen lama) -- keduanya relevan untuk semua user yang login.
-          if (item.targetType === 'umum' || item.targetType === 'semua' || item.targetType === 'mahasiswa') return true;
-          if (item.targetType === 'organisasi') {
-            const targetIds = item.targetEntityIds || (item.targetEntityId ? [item.targetEntityId] : []);
-            return targetIds.some((id) => assignmentIds.includes(id));
-          }
-          return false;
-        });
-
-      setPengumumanList(relevan);
-    }, (error) => { reportSnapshotError(error, 'components/NotificationBell'); });
-
-    return () => unsubscribe();
-  }, [profil]);
+  const assignmentKey = (profil?.assignments || []).map((a) => a && a.entity_id).filter(Boolean).join('|');
+  const pengumumanList = useMemo(() => {
+    const assignmentIds = assignmentKey ? assignmentKey.split('|') : [];
+    const now = Date.now();
+    return rawDocs.filter((item) => {
+      if (item.expiresAt) {
+        const expiresMs = item.expiresAt.seconds
+          ? item.expiresAt.seconds * 1000
+          : new Date(item.expiresAt).getTime();
+        if (!Number.isNaN(expiresMs) && expiresMs < now) return false;
+      }
+      // 'umum' = publik, 'semua' = alias lama untuk 'mahasiswa' (dipertahankan untuk
+      // dokumen lama) -- keduanya relevan untuk semua user yang login.
+      if (item.targetType === 'umum' || item.targetType === 'semua' || item.targetType === 'mahasiswa') return true;
+      if (item.targetType === 'organisasi') {
+        const targetIds = item.targetEntityIds || (item.targetEntityId ? [item.targetEntityId] : []);
+        return targetIds.some((id) => assignmentIds.includes(id));
+      }
+      return false;
+    });
+  }, [rawDocs, assignmentKey]);
 
   // Tutup dropdown saat klik di luar area.
   useEffect(() => {

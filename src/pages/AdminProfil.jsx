@@ -456,7 +456,7 @@ const AdminProfil = () => {
                                         <div className="input-box">
                                             <LockKeyhole className="icon" size={18} />
                                             <input type={showOldPassword ? "text" : "password"} name="oldPassword" value={passwordData.oldPassword} onChange={handlePasswordChange} required placeholder="Ketik sandi yang Anda gunakan untuk login" />
-                                            <button type="button" onClick={() => setShowOldPassword(!showOldPassword)} className="btn-eye">{showOldPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                                            <button type="button" onClick={() => setShowOldPassword(!showOldPassword)} className="btn-eye" aria-label={showOldPassword ? 'Sembunyikan password lama' : 'Tampilkan password lama'}>{showOldPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                                         </div>
                                     </div>
                                     
@@ -466,7 +466,7 @@ const AdminProfil = () => {
                                             <div className="input-box">
                                                 <LockKeyhole className="icon" size={18} />
                                                 <input type={showNewPassword ? "text" : "password"} name="newPassword" value={passwordData.newPassword} onChange={handlePasswordChange} required placeholder="Minimal 6 karakter" />
-                                                <button type="button" onClick={() => setShowNewPassword(!showNewPassword)} className="btn-eye">{showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                                                <button type="button" onClick={() => setShowNewPassword(!showNewPassword)} className="btn-eye" aria-label={showNewPassword ? 'Sembunyikan password baru' : 'Tampilkan password baru'}>{showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                                             </div>
                                             {passwordData.newPassword.length > 0 && <PasswordStrengthBar score={passwordStrength} className="password-strength" textClassName="" />}
                                         </div>
@@ -476,7 +476,7 @@ const AdminProfil = () => {
                                             <div className="input-box">
                                                 <LockKeyhole className="icon" size={18} />
                                                 <input type={showConfirmNewPassword ? "text" : "password"} name="confirmNewPassword" value={passwordData.confirmNewPassword} onChange={handlePasswordChange} required placeholder="Ketik ulang sandi baru" />
-                                                <button type="button" onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)} className="btn-eye">{showConfirmNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                                                <button type="button" onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)} className="btn-eye" aria-label={showConfirmNewPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}>{showConfirmNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                                             </div>
                                             {passwordData.confirmNewPassword && passwordData.newPassword !== passwordData.confirmNewPassword && (
                                                 <span style={{fontSize: '0.75rem', color: '#ef4444', fontWeight: 600, display: 'block', marginTop: '6px'}}>Kata sandi tidak cocok!</span>

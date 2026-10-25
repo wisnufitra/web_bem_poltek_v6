@@ -770,3 +770,5 @@
     background-color: var(--primary-color);
     color: white;
 }
+/* Target sentuh: angka tanggal kalender (dulu 15x15 px) diberi area klik minimal 24x24 px */
+.rbc-date-cell .rbc-button-link { min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }

@@ -21,6 +21,12 @@ Diperbarui **24 Okt 2026**. Semua tahap yang direncanakan (D → 5 → 5B → 4B
 - **Perbandingan piksel** CRA vs Vite: identik (≤0,006%) kecuali `/pinjam-sc` (1,1%, kalender bergantung tanggal)
 - **Bundel utama** 198 kB brotli (233 gzip), `index.html` tanpa skrip/gaya inline
 
+## 2b. Pembaruan 25 Okt 2026 (menjelang pemilihan)
+- **Perbaikan kuota:** lonceng notifikasi dulu terpasang 3× (navbar + 2 di layout admin) dan langganannya dipasang ulang tiap parent render ulang (hingga 30 baca setiap kali). Kini satu langganan bersama (`src/utils/pengumumanFeed.ts`, 3 tes unit).
+- **Aksesibilitas:** 3 tombol ikon terakhir diberi label (lihat-password di Profil, saklar Setting Rakor, tampilan kalender); hamburger admin 44×44 px; kotak centang admin 24 px; angka tanggal kalender SC ≥24 px.
+- **Ditunda sampai SESUDAH pemilihan** (menyentuh kerangka layout yang juga dipakai panel KPU): menyatukan dua bilah atas panel admin.
+- **Baca [`CHECKLIST_PEMILIHAN.md`](CHECKLIST_PEMILIHAN.md):** kuota Spark diperkirakan habis di kisaran 450–700 pemilih daring per hari; disarankan Blaze sementara dengan batas anggaran, dan *code freeze* mulai H-3.
+
 ## 3. Yang masih menjadi tugas Anda (tidak bisa saya kerjakan)
 1. **Fitur WhatsApp (Fonnte) dan tombol AI (Gemini) saat ini tidak berfungsi di produksi.** Sejak kunci dikeluarkan dari klien, keduanya butuh gateway Apps Script: pasang sesuai [`gas/README.md`](../gas/README.md), isi `REACT_APP_GAS_GATEWAY_URL` di `.env.local`, lalu build & deploy ulang.
 2. **Putar (rotasi) kunci Gemini & Fonnte** yang pernah bocor, dan hapus berkas `env` di folder arsip.

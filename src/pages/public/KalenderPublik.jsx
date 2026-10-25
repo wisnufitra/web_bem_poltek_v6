@@ -308,7 +308,7 @@ const KalenderPublik = () => {
                             {listOrg.map(org => <option key={org} value={org}>{org}</option>)}
                         </select>
                         <div className="view-toggle">
-                            <button className={viewMode === 'CALENDAR' ? 'active' : ''} onClick={() => setViewMode('CALENDAR')}><CalendarIcon size={16}/></button>
+                            <button aria-label="Tampilan kalender" className={viewMode === 'CALENDAR' ? 'active' : ''} onClick={() => setViewMode('CALENDAR')}><CalendarIcon size={16}/></button>
                             <button aria-label="Daftar" className={viewMode === 'LIST' ? 'active' : ''} onClick={() => setViewMode('LIST')}><List size={16}/></button>
                         </div>
                     </div>
