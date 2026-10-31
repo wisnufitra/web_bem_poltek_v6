@@ -37,8 +37,12 @@ import { confirmAsync } from '../../utils/notify';
 import { createStyleElement } from '../../utils/cspSafeStyle';
 import { cssStyles } from './UserManagement.styles';
 import { reconcileUserDirectory } from '../../utils/userDirectory';
+import { UNVERIFIED_RETENTION_DAYS } from '../../utils/emailVerification';
 
 const ITEMS_PER_PAGE = 10;
+
+// umur pendaftaran dalam hari (0 bila tanggal tidak tercatat)
+const ageDays = (u) => (u.createdAt && u.createdAt.seconds ? (Date.now() / 1000 - u.createdAt.seconds) / 86400 : 0);
 
 // --- HELPER: DATE PARSER ---
 const parseDate = (dateVal) => {
@@ -89,7 +93,7 @@ const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
                                 {user.isVerifiedStudent ? (
                                     <span className="status-pill verified"><ShieldCheck size={12}/> Verified</span>
                                 ) : (
-                                    <span className="status-pill pending"><ShieldAlert size={12}/> Unverified</span>
+                                    <span className="status-pill pending" title="Belum disetujui admin/KPU sebagai mahasiswa"><ShieldAlert size={12}/> Belum disetujui</span>
                                 )}
                             </div>
                         </div>
@@ -107,6 +111,12 @@ const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
                                 <span>Tanggal Terdaftar</span>
                                 <strong>{parseDate(user.createdAt)}</strong>
                             </div>
+                            {user.verifikasiEmail && (
+                                <div className="meta-row">
+                                    <span>Email verifikasi saat daftar</span>
+                                    <strong>{user.verifikasiEmail.terkirim ? 'Diminta terkirim' : `Gagal dikirim (${user.verifikasiEmail.kode || '-'})`}</strong>
+                                </div>
+                            )}
                             {user.registration_note && (
                                 <div className="meta-row note">
                                     <span>Catatan Pendaftaran</span>
@@ -175,7 +185,8 @@ const UserManagement = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [activeTab, setActiveTab] = useState('Semua');
     const [currentPage, setCurrentPage] = useState(1);
-    const [sortConfig, setSortConfig] = useState({ key: 'namaTampilan', direction: 'asc' });
+    // Pendaftar baru tampil paling atas (dulu A-Z, sehingga pendaftar baru tersebar di antara ratusan nama)
+    const [sortConfig, setSortConfig] = useState({ key: 'createdAt', direction: 'desc' });
     const [toast, setToast] = useState(null);
     const [confirmModal, setConfirmModal] = useState(null);
 
@@ -280,10 +291,14 @@ const UserManagement = () => {
         }
     };
 
+    const pendingCount = useMemo(() => users.filter(u => u.role_global === 'mahasiswa' && !u.isVerifiedStudent).length, [users]);
+
     const processedUsers = useMemo(() => {
         let result = users;
         
-        if (activeTab === 'Pending') result = result.filter(u => u.role_global === 'mahasiswa' && u.registration_note);
+        // Pending = semua mahasiswa yang belum disetujui admin/KPU. Dulu hanya yang mengisi "Catatan Kepengurusan" (kolom opsional),
+        // sehingga mayoritas pendaftar baru tidak pernah muncul di tab ini.
+        if (activeTab === 'Pending') result = result.filter(u => u.role_global === 'mahasiswa' && !u.isVerifiedStudent);
         else if (activeTab === 'Admin') result = result.filter(u => u.role_global === 'admin');
         else if (activeTab !== 'Semua') result = result.filter(u => u.assignments?.some(a => a.type === activeTab.toLowerCase()));
 
@@ -296,7 +311,12 @@ const UserManagement = () => {
             );
         }
 
-        result.sort((a, b) => {
+        result = [...result].sort((a, b) => {
+            if (sortConfig.key === 'createdAt') {   // Timestamp Firestore: bandingkan detik, bukan teks
+                const ta = (a.createdAt && (a.createdAt.seconds ?? Date.parse(a.createdAt) / 1000)) || 0;
+                const tb = (b.createdAt && (b.createdAt.seconds ?? Date.parse(b.createdAt) / 1000)) || 0;
+                return sortConfig.direction === 'asc' ? ta - tb : tb - ta;
+            }
             const valA = (a[sortConfig.key] || '').toString().toLowerCase();
             const valB = (b[sortConfig.key] || '').toString().toLowerCase();
             if (valA < valB) return sortConfig.direction === 'asc' ? -1 : 1;
@@ -445,8 +465,9 @@ const UserManagement = () => {
     const handleDeleteUser = async () => {
         try {
             await deleteDoc(doc(db, 'users', confirmModal.userId));
+            try { await deleteDoc(doc(db, 'users_directory', confirmModal.userId)); } catch (dirError) { /* direktori nama: bukan jalur kritis */ }
             setUsers(prev => prev.filter(u => u.id !== confirmModal.userId));
-            showToast("User dihapus");
+            showToast("Profil dihapus (akun login tetap ada di Authentication)");
             setConfirmModal(null);
         } catch (e) { showToast("Gagal hapus user", "error"); }
     };
@@ -457,7 +478,7 @@ const UserManagement = () => {
     };
 
     const handleManualVerify = async (user) => {
-        if (!await confirmAsync(`Verifikasi akun ${user.namaTampilan} secara manual? User akan diizinkan login ke sistem.`)) return;
+        if (!await confirmAsync(`Setujui ${user.namaTampilan} sebagai mahasiswa terverifikasi? Mahasiswa ini akan mendapat akses penuh ke dashboard dan dapat masuk DPT/hak pilih. Ini TIDAK memverifikasi email-nya (itu dilakukan mahasiswa sendiri lewat tautan di email).`)) return;
         try {
             await updateDoc(doc(db, 'users', user.id), { isVerifiedStudent: true });
             setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isVerifiedStudent: true } : u));
@@ -510,12 +531,23 @@ const UserManagement = () => {
                     <div className="tabs-wrapper">
                         {['Semua', 'Pending', 'Admin', 'Eksekutif', 'Legislatif', 'Yudikatif', 'UKM', 'HIMA'].map(tab => (
                             <button key={tab} className={`tab-pill ${activeTab === tab ? 'active' : ''}`} onClick={() => {setActiveTab(tab); setCurrentPage(1);}}>
-                                {tab}
+                                {tab}{tab === 'Pending' && pendingCount > 0 ? ` (${pendingCount})` : ''}
                             </button>
                         ))}
                     </div>
                 </div>
             </div>
+
+            {activeTab === 'Pending' && (
+                <div className="controls-card" data-testid="pending-help" style={{ fontSize: '0.85rem', lineHeight: 1.6, color: '#334155' }}>
+                    <strong>Cara memakai tab ini.</strong> Berisi mahasiswa yang belum Anda setujui. Ada <em>dua</em> hal terpisah:
+                    <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                        <li><strong>Email terverifikasi</strong>: dilakukan mahasiswa sendiri lewat tautan di email. Halaman ini tidak bisa melihatnya (hanya Firebase Authentication yang tahu). Mahasiswa yang emailnya belum terverifikasi tidak bisa login; mereka punya tombol <em>Kirim ulang email verifikasi</em> di halaman Login.</li>
+                        <li><strong>Disetujui</strong> (tombol centang hijau): Anda mengesahkan bahwa ia mahasiswa sah (cocokkan NIM/nama). Setelah itu ia mendapat akses penuh dan masuk daftar pemilih.</li>
+                    </ul>
+                    Email gagal sampai ke banyak orang? Pakai <code>scripts/auth-email-status.js</code> (lihat status per akun, cetak tautan verifikasi untuk dikirim lewat WhatsApp). Akun yang tidak pernah diverifikasi dibersihkan dengan <code>scripts/auth-cleanup-unverified.js</code> (±{UNVERIFIED_RETENTION_DAYS} hari).
+                </div>
+            )}
 
             {/* BULK FLOATING BAR */}
             {selectedIds.size > 0 && (
@@ -553,7 +585,7 @@ const UserManagement = () => {
                                             </div>
                                             <div className="user-info-group">
                                                 <div className="name">{user.namaTampilan}</div>
-                                                <div className="meta">{user.nim || 'NIM Kosong'} &bull; {user.email}</div>
+                                                <div className="meta">{user.nim || 'NIM Kosong'} &bull; {user.email} &bull; daftar {parseDate(user.createdAt)}</div>
                                             </div>
                                         </div>
                                     </td>
@@ -562,7 +594,13 @@ const UserManagement = () => {
                                             <span className={`badge ${user.role_global}`}>{user.role_global}</span>
                                             
                                             {!user.isVerifiedStudent && user.role_global === 'mahasiswa' && (
-                                                <span className="badge-warning"><ShieldAlert size={10}/> Belum Diverifikasi</span>
+                                                <span className="badge-warning" title="Belum disetujui admin/KPU sebagai mahasiswa (terpisah dari verifikasi email)"><ShieldAlert size={10}/> Belum disetujui</span>
+                                            )}
+                                            {!user.isVerifiedStudent && user.role_global === 'mahasiswa' && ageDays(user) > UNVERIFIED_RETENTION_DAYS && (
+                                                <span className="badge-warning" title={`Terdaftar lebih dari ${UNVERIFIED_RETENTION_DAYS} hari tetapi belum disetujui. Bila emailnya tidak pernah diverifikasi, akun ini kandidat dibersihkan (scripts/auth-cleanup-unverified.js).`}><Calendar size={10}/> &gt;{UNVERIFIED_RETENTION_DAYS} hari</span>
+                                            )}
+                                            {user.verifikasiEmail && user.verifikasiEmail.terkirim === false && (
+                                                <span className="badge-warning" title={`Browser pendaftar gagal mengirim email verifikasi (${user.verifikasiEmail.kode || 'tanpa kode'}). Minta mahasiswa memakai "Kirim ulang email verifikasi" di halaman Login.`}><Mail size={10}/> Email gagal dikirim</span>
                                             )}
 
                                             {user.registration_note && (
@@ -762,7 +800,9 @@ const UserManagement = () => {
                 open={!!confirmModal}
                 title="Hapus Pengguna Permanen?"
                 message={confirmModal && (
-                    <>Anda yakin ingin menghapus akun <strong>{confirmModal.name}</strong>? Tindakan ini tidak dapat dibatalkan dan seluruh akses login pengguna ini akan hilang selamanya.</>
+                    <>Hapus profil <strong>{confirmModal.name}</strong> (nama, NIM, jabatan, status persetujuan)? Tindakan ini tidak dapat dibatalkan.
+                        <br /><br />Catatan: <strong>akun login (email + password) tetap ada</strong> di Firebase Authentication, jadi email itu <em>belum bebas</em> dipakai mendaftar baru. Bila mahasiswa ini login lagi, ia diminta mendaftar ulang dengan email dan password yang sama untuk membuat profilnya kembali.
+                        Untuk membebaskan email sepenuhnya, hapus juga akunnya di Firebase Console &rarr; Authentication, atau pakai skrip <code>scripts/auth-cleanup-unverified.js</code>.</>
                 )}
                 confirmLabel="Ya, Hapus Sekarang"
                 cancelLabel="Batalkan"

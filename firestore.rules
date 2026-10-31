@@ -377,6 +377,14 @@ service cloud.firestore {
                     && (isMaster() || isPanitiaForEvent(request.resource.data.eventId));
 
       allow delete: if isMaster();
+      // Pembatalan pendaftaran oleh pemiliknya sendiri (31 Okt 2026): mahasiswa yang BELUM disetujui admin/KPU, tanpa jabatan apa pun,
+      // boleh menghapus profilnya sendiri agar bisa mendaftar ulang dengan data/email yang benar (mis. salah ketik email, email
+      // verifikasi tak kunjung sampai). Mahasiswa yang sudah disetujui (sudah mungkin masuk DPT), pemegang jabatan, panitia,
+      // petugas, dan peserta poster TIDAK bisa lewat jalur ini; penghapusan mereka tetap hanya oleh Master.
+      allow delete: if request.auth != null && request.auth.uid == userId
+                    && resource.data.get('role_global', '') == 'mahasiswa'
+                    && resource.data.get('isVerifiedStudent', false) == false
+                    && resource.data.get('assignments', []).size() == 0;
       // Panitia boleh mencabut (menghapus dokumen) akun petugas event-nya -- akun Auth-nya jadi
       // tidak punya hak apa pun begitu dokumen ini hilang.
       allow delete: if resource.data.get('role', '') == 'petugas' && isPanitiaForEvent(resource.data.eventId);

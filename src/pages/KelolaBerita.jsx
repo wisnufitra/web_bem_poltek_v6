@@ -491,7 +491,7 @@ const KelolaBerita = () => {
                             <div className="wa-body">
                                 <strong>{state.judul || 'Judul Berita Akan Tampil Di Sini'}</strong>
                                 <p>{state.deskripsi ? state.deskripsi.substring(0, 60) + '...' : 'Ringkasan artikel...'}</p>
-                                <span>bempolteknuklir.online</span>
+                                <span>bem-poltek.web.app</span>
                             </div>
                         </div>
                     </div>

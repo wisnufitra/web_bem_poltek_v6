@@ -43,7 +43,7 @@ const QrCodeModal = ({ data, onClose }) => {
         return null;
     }
 
-    const url = `https://bempolteknuklir.online/keterbukaan-informasi/inventaris/${data.id}`;
+    const url = `https://bem-poltek.web.app/keterbukaan-informasi/inventaris/${data.id}`; // alamat tetap (kode QR dicetak): domain lama bempolteknuklir.online sudah mati
     const assetName = data.namaAset;
     const downloadDate = new Date().toLocaleDateString('id-ID', {
         year: 'numeric', month: 'long', day: 'numeric'

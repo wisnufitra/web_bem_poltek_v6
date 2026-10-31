@@ -10,7 +10,11 @@
     "test": "node codec.test.js",
     "test:roundtrip": "firebase emulators:exec --only firestore --project demo-bem \"node roundtrip.test.js\"",
     "sync:publikasi": "node sync-publikasi.js",
-    "test:sync": "firebase emulators:exec --only firestore --project demo-bem \"node sync-publikasi.test.js\""
+    "test:sync": "firebase emulators:exec --only firestore --project demo-bem \"node sync-publikasi.test.js\"",
+    "auth:status": "node auth-email-status.js",
+    "test:auth": "firebase emulators:exec --config ../tests/e2e/firebase.json --only auth --project demo-bem \"node auth-email-status.test.js\"",
+    "auth:cleanup": "node auth-cleanup-unverified.js",
+    "test:cleanup": "firebase emulators:exec --config ../tests/e2e/firebase.json --only auth,firestore --project demo-bem \"node auth-cleanup-unverified.test.js\""
   },
   "dependencies": {
     "firebase-admin": "^13.0.0"

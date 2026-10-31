@@ -1,301 +1,479 @@
-import React, { useState, useEffect } from 'react';
-import { validatePassword } from '../utils/passwordPolicy';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
+import {
+    createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, setPersistence, browserSessionPersistence, updateProfile,
+    sendPasswordResetEmail,
+} from 'firebase/auth';
+import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebaseConfig';
-import { createUserWithEmailAndPassword, sendEmailVerification, signOut } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 
-// Import Icons dari Lucide React
-import { 
-    Eye, EyeOff, User, Hash, Mail, Lock, 
-    FileText, AlertCircle, CheckCircle2, ChevronRight, GraduationCap
-} from 'lucide-react'; 
+import {
+    Eye, EyeOff, User, Hash, Mail, Lock, FileText, AlertCircle, CheckCircle2, Circle, ChevronRight, GraduationCap, Loader2, TriangleAlert, Info,
+} from 'lucide-react';
 
 import LogoBEM from '../assets/logo-bempoltek.png';
 import { createStyleElement } from '../utils/cspSafeStyle';
 import PasswordStrengthBar from '../components/PasswordStrengthBar';
+import RegisterVerifyPanel from './RegisterVerifyPanel';
 import { CSS_STYLES } from './Register.styles';
 import { writeDirectoryEntry } from '../utils/userDirectory';
+import { broadcastAuthChange } from '../utils/authSync';
+import {
+    normalizeEmail, suggestEmail, isCampusMailDomain, describeAuthError, sendVerification, startCooldown, maskEmail,
+    resendQuota, recordSend, registrationQuota, recordRegistration, formatWait, cooldownRemaining,
+    REGISTER_LIMIT_PER_HOUR, UNVERIFIED_RETENTION_DAYS,
+} from '../utils/emailVerification';
+import {
+    FIELD_ORDER, cleanName, cleanNim, validateField, validateRegistration, firstInvalidField, passwordChecks,
+} from '../utils/registerValidation';
 
+const DRAFT_KEY = 'bem:registerDraft';
+const PRODI_SUGGESTIONS = ['Teknokimia Nuklir', 'Elektronika Instrumentasi', 'Elektro Mekanika'];
+
+// Draf isian (TANPA password) bertahan saat halaman dimuat ulang/ponsel berpindah aplikasi untuk membuka email.
+const loadDraft = () => {
+    try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}') || {}; } catch (e) { return {}; }
+};
+const saveDraft = (d) => { try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch (e) { /* abaikan */ } };
+const clearDraft = () => { try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) { /* abaikan */ } };
+
+// Jeda sebelum "Kirim ulang" boleh ditekan: 60 dtk bila email baru saja terkirim, 120 dtk bila kena batas laju; bila gagal karena
+// sebab lain, pengguna boleh langsung mencoba lagi.
+const startSendCooldown = (email, sent) => {
+    if (sent && sent.ok) startCooldown(email);
+    else if (sent && sent.code === 'auth/too-many-requests') startCooldown(email, 120);
+};
+
+const buildProfile = (user, c, sent) => ({
+    uid: user.uid,
+    namaTampilan: c.nama,
+    email: user.email,
+    nim: c.nim,
+    prodi: c.prodi,
+    programStudi: c.prodi, // kompatibilitas
+    instagram: '',
+    linkedin: '',
+    role_global: 'mahasiswa',
+    registration_note: c.catatan,
+    assignments: [],
+    foto: '',
+    isVerifiedStudent: false, // persetujuan admin/KPU (terpisah dari verifikasi email)
+    // Hasil pengiriman email verifikasi dari browser pendaftar: membantu admin membedakan "email gagal dikirim" dari "terkirim tapi tidak terbaca".
+    verifikasiEmail: { terkirim: !!(sent && sent.ok), kode: sent && !sent.ok ? sent.code : null, at: serverTimestamp() },
+    createdAt: serverTimestamp(),
+});
+
+const Field = ({ id, label, error, hint, children }) => (
+    <div className={`field ${error ? 'has-error' : ''}`}>
+        <label htmlFor={id} className="field-label">{label}</label>
+        {children}
+        {error ? <div className="field-error" id={`${id}-err`} role="alert"><AlertCircle size={13} /> {error}</div>
+            : hint ? <div className="field-hint" id={`${id}-hint`}>{hint}</div> : null}
+    </div>
+);
 
 const Register = () => {
     const navigate = useNavigate();
-    
-    // State
-    const [nama, setNama] = useState('');
-    const [nim, setNim] = useState('');
-    const [prodi, setProdi] = useState(''); // NEW: State untuk Program Studi
-    const [email, setEmail] = useState('');
-    const [catatan, setCatatan] = useState('');
+    const location = useLocation();
+    const draft = useRef(loadDraft()).current;
+
+    const [nama, setNama] = useState(draft.nama || '');
+    const [nim, setNim] = useState(draft.nim || '');
+    const [prodi, setProdi] = useState(draft.prodi || '');
+    const [email, setEmail] = useState(draft.email || '');
+    const [catatan, setCatatan] = useState(draft.catatan || '');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
-    
+    const [termsAccepted, setTermsAccepted] = useState(false);
+
+    const [touched, setTouched] = useState({});
+    const [fieldErrors, setFieldErrors] = useState({});
     const [error, setError] = useState('');
+    const [existing, setExisting] = useState(null); // 'verified' | 'other' : email sudah terdaftar
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-    const [passwordStrength, setPasswordStrength] = useState(0);
-    const [termsAccepted, setTermsAccepted] = useState(false);
+    const [capsLock, setCapsLock] = useState(false);
+    const [reg, setReg] = useState(null); // { user, email, sent, recovered } -> layar "cek email"
+    const [notice, setNotice] = useState((location.state && location.state.notice) || '');
+    const [resetState, setResetState] = useState({ busy: false, done: false, error: '' });
+    const [signedInAs, setSignedInAs] = useState(null);
+    const submitting = useRef(false);
 
-    // Efek Samping: Hitung Kekuatan Password
-    useEffect(() => {
-        let score = 0;
-        if (password.length > 5) score += 20;
-        if (password.length > 8) score += 20;
-        if (/\d/.test(password)) score += 20;
-        if (/[A-Z]/.test(password)) score += 20;
-        if (/[^A-Za-z0-9]/.test(password)) score += 20;
-        setPasswordStrength(score > 100 ? 100 : score);
-    }, [password]);
+    const input = { nama, nim, prodi, email, password, confirmPassword, terms: termsAccepted };
+    const passwordStrength = Math.min(100, (password.length > 5 ? 20 : 0) + (password.length > 8 ? 20 : 0) + (/\d/.test(password) ? 20 : 0)
+        + (/[A-Z]/.test(password) ? 20 : 0) + (/[^A-Za-z0-9]/.test(password) ? 20 : 0));
+    const emailSuggestion = touched.email ? suggestEmail(email) : null;
 
-    // Efek Samping: Inject CSS
     useEffect(() => {
         const styleElement = createStyleElement();
         styleElement.innerHTML = CSS_STYLES;
         document.head.appendChild(styleElement);
-        return () => {
-            document.head.removeChild(styleElement);
-        };
+        return () => { document.head.removeChild(styleElement); };
     }, []);
+
+    useEffect(() => { saveDraft({ nama, nim, prodi, email, catatan }); }, [nama, nim, prodi, email, catatan]);
+
+    // Orang yang sudah masuk tidak perlu (dan tidak boleh tanpa sengaja) membuat akun lain di tab yang sama.
+    useEffect(() => {
+        let cancelled = false;
+        (auth.authStateReady ? auth.authStateReady() : Promise.resolve()).then(() => {
+            if (!cancelled && auth.currentUser) setSignedInAs(auth.currentUser.email || 'akun ini');
+        }).catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+
+    const blur = (field) => {
+        setTouched((t) => ({ ...t, [field]: true }));
+        const m = validateField(field, input);
+        setFieldErrors((e) => { const n = { ...e }; if (m) n[field] = m; else delete n[field]; return n; });
+    };
+    // Setelah sekali ditandai salah, koreksi diperiksa langsung saat mengetik
+    const liveClear = (field, nextInput) => {
+        if (!fieldErrors[field] && !(field === 'password' && touched.confirmPassword)) return;
+        const m = validateField(field, nextInput);
+        setFieldErrors((e) => { const n = { ...e }; if (m) n[field] = m; else delete n[field]; return n; });
+        if (field === 'password' && touched.confirmPassword) {
+            const cm = validateField('confirmPassword', nextInput);
+            setFieldErrors((e) => { const n = { ...e }; if (cm) n.confirmPassword = cm; else delete n.confirmPassword; return n; });
+        }
+    };
+    const setters = {
+        nama: (v) => { setNama(v); liveClear('nama', { ...input, nama: v }); },
+        nim: (v) => { setNim(v); liveClear('nim', { ...input, nim: v }); },
+        prodi: (v) => { setProdi(v); liveClear('prodi', { ...input, prodi: v }); },
+        email: (v) => { setEmail(v); setExisting(null); setResetState({ busy: false, done: false, error: '' }); liveClear('email', { ...input, email: v }); },
+        password: (v) => { setPassword(v); liveClear('password', { ...input, password: v }); },
+        confirmPassword: (v) => { setConfirmPassword(v); liveClear('confirmPassword', { ...input, confirmPassword: v }); },
+    };
+    const checkCaps = (ev) => setCapsLock(!!(ev.getModifierState && ev.getModifierState('CapsLock')));
+
+    // Membuat dokumen profil. Bila gagal, akun Auth yang baru dibuat dihapus agar email tidak "terkunci" tanpa profil.
+    // `rollback=false` untuk akun LAMA yang profilnya hilang (dipulihkan): kegagalan tidak boleh menghapus akun yang sudah ada.
+    const createProfileOrRollback = async (user, clean, sent, rollback = true) => {
+        try {
+            await setDoc(doc(db, 'users', user.uid), buildProfile(user, clean, sent));
+            await writeDirectoryEntry(user.uid, clean.nama);
+        } catch (profileError) {
+            console.error('Gagal membuat profil Firestore' + (rollback ? ', menghapus akun Auth yang orphan:' : ':'), profileError);
+            if (rollback) { try { await user.delete(); } catch (deleteError) { console.error('Gagal menghapus akun Auth orphan:', deleteError); } }
+            throw profileError;
+        }
+    };
+
+    // Email sudah dipakai: bila password yang diketik cocok dan akunnya belum terverifikasi, ini orang yang sama yang belum menerima
+    // email. Pulihkan (kirim ulang) alih-alih menolaknya dengan jalan buntu.
+    const recoverExistingAccount = async (clean) => {
+        try {
+            const cred = await signInWithEmailAndPassword(auth, clean.email, password);
+            const u = cred.user;
+            // Akun login ada tetapi profilnya hilang (dihapus admin / pendaftaran terputus): buat lagi dari isian ini, tanpa menghapus akun.
+            const profileSnap = await getDoc(doc(db, 'users', u.uid));
+            const healed = !profileSnap.exists();
+            if (healed) await createProfileOrRollback(u, clean, null, false);
+            if (u.emailVerified) {
+                await signOut(auth);
+                if (healed) {
+                    clearDraft();
+                    navigate('/login', { state: { successMessage: 'Profil akun Anda sudah dipulihkan. Silakan masuk. (Status persetujuan mahasiswa perlu diproses ulang oleh admin.)', prefillEmail: clean.email } });
+                    return;
+                }
+                setExisting('verified');
+                setError('Email ini sudah terdaftar dan sudah terverifikasi.');
+                return;
+            }
+            // batas kirim per jam berlaku juga di jalur ini (kalau habis, jangan memicu pengiriman lagi)
+            const sent = resendQuota(clean.email).remaining > 0 ? await sendVerification(u) : { ok: false, code: 'auth/too-many-requests' };
+            if (sent.ok) recordSend(clean.email);
+            startSendCooldown(clean.email, sent);
+            clearDraft();
+            setReg({ user: u, email: clean.email, sent, recovered: true });
+        } catch (e) {
+            try { await signOut(auth); } catch (e2) { /* abaikan */ }
+            if (e && (e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password')) {
+                setExisting('other');
+                setError('Email ini sudah terdaftar dengan password yang berbeda.');
+            } else {
+                setError(describeAuthError(e).message);
+            }
+        }
+    };
+
+    // Email terdaftar atas nama orang lain/dengan password yang tak diingat: pemilik KOTAK MASUK email itulah yang berhak, jadi bukti
+    // kepemilikan dilakukan lewat tautan atur ulang password (bukan lewat penghapusan oleh pihak lain). Ini juga yang mencegah seseorang
+    // "mengunci" email orang lain dengan mendaftar lebih dulu.
+    const handleSendReset = async () => {
+        const target = normalizeEmail(email);
+        const wait = cooldownRemaining('reset:' + target);
+        if (wait > 0) return setResetState({ busy: false, done: false, error: `Tunggu ${wait} detik sebelum meminta tautan lagi.` });
+        setResetState({ busy: true, done: false, error: '' });
+        try {
+            await sendPasswordResetEmail(auth, target);
+            startCooldown('reset:' + target);
+            setResetState({ busy: false, done: true, error: '' });
+        } catch (e) {
+            setResetState({ busy: false, done: false, error: describeAuthError(e).message });
+        }
+    };
 
     const handleRegister = async (e) => {
         e.preventDefault();
-        
-        const pwError = validatePassword(password);
-        if (pwError) return setError(pwError);
-        if (password !== confirmPassword) return setError('Password konfirmasi tidak cocok.');
-        if (!termsAccepted) return setError('Anda harus menyetujui syarat & ketentuan.');
-        if (nim.length < 5) return setError('Format NIM tidak valid.');
-        if (!prodi.trim()) return setError('Program Studi wajib diisi.');
+        if (submitting.current) return;
 
-        setLoading(true);
-        setError('');
+        const errors = validateRegistration(input);
+        setTouched(Object.fromEntries(FIELD_ORDER.map((f) => [f, true])));
+        setFieldErrors(errors);
+        const first = firstInvalidField(errors);
+        if (first) {
+            setError('Beberapa isian belum benar. Periksa kolom yang ditandai merah.');
+            const el = document.getElementById(`reg-${first}`);
+            if (el && el.focus) el.focus();
+            return;
+        }
 
+        const clean = {
+            nama: cleanName(nama), nim: cleanNim(nim), prodi: cleanName(prodi), email: normalizeEmail(email), catatan: catatan.trim().slice(0, 500),
+        };
+        // Rem ringan per browser (salah-klik, spam ringan). Perlindungan sebenarnya ada di sisi server (batas Firebase per IP).
+        const regQuota = registrationQuota();
+        if (regQuota.remaining === 0) {
+            setError(`Dari browser ini sudah dibuat ${REGISTER_LIMIT_PER_HOUR} akun dalam 1 jam terakhir. Tunggu ${formatWait(regQuota.resetInSec)} lalu coba lagi, atau hubungi admin BEM bila Anda membantu banyak orang mendaftar.`);
+            return;
+        }
+        submitting.current = true;
+        setLoading(true); setError(''); setExisting(null); setNotice('');
+        let keepSession = false;
         try {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            const user = userCredential.user;
-
-            // PERBAIKAN (audit menyeluruh 2026-07-30): setDoc di bawah ini bisa gagal secara
-            // independen dari createUserWithEmailAndPassword di atas (mis. error jaringan/Firestore
-            // sesaat) -- kalau itu terjadi, akun Auth di atas SUDAH terlanjur dibuat tapi tanpa
-            // profil Firestore, membuat user terjebak permanen (re-register dengan email yang sama
-            // selalu gagal "auth/email-already-in-use", Login.js selalu bilang "data pengguna tidak
-            // ditemukan", tanpa jalan keluar self-service). Maka setDoc dibungkus try/catch khusus:
-            // kalau gagal, hapus dulu akun Auth yang baru dibuat (bebaskan lagi email itu) sebelum
-            // melempar error ke catch block utama, supaya user tinggal coba daftar ulang.
+            // Sesi pendaftaran hanya hidup di tab ini (hilang saat tab ditutup)
+            await setPersistence(auth, browserSessionPersistence);
+            let user;
             try {
-                // Struktur Data Firestore Tersinkronisasi dengan Profil & Dashboard
-                await setDoc(doc(db, 'users', user.uid), {
-                    uid: user.uid,
-                    namaTampilan: nama,
-                    email: user.email,
-                    nim: nim,
-                    prodi: prodi, // TERSINKRONISASI
-                    programStudi: prodi, // Backup compatibility
-                    instagram: '', // Siapkan field kosong agar rapi di DB
-                    linkedin: '', // Siapkan field kosong agar rapi di DB
-                    role_global: 'mahasiswa',
-                    registration_note: catatan,
-                    assignments: [],
-                    foto: '',
-                    isVerifiedStudent: false, // Menunggu persetujuan admin jika butuh
-                    createdAt: serverTimestamp()
-                });
-                writeDirectoryEntry(user.uid, nama); // direktori nama (tidak memblokir pendaftaran)
-            } catch (profileError) {
-                console.error("Gagal membuat profil Firestore, menghapus akun Auth yang orphan:", profileError);
-                try {
-                    await user.delete();
-                } catch (deleteError) {
-                    console.error("Gagal menghapus akun Auth orphan:", deleteError);
-                }
-                throw profileError;
+                user = (await createUserWithEmailAndPassword(auth, clean.email, password)).user;
+            } catch (createError) {
+                if (createError && createError.code === 'auth/email-already-in-use') { await recoverExistingAccount(clean); keepSession = true; return; }
+                throw createError;
             }
 
-            await sendEmailVerification(user);
-            await signOut(auth);
-
-            navigate('/login', {
-                state: {
-                    successMessage: 'Registrasi Berhasil! Silakan cek email untuk verifikasi akun Anda.'
-                }
-            });
-
-        } catch (error) {
-            console.error("Register Error:", error);
-            if (error.code === 'auth/email-already-in-use') setError('Email ini sudah terdaftar di sistem.');
-            else if (error.code === 'auth/weak-password') setError('Password terlalu lemah. Gunakan kombinasi huruf dan angka.');
-            else setError('Gagal mendaftar. Silakan coba lagi nanti.');
+            // Kirim email DULU lalu catat hasilnya di profil. Kegagalan kirim TIDAK menggagalkan pendaftaran: akun sudah sah dan
+            // layar berikutnya menawarkan "Kirim ulang email".
+            // Nama dipakai template email Firebase ("Hello %DISPLAY_NAME%"); tanpa ini sapaan di email kosong. Tidak memblokir pendaftaran.
+            try { await updateProfile(user, { displayName: clean.nama }); } catch (nameError) { console.warn('displayName tidak diset:', nameError && nameError.code); }
+            const sent = await sendVerification(user);
+            await createProfileOrRollback(user, clean, sent);
+            recordRegistration();
+            if (sent.ok) recordSend(clean.email);
+            startSendCooldown(clean.email, sent);
+            clearDraft();
+            keepSession = true;
+            setReg({ user, email: clean.email, sent, recovered: false });
+        } catch (err) {
+            console.error('Register Error:', err);
+            const fromAuth = err && typeof err.code === 'string' && err.code.startsWith('auth/');
+            setError(fromAuth ? describeAuthError(err).message
+                : 'Data pendaftaran belum berhasil disimpan, jadi akun belum dibuat. Silakan coba lagi dalam beberapa saat.');
         } finally {
+            if (!keepSession) { try { await signOut(auth); } catch (e2) { /* abaikan */ } }
+            submitting.current = false;
             setLoading(false);
         }
     };
 
+    if (reg) {
+        return (
+            <div className="register-page">
+                <div className="register-card">
+                    <div className="card-header"><img src={LogoBEM} alt="Logo BEM" className="logo" /></div>
+                    <RegisterVerifyPanel user={reg.user} email={reg.email} initialSend={reg.sent} recovered={reg.recovered} onNavigate={navigate}
+                        onRestart={(msg) => { setReg(null); setNotice(msg); setError(''); setExisting(null); setResetState({ busy: false, done: false, error: '' }); }} />
+                </div>
+            </div>
+        );
+    }
+
+    if (signedInAs) {
+        return (
+            <div className="register-page">
+                <div className="register-card" data-testid="register-signed-in">
+                    <div className="card-header">
+                        <img src={LogoBEM} alt="Logo BEM" className="logo" />
+                        <h1>Anda sudah masuk</h1>
+                        <p>Anda masuk sebagai <strong>{signedInAs}</strong>. Untuk membuat akun baru, keluar dulu dari akun ini.</p>
+                    </div>
+                    <div className="verify-actions">
+                        <button type="button" className="submit-btn" onClick={() => navigate('/admin')}>Ke dashboard</button>
+                        <button type="button" className="btn-secondary" onClick={() => signOut(auth).then(() => { broadcastAuthChange('logout'); setSignedInAs(null); })}>Keluar dan daftar akun baru</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    const err = (f) => (touched[f] ? fieldErrors[f] : undefined);
+    const pwChecks = passwordChecks(password);
+    const passwordsMatch = confirmPassword.length > 0 && confirmPassword === password;
+
     return (
         <div className="register-page">
             <div className="register-card">
-                
-                {/* Header Section */}
                 <div className="card-header">
                     <img src={LogoBEM} alt="Logo BEM" className="logo" />
                     <h1>Bergabung dengan KM Poltek Nuklir</h1>
                     <p>Satu akun untuk seluruh akses layanan kemahasiswaan.</p>
                 </div>
 
-                {/* Error Alert */}
+                {notice && (
+                    <div className="alert-box success" role="status" data-testid="register-notice"><CheckCircle2 size={18} /><span>{notice}</span></div>
+                )}
+
                 {error && (
-                    <div className="alert-box error">
+                    <div className="alert-box error" role="alert" data-testid="register-error">
                         <AlertCircle size={18} />
-                        <span>{error}</span>
+                        <div>
+                            <span>{error}</span>
+                            {existing === 'verified' && (
+                                <div className="alert-links"><Link to="/login">Masuk ke akun ini</Link> · <Link to="/forgot-password">Lupa password</Link></div>
+                            )}
+                            {existing === 'other' && (
+                                <div className="alert-links">
+                                    Jika itu akun Anda: <Link to="/login">Masuk</Link> (bila belum menerima email verifikasi, tekan <em>Kirim ulang email verifikasi</em> di halaman itu).
+                                    Jika bukan, daftar dengan email lain.
+                                    <div className="reset-box" data-testid="register-reset-box">
+                                        {resetState.done
+                                            ? <span role="status" data-testid="register-reset-done">Tautan atur ulang password dikirim ke {maskEmail(normalizeEmail(email))} (bila email itu terdaftar). Klik tautannya, buat password baru, lalu masuk. Cek juga folder Spam.</span>
+                                            : <>Lupa password yang dulu dibuat, atau email salah/orang lain yang mendaftar duluan? <strong>Buktikan kepemilikan email</strong> dengan tautan atur ulang password: hanya pemilik kotak masuk email itu yang bisa memakainya.
+                                                <div><button type="button" onClick={handleSendReset} disabled={resetState.busy}>{resetState.busy ? 'Mengirim…' : 'Kirim tautan atur ulang password'}</button></div>
+                                            </>}
+                                        {resetState.error && <div role="alert" style={{ marginTop: 6 }}>{resetState.error}</div>}
+                                        <div style={{ marginTop: 6, fontSize: '0.78rem', opacity: 0.85 }}>Akun yang tidak pernah diverifikasi dibersihkan berkala (±{UNVERIFIED_RETENTION_DAYS} hari); setelah itu Anda bisa mendaftar ulang dengan data baru.</div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
 
-                <form onSubmit={handleRegister} className="register-form">
-                    
-                    {/* Section 1: Identitas */}
+                <form onSubmit={handleRegister} className="register-form" noValidate>
                     <div className="form-section">
-                        <label className="section-label">Identitas Akademik</label>
-                        
-                        <div className="input-group mb-16">
+                        <span className="section-label">Identitas Akademik</span>
+
+                        <Field id="reg-nama" label="Nama lengkap (sesuai KTM)" error={err('nama')}>
                             <div className="input-wrapper">
                                 <User size={18} className="input-icon" />
-                                <input maxLength={300} 
-                                    type="text" 
-                                    placeholder="Nama Lengkap (Sesuai KTM)" 
-                                    value={nama} 
-                                    onChange={(e) => setNama(e.target.value)} 
-                                    required 
-                                />
+                                <input id="reg-nama" name="name" maxLength={100} type="text" autoComplete="name" placeholder="Contoh: Budi Santoso"
+                                    value={nama} onChange={(e) => setters.nama(e.target.value)} onBlur={() => blur('nama')}
+                                    aria-invalid={!!err('nama')} aria-describedby={err('nama') ? 'reg-nama-err' : undefined} required />
                             </div>
-                        </div>
+                        </Field>
 
                         <div className="input-grid">
-                            <div className="input-group">
+                            <Field id="reg-nim" label="NIM" error={err('nim')}>
                                 <div className="input-wrapper">
                                     <Hash size={18} className="input-icon" />
-                                    <input maxLength={300} 
-                                        type="text" 
-                                        placeholder="NIM" 
-                                        value={nim} 
-                                        onChange={(e) => setNim(e.target.value)} 
-                                        required 
-                                    />
+                                    <input id="reg-nim" name="nim" maxLength={24} type="text" inputMode="text" autoComplete="off" placeholder="Contoh: 2300123"
+                                        value={nim} onChange={(e) => setters.nim(e.target.value)} onBlur={() => blur('nim')}
+                                        aria-invalid={!!err('nim')} aria-describedby={err('nim') ? 'reg-nim-err' : undefined} required />
                                 </div>
-                            </div>
-                            <div className="input-group">
+                            </Field>
+                            <Field id="reg-prodi" label="Program studi" error={err('prodi')}>
                                 <div className="input-wrapper">
                                     <GraduationCap size={18} className="input-icon" />
-                                    <input maxLength={300} 
-                                        type="text" 
-                                        placeholder="Program Studi" 
-                                        value={prodi} 
-                                        onChange={(e) => setProdi(e.target.value)} 
-                                        required 
-                                    />
+                                    <input id="reg-prodi" name="prodi" maxLength={100} type="text" list="reg-prodi-list" autoComplete="off" placeholder="Pilih atau ketik"
+                                        value={prodi} onChange={(e) => setters.prodi(e.target.value)} onBlur={() => blur('prodi')}
+                                        aria-invalid={!!err('prodi')} aria-describedby={err('prodi') ? 'reg-prodi-err' : undefined} required />
+                                    <datalist id="reg-prodi-list">{PRODI_SUGGESTIONS.map((p) => <option key={p} value={p} />)}</datalist>
                                 </div>
-                            </div>
+                            </Field>
                         </div>
                     </div>
 
-                    {/* Section 2: Kredensial */}
                     <div className="form-section">
-                        <label className="section-label">Informasi Akun</label>
-                        <div className="input-group mb-16">
+                        <span className="section-label">Informasi Akun</span>
+
+                        <Field id="reg-email" label="Email aktif" error={err('email')}
+                            hint="Tautan verifikasi dikirim ke email ini. Gunakan email yang bisa Anda buka sekarang (disarankan Gmail).">
                             <div className="input-wrapper">
                                 <Mail size={18} className="input-icon" />
-                                <input maxLength={254} 
-                                    type="email" 
-                                    placeholder="Email Mahasiswa (@gmail.com)" 
-                                    value={email} 
-                                    onChange={(e) => setEmail(e.target.value)} 
-                                    required 
-                                />
+                                <input id="reg-email" name="email" maxLength={254} type="email" autoComplete="email" inputMode="email" autoCapitalize="none" spellCheck={false}
+                                    placeholder="namaanda@gmail.com" value={email} onChange={(e) => setters.email(e.target.value)} onBlur={() => blur('email')}
+                                    aria-invalid={!!err('email')} aria-describedby={err('email') ? 'reg-email-err' : 'reg-email-hint'} required />
                             </div>
-                        </div>
-                        
+                            {emailSuggestion && (
+                                <div className="field-suggest" data-testid="email-suggestion">Maksud Anda <button type="button" onClick={() => { setEmail(emailSuggestion); setExisting(null); }}>{emailSuggestion}</button>?</div>
+                            )}
+                            {isCampusMailDomain(email) && !err('email') && (
+                                <div className="field-warn"><TriangleAlert size={13} /> Email kampus sering menahan pesan otomatis dan memperlambat verifikasi. Bila ada Gmail pribadi, sebaiknya pakai itu.</div>
+                            )}
+                        </Field>
+
                         <div className="input-grid">
-                            <div className="input-group">
+                            <Field id="reg-password" label="Password" error={err('password')}>
                                 <div className="input-wrapper">
                                     <Lock size={18} className="input-icon" />
-                                    <input 
-                                        type={showPassword ? "text" : "password"} 
-                                        placeholder="Sandi Baru" 
-                                        value={password} 
-                                        onChange={(e) => setPassword(e.target.value)} 
-                                        required 
-                                    />
+                                    <input id="reg-password" name="new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" maxLength={128}
+                                        value={password} onChange={(e) => setters.password(e.target.value)} onBlur={() => blur('password')}
+                                        onKeyUp={checkCaps} onKeyDown={checkCaps}
+                                        aria-invalid={!!err('password')} aria-describedby={err('password') ? 'reg-password-err' : 'reg-password-rules'} required />
                                     <button type="button" className="toggle-password" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}>
                                         {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                                     </button>
                                 </div>
-                            </div>
-                            <div className="input-group">
+                            </Field>
+                            <Field id="reg-confirmPassword" label="Ulangi password" error={err('confirmPassword')}>
                                 <div className="input-wrapper">
                                     <Lock size={18} className="input-icon" />
-                                    <input 
-                                        type={showConfirmPassword ? "text" : "password"} 
-                                        placeholder="Ulangi Sandi" 
-                                        value={confirmPassword} 
-                                        onChange={(e) => setConfirmPassword(e.target.value)} 
-                                        required 
-                                    />
+                                    <input id="reg-confirmPassword" name="confirm-password" type={showConfirmPassword ? 'text' : 'password'} autoComplete="new-password" maxLength={128}
+                                        value={confirmPassword} onChange={(e) => setters.confirmPassword(e.target.value)} onBlur={() => blur('confirmPassword')}
+                                        onKeyUp={checkCaps} onKeyDown={checkCaps}
+                                        aria-invalid={!!err('confirmPassword')} aria-describedby={err('confirmPassword') ? 'reg-confirmPassword-err' : undefined} required />
                                     <button type="button" className="toggle-password" onClick={() => setShowConfirmPassword(!showConfirmPassword)} aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Tampilkan konfirmasi password'}>
                                         {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                                     </button>
                                 </div>
-                            </div>
+                                {passwordsMatch && !err('confirmPassword') && <div className="field-ok"><CheckCircle2 size={13} /> Password cocok</div>}
+                            </Field>
                         </div>
-                        {password.length > 0 && <PasswordStrengthBar score={passwordStrength} />}
+                        {capsLock && <div className="field-warn"><TriangleAlert size={13} /> Caps Lock sedang aktif.</div>}
+                        {password.length > 0 && (
+                            <>
+                                <ul className="pw-rules" id="reg-password-rules" aria-label="Syarat password">
+                                    {pwChecks.map((c) => (
+                                        <li key={c.label} className={c.ok ? 'ok' : ''}>{c.ok ? <CheckCircle2 size={13} /> : <Circle size={13} />} {c.label}</li>
+                                    ))}
+                                </ul>
+                                <PasswordStrengthBar score={passwordStrength} />
+                            </>
+                        )}
                     </div>
 
-                    {/* Section 3: Request Role (Optional) */}
                     <div className="form-section">
                         <div className="label-with-badge">
-                            <label className="section-label">Catatan Kepengurusan</label>
+                            <label htmlFor="reg-catatan" className="section-label">Catatan Kepengurusan</label>
                             <span className="badge-optional">Opsional</span>
                         </div>
                         <div className="textarea-wrapper">
                             <FileText size={18} className="textarea-icon" />
-                            <textarea 
+                            <textarea id="reg-catatan" name="catatan" maxLength={500}
                                 placeholder="Jika Anda pengurus BEM/HIMA/UKM, tuliskan jabatan Anda untuk diverifikasi Admin. Contoh: 'Saya Kadiv Kominfo BEM 2025'"
-                                value={catatan}
-                                onChange={(e) => setCatatan(e.target.value)}
-                                rows="3"
-                            ></textarea>
+                                value={catatan} onChange={(e) => setCatatan(e.target.value)} rows="3" />
                         </div>
                     </div>
 
-                    {/* Terms & Action */}
-                    <div className="terms-wrapper">
+                    <div className={`terms-wrapper ${err('terms') ? 'has-error' : ''}`}>
                         <label className="checkbox-container">
-                            <input 
-                                type="checkbox" 
-                                checked={termsAccepted} 
-                                onChange={(e) => setTermsAccepted(e.target.checked)} 
-                            />
-                            <span className="checkmark">
-                                {termsAccepted && <CheckCircle2 size={14} color="white" strokeWidth={3} />}
-                            </span>
-                            <span className="terms-text">
-                                Saya menyetujui <Link to="/terms">Syarat & Ketentuan</Link> sistem.
-                            </span>
+                            <input id="reg-terms" type="checkbox" checked={termsAccepted}
+                                onChange={(e) => { setTermsAccepted(e.target.checked); setTouched((t) => ({ ...t, terms: true })); setFieldErrors((fe) => { const n = { ...fe }; if (e.target.checked) delete n.terms; return n; }); }}
+                                aria-invalid={!!err('terms')} />
+                            <span className="checkmark">{termsAccepted && <CheckCircle2 size={14} color="white" strokeWidth={3} />}</span>
+                            <span className="terms-text">Saya menyetujui <Link to="/terms">Syarat & Ketentuan</Link> sistem.</span>
                         </label>
+                        {err('terms') && <div className="field-error" role="alert"><AlertCircle size={13} /> {err('terms')}</div>}
                     </div>
 
-                    <button 
-                        type="submit" 
-                        className={`submit-btn ${loading || !termsAccepted ? 'disabled' : ''}`}
-                        disabled={loading || !termsAccepted}
-                    >
-                        {loading ? (
-                            'Memproses Registrasi...'
-                        ) : (
-                            <div className="btn-content">
-                                Buat Akun Sekarang <ChevronRight size={18} />
-                            </div>
-                        )}
+                    <button type="submit" className={`submit-btn ${loading ? 'disabled' : ''}`} disabled={loading} data-testid="register-submit">
+                        {loading ? <span className="btn-content"><Loader2 size={18} className="spin" /> Membuat akun…</span>
+                            : <div className="btn-content">Buat Akun Sekarang <ChevronRight size={18} /></div>}
                     </button>
-
+                    <p className="submit-note"><Info size={13} /> Setelah mendaftar, kami mengirim tautan verifikasi ke email Anda. Pendaftaran yang tidak diverifikasi dibersihkan berkala (±{UNVERIFIED_RETENTION_DAYS} hari).</p>
                 </form>
 
                 <div className="card-footer">
@@ -306,7 +484,5 @@ const Register = () => {
         </div>
     );
 };
-
-// --- CSS STYLES (Modern & Professional) ---
 
 export default Register;

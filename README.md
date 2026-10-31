@@ -82,4 +82,5 @@ CSP ketat (tanpa `unsafe-inline` untuk skrip maupun gaya), header keamanan penuh
 | [`docs/EVOTING_V2.md`](docs/EVOTING_V2.md) · [`docs/ALUR_EVOTING_AUDIT.md`](docs/ALUR_EVOTING_AUDIT.md) | Model e-voting aman dan audit alurnya |
 | [`docs/KEAMANAN_TAHAP2.md`](docs/KEAMANAN_TAHAP2.md) · [`docs/STABILITAS_TAHAP3.md`](docs/STABILITAS_TAHAP3.md) | Pengerasan keamanan dan stabilitas |
 | [`docs/BACKUP.md`](docs/BACKUP.md) | Cadangan & pemulihan Firestore (Spark) |
+| [`docs/AKUN_DAN_VERIFIKASI_EMAIL.md`](docs/AKUN_DAN_VERIFIKASI_EMAIL.md) | Pendaftaran, verifikasi email, kebijakan akun, panduan Console, skrip admin |
 | [`DOKUMENTASI_LMS_POSTER.md`](DOKUMENTASI_LMS_POSTER.md) | Situs LMS Poster yang berbagi project Firebase ini |

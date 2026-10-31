@@ -31,6 +31,13 @@ async function main() {
     await db.doc('users/mhs2').set({ role_global: 'mahasiswa', namaTampilan: 'Mhs Dua', nim: '4', email: 'm2@x', isVerifiedStudent: true });
     await db.doc('users/maba').set({ role_global: 'peserta_poster', namaTampilan: 'Maba', nim: '5', email: 'b@x' });
     await db.doc('users_directory/mhs2').set({ namaTampilan: 'Mhs Dua' });
+    // pendaftar baru yang belum disetujui (untuk uji pembatalan pendaftaran)
+    await db.doc('users/baru1').set({ role_global: 'mahasiswa', namaTampilan: 'Baru Satu', nim: '6', email: 'n1@x', isVerifiedStudent: false, assignments: [] });
+    await db.doc('users/baru2').set({ role_global: 'mahasiswa', namaTampilan: 'Baru Dua', nim: '7', email: 'n2@x', isVerifiedStudent: false, assignments: [] });
+    await db.doc('users/baru3').set({ role_global: 'mahasiswa', namaTampilan: 'Baru Tiga', nim: '8', email: 'n3@x', isVerifiedStudent: false, assignments: [] });
+    await db.doc('users/baru4').set({ role_global: 'mahasiswa', namaTampilan: 'Baru Empat', nim: '9', email: 'n4@x', isVerifiedStudent: false });          // tanpa field assignments
+    await db.doc('users/berjabatan').set({ role_global: 'mahasiswa', namaTampilan: 'Berjabatan', nim: '10', email: 'j@x', isVerifiedStudent: false, assignments: [{ entity_id: 'x', role: 'anggota' }] });
+    await db.doc('users/petugas1').set({ role: 'petugas', petugasRole: 'bilik', eventId: 'e1', username: 'p1', nama: 'Petugas', createdBy: 'panitia', createdAt: 1 });
   });
 
   // ---- baca dokumen users ----
@@ -73,6 +80,21 @@ async function main() {
   await check('users: self-register mahasiswa tetap jalan', () => assertSucceeds(authed('baru').doc('users/baru').set({ role_global: 'mahasiswa', namaTampilan: 'Baru', assignments: [] })));
   await check('users: pemilik mengubah nama profilnya tetap jalan', () => assertSucceeds(authed('mhs1').doc('users/mhs1').update({ namaTampilan: 'Mhs Satu B' })));
   await check('users: pemilik menaikkan role sendiri tetap DITOLAK', () => assertFails(authed('mhs1').doc('users/mhs1').update({ role_global: 'master' })));
+
+  await check('users: pendaftar baru menyertakan catatan hasil kirim email verifikasi saat daftar -> BERHASIL', () => assertSucceeds(authed('baru9').doc('users/baru9').set({ role_global: 'mahasiswa', namaTampilan: 'B9', assignments: [], isVerifiedStudent: false, verifikasiEmail: { terkirim: false, kode: 'auth/too-many-requests', at: FV.serverTimestamp() } })));
+
+  // ---- pembatalan pendaftaran oleh pemilik (mahasiswa belum disetujui) ----
+  await check('batal daftar: mahasiswa BELUM disetujui menghapus profilnya sendiri -> BERHASIL', () => assertSucceeds(authed('baru1').doc('users/baru1').delete()));
+  await check('batal daftar: tanpa field assignments sama sekali tetap bisa -> BERHASIL', () => assertSucceeds(authed('baru4').doc('users/baru4').delete()));
+  await check('batal daftar: menghapus profil ORANG LAIN -> DITOLAK', () => assertFails(authed('baru2').doc('users/baru3').delete()));
+  await check('batal daftar: mahasiswa yang SUDAH disetujui -> DITOLAK', () => assertFails(authed('mhs1').doc('users/mhs1').delete()));
+  await check('batal daftar: mahasiswa yang sudah punya jabatan -> DITOLAK', () => assertFails(authed('berjabatan').doc('users/berjabatan').delete()));
+  await check('batal daftar: peserta poster -> DITOLAK', () => assertFails(authed('maba').doc('users/maba').delete()));
+  await check('batal daftar: panitia -> DITOLAK', () => assertFails(authed('panitia').doc('users/panitia').delete()));
+  await check('batal daftar: petugas TPS menghapus dokumennya sendiri -> DITOLAK', () => assertFails(authed('petugas1').doc('users/petugas1').delete()));
+  await check('batal daftar: admin (bukan master) menghapus pendaftar -> DITOLAK (tetap hanya Master)', () => assertFails(authed('admin').doc('users/baru2').delete()));
+  await check('batal daftar: master menghapus pendaftar -> BERHASIL', () => assertSucceeds(authed('master').doc('users/baru2').delete()));
+  await check('batal daftar: tanpa login -> DITOLAK', () => assertFails(pub().doc('users/baru3').delete()));
 
   console.log(results.join('\n'));
   console.log(`\n${pass} lulus, ${fail} gagal`);

@@ -36,6 +36,17 @@ export const CSS_STYLES = `
     .alert-box.error { background-color: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
     .alert-box.success { background-color: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
 
+    .resend-box { margin: -12px 0 24px; padding: 14px 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; }
+    .resend-btn { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 14px; min-height: 44px; border-radius: 8px; border: 1px solid #f59e0b; background: #fff; color: #92400e; font-weight: 700; font-size: 0.9rem; cursor: pointer; font-family: inherit; }
+    .resend-btn:hover:not(:disabled) { background: #fef3c7; }
+    .resend-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+    .resend-cancel { margin-top: 10px; width: 100%; background: none; border: none; color: #b91c1c; font-weight: 600; font-size: 0.82rem; cursor: pointer; text-decoration: underline; font-family: inherit; min-height: 40px; }
+    .resend-cancel:disabled { opacity: 0.6; cursor: not-allowed; }
+    .resend-help { margin: 10px 0 0; font-size: 0.78rem; color: #78350f; line-height: 1.5; }
+    .resend-box .alert-box { margin: 12px 0 0; }
+    .spin-icon { animation: resend-spin 0.9s linear infinite; }
+    @keyframes resend-spin { to { transform: rotate(360deg); } }
+
     .form-group { margin-bottom: 20px; position: relative; }
     .input-label { display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 8px; }
     

@@ -62,6 +62,11 @@ npm run e2e:seed && npm run e2e:tahap5       # halaman panitia tak macet, modal 
 npm run e2e:seed && npm run e2e:tahap6       # logout lintas-tab, direktori nama, penguncian users
 npm run e2e:seed && npm run e2e:publikasi    # regresi halaman Publikasi kosong
 ```
+```bash
+npm run e2e:seed && node e2e/registrasi.js   # pendaftaran, verifikasi email, kirim ulang, batal daftar, atur ulang password, panel admin (24 langkah)
+```
+Emulator Auth menampung email sebagai kode oobCode (GET /emulator/v1/projects/bem-poltek/oobCodes), sehingga isi dan jumlah email bisa diperiksa. Setelah `firestore.rules` berubah, restart emulator.
+
 Semuanya memakai server `e2e:serve` dengan **header produksi** (CSP ketat) sehingga pelanggaran CSP langsung terlihat. `crawl.js` menerima `AS=<akun>` (mis. `AS=v1`) untuk menjelajah sebagai peran lain dan melaporkan galat izin.
 
 Tes unit (Jest, di akar proyek): `npm run test:ci`. Build uji memakai Vite: `REACT_APP_USE_EMULATORS=true REACT_APP_EMU_FIRESTORE_PORT=8090 BUILD_PATH=<folder> npm run build`.

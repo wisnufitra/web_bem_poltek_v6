@@ -41,18 +41,14 @@ const Navbar = () => {
     useEffect(() => {
         // --- 1. LISTENER AUTH & DATA USER ---
         const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => { 
-            setUser(currentUser);
-            
-            if (!currentUser) {
+            // Akun yang emailnya belum diverifikasi (mis. pendaftar yang sedang menunggu di layar "cek email") diperlakukan seperti
+            // belum masuk: tanpa avatar, menu akun, atau lonceng pengumuman, dan tanpa membaca data apa pun.
+            if (!currentUser || !currentUser.emailVerified) {
+                setUser(null);
                 setUserData(null);
                 return;
             }
-
-            // Jika email belum diverifikasi, jangan ambil data berat-berat
-            if (!currentUser.emailVerified) {
-                setUserData({ namaTampilan: currentUser.email?.split('@')[0] });
-                return;
-            }
+            setUser(currentUser);
 
             setUserData(null);
             

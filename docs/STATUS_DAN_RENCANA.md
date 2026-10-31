@@ -27,6 +27,12 @@ Diperbarui **24 Okt 2026**. Semua tahap yang direncanakan (D → 5 → 5B → 4B
 - **Ditunda sampai SESUDAH pemilihan** (menyentuh kerangka layout yang juga dipakai panel KPU): menyatukan dua bilah atas panel admin.
 - **Baca [`CHECKLIST_PEMILIHAN.md`](CHECKLIST_PEMILIHAN.md):** kuota Spark diperkirakan habis di kisaran 450–700 pemilih daring per hari; disarankan Blaze sementara dengan batas anggaran, dan *code freeze* mulai H-3.
 
+## 2c. Pembaruan 31 Okt 2026: registrasi, verifikasi email, pengelolaan pengguna
+- **Temuan:** 35 mahasiswa mendaftar dalam 30 menit dan tak satu pun terverifikasi (sejak Agustus 0 dari 37; sebelumnya ±91-95%). Penyebab pengiriman belum bisa dipastikan dari kode (CSP sudah dibuktikan bukan penyebab); kode lama membuat pendaftar buntu apa pun penyebabnya.
+- **Dikerjakan:** formulir daftar bertaraf tinggi (validasi per kolom, saran salah-ketik email, syarat password), layar "Cek email" (kirim ulang berjeda, batas 5/jam, ganti alamat, batalkan & daftar ulang, otomatis berubah saat tautan diklik), pemulihan untuk email yang sudah terdaftar, halaman Login dengan kirim ulang, halaman tautan email `/auth/action` berbahasa Indonesia, Manajemen Pengguna (Pending benar, terbaru dulu, lencana, dialog hapus yang jujur), aturan Firestore pembatalan pendaftaran, skrip admin `auth-email-status.js` dan `auth-cleanup-unverified.js`.
+- **Uji:** Jest 11 suite / 81 tes; rules 75+33+48+45 = **201**; E2E `registrasi.js` **24** langkah; regresi flow 61, tahap5 11, tahap6 5, tahap7 8, stabilitas 6, publikasi 5; skrip admin diuji di emulator.
+- **Baca [`AKUN_DAN_VERIFIKASI_EMAIL.md`](AKUN_DAN_VERIFIKASI_EMAIL.md):** kebijakan, panduan Console (domain pengirim sendiri, authorized domains, template), uji sendiri, runbook.
+
 ## 3. Yang masih menjadi tugas Anda (tidak bisa saya kerjakan)
 1. **Fitur WhatsApp (Fonnte) dan tombol AI (Gemini) saat ini tidak berfungsi di produksi.** Sejak kunci dikeluarkan dari klien, keduanya butuh gateway Apps Script: pasang sesuai [`gas/README.md`](../gas/README.md), isi `REACT_APP_GAS_GATEWAY_URL` di `.env.local`, lalu build & deploy ulang.
 2. **Putar (rotasi) kunci Gemini & Fonnte** yang pernah bocor, dan hapus berkas `env` di folder arsip.
