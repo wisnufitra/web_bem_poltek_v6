@@ -121,6 +121,23 @@ export const CSS_STYLES = `
     .btn-secondary { padding: 12px 24px; background: white; color: #475569; border: 1px solid #cbd5e1; border-radius: 12px; font-weight: 700; cursor: pointer; transition: all 0.2s; font-size: 0.95rem;}
     .btn-secondary:hover { background: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
 
+    /* HP (lebar 320 px): kurangi bantalan agar isian tidak sempit, judul tidak terlalu besar */
+    @media (max-width: 520px) {
+        .profile-page { padding: 20px 12px; }
+        .title { font-size: 1.6rem; }
+        .subtitle { font-size: 0.95rem; }
+        .page-header { margin-bottom: 20px; }
+        .profile-grid { gap: 20px; }
+        .id-card-body { padding: 0 16px 24px; }
+        .card-heading { padding: 18px 16px; }
+        .card-body { padding: 20px 16px; }
+        .card-footer { padding: 16px; }
+        .card-footer .btn-primary, .card-footer .btn-danger { width: 100%; }
+        .modal-header { padding: 16px 18px; }
+        .modal-footer { padding: 16px 18px; gap: 10px; }
+        .toast-modern { top: 12px; right: 12px; left: 12px; max-width: none; }
+    }
+
     /* ANIMATIONS */
     @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

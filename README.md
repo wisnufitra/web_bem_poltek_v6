@@ -62,7 +62,7 @@ docs/              dokumentasi audit, keamanan, e-voting, cadangan, status
 - Jangan menaikkan versi paket `firebase` tanpa memeriksa ukuran bundle (pernah +60 kB gzip tanpa manfaat).
 
 ## Pengujian
-Rincian dan cara menjalankan: [`tests/README.md`](tests/README.md). Ringkas: Jest (unit), 189 skenario rules, alur E-Voting end-to-end (61 langkah), uji stabilitas, uji Tahap 5/6 dan Publikasi, serta penjelajah 80 rute (CSP, galat halaman, luapan layar, aksesibilitas dasar) di ukuran desktop dan ponsel.
+Rincian dan cara menjalankan: [`tests/README.md`](tests/README.md). Ringkas: Jest (unit), 210 skenario rules, alur E-Voting end-to-end (61 langkah), uji stabilitas, uji Tahap 5/6 dan Publikasi, serta penjelajah 80 rute (CSP, galat halaman, luapan layar, aksesibilitas dasar) di ukuran desktop dan ponsel.
 
 ## Deploy
 ```bash

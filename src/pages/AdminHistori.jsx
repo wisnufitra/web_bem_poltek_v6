@@ -131,9 +131,10 @@ const AdminHistori = () => {
             const matchesAction = actionFilter === 'Semua' || item.action?.toLowerCase().includes(actionFilter.toLowerCase());
             
             let matchesDate = true;
-            if (dateFilter.start && item.timestamp) matchesDate = item.timestamp.toDate() >= new Date(dateFilter.start);
+            // Tanggal tanpa jam dibaca sebagai waktu setempat (bukan UTC), supaya log dini hari WIB tidak terlewat
+            if (dateFilter.start && item.timestamp) matchesDate = item.timestamp.toDate() >= new Date(`${dateFilter.start}T00:00:00`);
             if (dateFilter.end && item.timestamp) {
-                const endDate = new Date(dateFilter.end);
+                const endDate = new Date(`${dateFilter.end}T00:00:00`);
                 endDate.setDate(endDate.getDate() + 1);
                 matchesDate = matchesDate && item.timestamp.toDate() < endDate;
             }
@@ -147,6 +148,11 @@ const AdminHistori = () => {
     }, [filteredHistori, currentPage]);
 
     const totalPages = Math.ceil(filteredHistori.length / itemsPerPage);
+
+    // Bila filter mempersempit hasil, jangan tertinggal di halaman yang sudah tidak ada
+    useEffect(() => {
+        setCurrentPage(p => (p > totalPages ? Math.max(1, totalPages) : p));
+    }, [totalPages]);
 
     const formatTimestamp = (ts) => {
         if (!ts) return '-';
@@ -171,30 +177,46 @@ const AdminHistori = () => {
             show: true,
             message: `Hapus ${selectedItems.length} log aktivitas yang dipilih secara permanen?`,
             onConfirm: async () => {
-                const batch = writeBatch(db);
-                selectedItems.forEach(id => batch.delete(doc(db, 'histori', id)));
-                await batch.commit();
-                setSelectedItems([]);
-                setConfirmProps({ show: false });
-                logActivity(`[MASTER] Menghapus ${selectedItems.length} baris log histori.`);
+                const ids = [...selectedItems];
+                try {
+                    // Firestore membatasi 500 operasi per batch
+                    for (let i = 0; i < ids.length; i += 400) {
+                        const batch = writeBatch(db);
+                        ids.slice(i, i + 400).forEach(id => batch.delete(doc(db, 'histori', id)));
+                        await batch.commit();
+                    }
+                    setSelectedItems([]);
+                    notify(`${ids.length} log aktivitas dihapus.`, 'success');
+                    logActivity(`[MASTER] Menghapus ${ids.length} baris log histori.`);
+                } catch (error) {
+                    console.error(error);
+                    notify('Gagal menghapus log aktivitas. Sebagian mungkin sudah terhapus; muat ulang untuk melihat hasilnya.', 'error');
+                } finally {
+                    setConfirmProps({ show: false });
+                }
             }
         });
     };
 
     const handleExportCSV = () => {
-        const headers = ["Waktu", "Aksi", "Oleh"];
-        const rows = filteredHistori.map(item => [
-            `"${formatTimestamp(item.timestamp)}"`,
-            `"${item.action?.replace(/"/g, '""')}"`,
-            `"${item.oleh}"`
-        ]);
-        const content = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
+        // Sel yang diawali = + - @ bisa dibaca sebagai rumus oleh Excel; diberi apostrof di depan
+        const csvCell = (v) => {
+            let s = String(v == null ? '' : v);
+            if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+            return '"' + s.replace(/"/g, '""') + '"';
+        };
+        const headers = ["Waktu", "Aksi", "Oleh"].map(csvCell);
+        const rows = filteredHistori.map(item => [formatTimestamp(item.timestamp), item.action, item.oleh].map(csvCell).join(','));
+        // Dulu memakai data: URI + encodeURI, yang memotong berkas bila ada tanda # di teks aksi. Blob aman untuk karakter apa pun.
+        const blob = new Blob(['\uFEFF' + [headers.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.setAttribute("href", encodeURI(content));
-        link.setAttribute("download", `KM_Audit_Log_${new Date().toISOString().split('T')[0]}.csv`);
+        link.href = url;
+        link.download = `KM_Audit_Log_${new Date().toISOString().split('T')[0]}.csv`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     if (loading || !isMaster) return <LoadingSpinner />;
@@ -218,7 +240,7 @@ const AdminHistori = () => {
                         <p style={{ color: '#64748b', margin: '4px 0 0' }}>Panel Khusus Master Admin untuk memantau integritas sistem.</p>
                     </div>
                     <div style={styles.headerActions}>
-                        <button onClick={handleExportCSV} className="btn-export"><Download size={18} /> Ekspor CSV</button>
+                        <button type="button" onClick={handleExportCSV} className="btn-export"><Download size={18} /> Ekspor CSV</button>
                     </div>
                 </header>
 
@@ -227,18 +249,18 @@ const AdminHistori = () => {
                     <div className="filter-grid">
                         <div className="input-group">
                             <Search size={18} className="input-icon" />
-                            <input maxLength={300} placeholder="Cari aksi atau pengguna..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                             <input maxLength={300} aria-label="Cari log aktivitas" placeholder="Cari aksi atau pengguna..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                         </div>
                         <div className="input-group">
                             <Users size={18} className="input-icon" />
-                            <select value={userFilter} onChange={e => setUserFilter(e.target.value)}>
+                            <select aria-label="Filter pengguna" value={userFilter} onChange={e => setUserFilter(e.target.value)}>
                                 <option value="Semua">Semua Pengguna</option>
                                 {uniqueUsers.map(u => <option key={u} value={u}>{u}</option>)}
                             </select>
                         </div>
                         <div className="input-group">
                             <ListFilter size={18} className="input-icon" />
-                            <select value={actionFilter} onChange={e => setActionFilter(e.target.value)}>
+                            <select aria-label="Filter jenis aksi" value={actionFilter} onChange={e => setActionFilter(e.target.value)}>
                                 <option value="Semua">Semua Jenis Aksi</option>
                                 <option value="Menambah">Tambah Data</option>
                                 <option value="Mengedit">Edit Data</option>
@@ -250,12 +272,12 @@ const AdminHistori = () => {
                         <div className="date-group">
                             <div className="date-input">
                                 <CalendarDays size={16} />
-                                <input type="date" value={dateFilter.start} onChange={e => setDateFilter({...dateFilter, start: e.target.value})} />
+                                <input type="date" aria-label="Dari tanggal" value={dateFilter.start} onChange={e => setDateFilter({...dateFilter, start: e.target.value})} />
                             </div>
                             <span style={{ color: '#94a3b8' }}>-</span>
                             <div className="date-input">
                                 <CalendarDays size={16} />
-                                <input type="date" value={dateFilter.end} onChange={e => setDateFilter({...dateFilter, end: e.target.value})} />
+                                <input type="date" aria-label="Sampai tanggal" value={dateFilter.end} onChange={e => setDateFilter({...dateFilter, end: e.target.value})} />
                             </div>
                         </div>
                     </div>
@@ -277,7 +299,7 @@ const AdminHistori = () => {
 
                     <div className="history-table">
                         <div className="table-header">
-                            <input type="checkbox" onChange={handleSelectAll} checked={currentItems.length > 0 && currentItems.every(i => selectedItems.includes(i.id))} />
+                            <input type="checkbox" aria-label="Pilih semua log di halaman ini" onChange={handleSelectAll} checked={currentItems.length > 0 && currentItems.every(i => selectedItems.includes(i.id))} />
                             <span>Aksi / Deskripsi</span>
                             <span className="hide-mobile">Pelaku Aksi</span>
                             <span className="hide-mobile">Waktu (WIB)</span>
@@ -285,7 +307,7 @@ const AdminHistori = () => {
                         {currentItems.length === 0 ? <EmptyState message="Tidak ada log yang sesuai filter." /> : (
                             currentItems.map((item) => (
                                 <div key={item.id} className={`table-row ${selectedItems.includes(item.id) ? 'selected' : ''}`}>
-                                    <input type="checkbox" checked={selectedItems.includes(item.id)} onChange={() => handleSelectItem(item.id)} />
+                                    <input type="checkbox" aria-label="Pilih log ini" checked={selectedItems.includes(item.id)} onChange={() => handleSelectItem(item.id)} />
                                     <div className="col-action">
                                         {getActionBadge(item.action || 'Aktivitas Umum')}
                                         <div className="mobile-meta">
@@ -331,7 +353,7 @@ const styles = {
     pageHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' },
     pageTitle: { fontSize: '2rem', fontWeight: '800', color: '#0f172a', margin: 0, letterSpacing: '-0.5px' },
     headerActions: { display: 'flex', gap: '12px' },
-    listHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '16px', borderBottom: '1px solid #f1f5f9', marginBottom: '16px' },
+    listHeader: { display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '16px', borderBottom: '1px solid #f1f5f9', marginBottom: '16px' },
     pagination: { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '20px', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #f1f5f9' },
     btnBack: { width: '100%', padding: '12px', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', color: '#475569', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '10px' },
     modalOverlay: { position: "fixed", inset: 0, backgroundColor: "rgba(15, 23, 42, 0.5)", backdropFilter: 'blur(4px)', display: "flex", justifyContent: "center", alignItems: "center", zIndex: 9999 },
@@ -347,15 +369,15 @@ styleSheet.innerHTML = `
     .histori-container { max-width: 1200px; margin: 0 auto; }
     .card { background: white; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
     
-    .btn-export { background: #10b981; color: white; border: none; padding: 8px 20px; borderRadius: 8px; font-weight: 700; display: flex; gap: 8px; align-items: center; cursor: pointer; transition: 0.2s; }
+    .btn-export { background: #10b981; color: white; border: none; padding: 8px 20px; border-radius: 8px; font-weight: 700; display: flex; gap: 8px; align-items: center; cursor: pointer; transition: 0.2s; }
     .btn-export:hover { background: #059669; transform: translateY(-1px); }
-    .btn-danger-sm { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 6px 12px; borderRadius: 6px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+    .btn-danger-sm { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; cursor: pointer; display: flex; gap: 6px; align-items: center; }
 
     .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
     .input-group { position: relative; display: flex; align-items: center; }
     .input-icon { position: absolute; left: 12px; color: #94a3b8; }
-    .input-group input, .input-group select { width: 100%; padding: 12px 12px 12px 40px; border: 1px solid #e2e8f0; borderRadius: 10px; outline-color: #3b82f6; font-size: 0.9rem; background: #fff; }
-    .date-group { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #e2e8f0; borderRadius: 10px; padding: 0 10px; }
+    .input-group input, .input-group select { width: 100%; padding: 12px 12px 12px 40px; border: 1px solid #e2e8f0; border-radius: 10px; outline-color: #3b82f6; font-size: 0.9rem; background: #fff; }
+    .date-group { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0 10px; }
     .date-input { position: relative; flex: 1; display: flex; align-items: center; }
     .date-input input { border: none; padding: 12px 5px; width: 100%; font-size: 0.85rem; outline: none; background: transparent; }
     .date-input svg { color: #94a3b8; }
@@ -369,17 +391,20 @@ styleSheet.innerHTML = `
     .col-time { color: #64748b; font-size: 0.85rem; font-family: 'Inter', sans-serif; }
     .mobile-meta { display: none; }
 
-    .page-nav { width: 40px; height: 40px; borderRadius: 10px; border: 1px solid #e2e8f0; background: white; cursor: pointer; display: flex; align-items: center; justifyContent: center; color: #64748b; transition: 0.2s; }
+    .page-nav { width: 40px; height: 40px; border-radius: 10px; border: 1px solid #e2e8f0; background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #64748b; transition: 0.2s; }
     .page-nav:hover:not(:disabled) { border-color: #3b82f6; color: #3b82f6; background: #eff6ff; }
     .page-nav:disabled { opacity: 0.3; cursor: not-allowed; }
     
-    .spinner { width: 40px; height: 40px; border: 4px solid #f1f5f9; border-top: 4px solid #3b82f6; borderRadius: 50%; animation: spin 1s linear infinite; margin: 0 auto; }
+    .spinner { width: 40px; height: 40px; border: 4px solid #f1f5f9; border-top: 4px solid #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto; }
     @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
     @media (max-width: 899px) {
         .table-header { grid-template-columns: 40px 1fr; }
         .table-row { grid-template-columns: 40px 1fr; }
         .hide-mobile { display: none; }
+        .histori-page { padding: 16px 8px; }
+        .card { padding: 14px; }
+        .table-row > div { min-width: 0; overflow-wrap: anywhere; }
         .mobile-meta { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 0.75rem; color: #94a3b8; }
         .mobile-meta span { display: flex; align-items: center; gap: 6px; }
     }

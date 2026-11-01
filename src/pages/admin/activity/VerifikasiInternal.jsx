@@ -94,37 +94,42 @@ const VerifikasiInternal = () => {
 
         return null; 
     }, [myPosition, myDivision]);
+    // Esc menutup modal detail (kecuali saat sedang menyimpan)
+    useEffect(() => {
+        if (!isModalOpen) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape' && !isProcessing) setIsModalOpen(false); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [isModalOpen, isProcessing]);
+
     const formatRp = (num) => "Rp " + new Intl.NumberFormat('id-ID').format(num || 0);
     const showToast = (message, type = 'success') => setToast({ message, type });
 
     useEffect(() => {
-        if (!myOrgId) return;
+        // Akun tanpa organisasi: tidak ada yang dimuat. Dulu 'loading' dibiarkan true sehingga halaman macet di spinner selamanya
+        // dan layar 'Akses Ditolak' di bawah tidak pernah tampil.
+        if (!myOrgId) { setLoading(false); return; }
         const q = query(collection(db, 'activity_proposals'), where('orgId', '==', myOrgId), where('periode', '==', periodeAktif));
         const unsub = onSnapshot(q, (snapshot) => {
-            const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            const list = snapshot.docs.map(doc => {
+                const data = doc.data();
+                return { id: doc.id, ...data, taskType: (data.status === 'COMPLETED' || data.reporting?.status === 'WAITING_REVIEW') ? 'LPJ' : 'PROPOSAL' };
+            });
             list.sort((a, b) => new Date(b.lastUpdated || 0) - new Date(a.lastUpdated || 0));
             setProposals(list);
             
-            // Realtime update modal
-            if (selectedItem) {
-                const updatedItem = list.find(p => p.id === selectedItem.id);
-                if (updatedItem) setSelectedItem(updatedItem);
-            }
+            // Realtime update modal tanpa memasang ulang listener (dulu tiap buka/tutup modal = berlangganan ulang)
+            setSelectedItem(prev => (prev ? (list.find(p => p.id === prev.id) || prev) : prev));
             setLoading(false);
         }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiInternal'); setLoading(false); });
         return () => unsub();
-    // Sengaja hanya selectedItem?.id: efek ini memanggil setSelectedItem, selectedItem utuh = langganan ulang tanpa henti
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [myOrgId, periodeAktif, selectedItem?.id]);
+    }, [myOrgId, periodeAktif]);
 
     const filteredList = useMemo(() => {
         return proposals.filter(p => {
             const matchSearch = (p.activityName || "").toLowerCase().includes(searchTerm.toLowerCase());
             const matchDiv = filterDivisi === 'ALL' || p.divisionName === filterDivisi;
             
-            const isLPJ = p.status === 'COMPLETED' || p.reporting?.status === 'WAITING_REVIEW';
-            p.taskType = isLPJ ? 'LPJ' : 'PROPOSAL';
-
             const isWaitingInternal = p.status?.includes('WAITING_INTERNAL');
             const isRevisionInternal = p.status?.includes('REVISION_INTERNAL');
             const isWaitingLPJ = p.reporting?.status?.includes('WAITING');
@@ -152,8 +157,8 @@ const VerifikasiInternal = () => {
 
     // --- LOGIC REVIEW ---
     const submitReviewAction = async (decision) => {
-        if (!myInternalRole) return showToast("Akses Ditolak: Role tidak dikenali.", "error");
-        if (decision === 'REJECTED' && !reviewNote) return showToast("Wajib memberikan catatan revisi!", "error");
+        if (!myInternalRole) return showToast('Akses ditolak: jabatan Anda tidak dikenali sebagai Ketua, Sekretaris, atau Bendahara.', 'error');
+        if (decision === 'REJECTED' && !reviewNote.trim()) return showToast('Wajib memberikan catatan revisi.', 'error');
         
         setIsProcessing(true);
         try {
@@ -256,17 +261,17 @@ const VerifikasiInternal = () => {
             }
             // 👆 AKHIR BLOK KODE NOTIFIKASI WA 👆
 
-            showToast(`Keputusan berhasil disimpan.`);
+            showToast('Keputusan berhasil disimpan.');
             setIsModalOpen(false);
-        } catch (e) { console.error(e); showToast("Terjadi kesalahan sistem.", "error"); } 
+        } catch (e) { console.error(e); showToast(e?.code === 'permission-denied' ? 'Akun Anda tidak berwenang menyimpan keputusan ini (ditolak aturan basis data).' : 'Gagal menyimpan keputusan. Periksa koneksi lalu coba lagi.', 'error'); } 
         finally { setIsProcessing(false); }
     };
 
     const sendComment = async () => {
-        if (!chatMsg.trim()) return;
+        if (!chatMsg.trim() || !selectedItem) return;
 
         // [LOGIC BARU] Tentukan Label Jabatan yang Bagus
-        let positionLabel = 'Verifikator';
+        let positionLabel = isMaster ? 'MASTER' : 'Verifikator';
         if (myInternalRole === 'ketua') positionLabel = 'KETUA BEM/DPM';
         if (myInternalRole === 'sekjen') positionLabel = 'SEKRETARIS JENDERAL';
         if (myInternalRole === 'bendahara') positionLabel = 'BENDAHARA UMUM';
@@ -275,7 +280,7 @@ const VerifikasiInternal = () => {
             id: Date.now().toString(),
             text: chatMsg,
             sender: profil.namaTampilan,
-            role: myInternalRole.toUpperCase(), // Role system (untuk logic warna)
+            role: (myInternalRole || 'master').toUpperCase(), // Role system (untuk logic warna)
             position: positionLabel, // [BARU] Role Display (untuk ditampilkan di UI)
             timestamp: new Date().toISOString()
         };
@@ -288,7 +293,7 @@ const VerifikasiInternal = () => {
             await updateDoc(doc(db, 'activity_proposals', selectedItem.id), { 
                 comments: arrayUnion(newComment) 
             });
-        } catch (e) { showToast("Gagal kirim pesan", "error"); }
+        } catch (e) { showToast('Gagal mengirim pesan.', 'error'); }
     };
 
     const comments = useMemo(() => selectedItem?.comments || [], [selectedItem?.comments]);
@@ -308,7 +313,7 @@ const VerifikasiInternal = () => {
 
     const renderStatusDot = (status) => {
         const color = status === 'APPROVED' ? '#16A34A' : (status === 'REJECTED' ? '#DC2626' : '#E2E8F0');
-        return <div style={{width:8, height:8, borderRadius:'50%', background:color, display:'inline-block', marginRight:6}} title={status}></div>;
+        return <div style={{width:8, height:8, borderRadius:'50%', background:color, display:'inline-block', marginRight:6}} title={status === 'APPROVED' ? 'Disetujui' : status === 'REJECTED' ? 'Ditolak / revisi' : 'Menunggu'}></div>;
     };
 
     if (loading) return <div style={styles.loadingContainer}><Loader2 className="spin" size={40} color="#2563EB"/></div>;
@@ -360,11 +365,11 @@ const VerifikasiInternal = () => {
                 <div style={styles.filters}>
                     <div style={styles.searchWrap}>
                         <Search size={16} color="#94A3B8"/>
-                        <input maxLength={300} placeholder="Cari nama kegiatan..." value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} style={styles.searchInput}/>
+                        <input maxLength={300} aria-label="Cari nama kegiatan" placeholder="Cari nama kegiatan..." value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} style={styles.searchInput}/>
                     </div>
                     <div style={styles.filterWrap}>
                         <Filter size={16} color="#64748B"/>
-                        <select onChange={e=>setFilterDivisi(e.target.value)} style={styles.select}>
+                        <select aria-label="Saring menurut divisi" value={filterDivisi} onChange={e=>setFilterDivisi(e.target.value)} style={styles.select}>
                             <option value="ALL">Semua Divisi</option>
                             {uniqueDivisions.map(d=><option key={d} value={d}>{d}</option>)}
                         </select>
@@ -373,6 +378,7 @@ const VerifikasiInternal = () => {
             </div>
 
             <div style={styles.tableCard}>
+                <div style={{overflowX: 'auto'}}>
                 <table className="modern-table">
                     <thead>
                         <tr>
@@ -397,7 +403,7 @@ const VerifikasiInternal = () => {
                                 <td>
                                     <div style={styles.metaInfo}>
                                         <Calendar size={14}/> 
-                                        {item.dateDisplay || new Date(item.lastUpdated).toLocaleDateString('id-ID')}
+                                        {item.dateDisplay || (item.lastUpdated ? new Date(item.lastUpdated).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-')}
                                     </div>
                                     <div style={styles.metaInfo}><DollarSign size={14}/> {formatRp(item.budgetRequested)}</div>
                                 </td>
@@ -421,12 +427,13 @@ const VerifikasiInternal = () => {
                         ))}
                     </tbody>
                 </table>
+                </div>
             </div>
 
             {/* --- MODAL DETAIL --- */}
             {isModalOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
-                    <div style={styles.modalContent}>
+                    <div style={styles.modalContent} className="vi-modal" role="dialog" aria-modal="true" aria-label={selectedItem.activityName}>
                         <div style={styles.modalHeader}>
                             <div>
                                 <h2 style={styles.modalTitle}>{selectedItem.activityName}</h2>
@@ -437,7 +444,7 @@ const VerifikasiInternal = () => {
                             <button aria-label="Tutup" onClick={()=>setIsModalOpen(false)} style={styles.closeBtn}><XCircle size={24}/></button>
                         </div>
 
-                        <div style={styles.tabContainer}>
+                        <div style={styles.tabContainer} className="vi-tabs">
                             <button onClick={()=>setModalTab('INFO')} style={modalTab === 'INFO' ? styles.tabActive : styles.tab}>Info & RAB</button>
                             <button onClick={()=>setModalTab('REVIEW')} style={modalTab === 'REVIEW' ? styles.tabActive : styles.tab}>Review Dokumen</button>
                             <button onClick={()=>setModalTab('DISKUSI')} style={modalTab === 'DISKUSI' ? styles.tabActive : styles.tab}>
@@ -457,7 +464,7 @@ const VerifikasiInternal = () => {
                             <button onClick={()=>setModalTab('HISTORY')} style={modalTab === 'HISTORY' ? styles.tabActive : styles.tab}>Audit Trail</button>
                         </div>
 
-                        <div style={styles.modalBody}>
+                        <div style={styles.modalBody} className="vi-modal-body">
                             
                             {/* TAB: REVIEW & DECISION (DEFAULT) */}
                             {modalTab === 'REVIEW' && (
@@ -483,7 +490,7 @@ const VerifikasiInternal = () => {
                                         />
                                     </div>
 
-                                    <div style={{display:'grid', gridTemplateColumns:'1.2fr 1fr', gap:24}}>
+                                    <div className="vi-review-grid" style={{display:'grid', gridTemplateColumns:'1.2fr 1fr', gap:24}}>
                                         
                                         {/* KOLOM KIRI: DOKUMEN */}
                                         <div>
@@ -527,9 +534,9 @@ const VerifikasiInternal = () => {
                                                 <h4 style={styles.sectionTitle}>Keputusan Saya</h4>
                                                 
                                                 {/* Status Badge */}
-                                                <div style={{marginBottom:16, padding:12, borderRadius:8, background: selectedItem.status.includes('REVISION') ? '#FEF2F2' : '#F0F9FF', border: `1px solid ${selectedItem.status.includes('REVISION') ? '#FECACA' : '#BAE6FD'}`}}>
-                                                    <div style={{fontSize:'0.7rem', fontWeight:700, color: selectedItem.status.includes('REVISION') ? '#991B1B' : '#1E3A8A', textTransform:'uppercase'}}>STATUS DOKUMEN</div>
-                                                    <div style={{fontWeight:700, fontSize:'1rem'}}>{selectedItem.status.replace(/_/g, ' ')}</div>
+                                                <div style={{marginBottom:16, padding:12, borderRadius:8, background: (selectedItem.status || '').includes('REVISION') ? '#FEF2F2' : '#F0F9FF', border: `1px solid ${(selectedItem.status || '').includes('REVISION') ? '#FECACA' : '#BAE6FD'}`}}>
+                                                    <div style={{fontSize:'0.7rem', fontWeight:700, color: (selectedItem.status || '').includes('REVISION') ? '#991B1B' : '#1E3A8A', textTransform:'uppercase'}}>STATUS DOKUMEN</div>
+                                                    <div style={{fontWeight:700, fontSize:'1rem'}}>{(selectedItem.status || 'DRAFT').replace(/_/g, ' ')}</div>
                                                 </div>
 
                                                 {/* Form Keputusan */}
@@ -539,6 +546,14 @@ const VerifikasiInternal = () => {
                                                         <div>
                                                             <strong>Selesai Diproses Internal</strong>
                                                             <p style={{margin:0, fontSize:'0.85rem', opacity:0.8}}>Dokumen telah disetujui dan diteruskan.</p>
+                                                        </div>
+                                                    </div>
+                                                ) : !myInternalRole ? (
+                                                    <div style={styles.infoBoxSuccess}>
+                                                        <Eye size={22}/>
+                                                        <div>
+                                                            <strong>Mode Pantau (Master)</strong>
+                                                            <p style={{margin:0, fontSize:'0.85rem', opacity:0.8}}>Keputusan hanya dapat diberikan oleh Ketua, Sekretaris Jenderal, atau Bendahara organisasi ini.</p>
                                                         </div>
                                                     </div>
                                                 ) : (
@@ -556,15 +571,15 @@ const VerifikasiInternal = () => {
                                                                 {revisionFile ? revisionFile.name : 'Upload File Coretan (Opsional)'}
                                                             </label>
                                                             <input type="file" id="revFile" hidden onChange={e=>setRevisionFile(e.target.files[0])}/>
-                                                            {revisionFile && <button aria-label="Tutup" onClick={()=>setRevisionFile(null)} style={{background:'none', border:'none'}}><X size={14}/></button>}
+                                                            {revisionFile && <button type="button" aria-label="Hapus berkas coretan" onClick={()=>setRevisionFile(null)} style={{background:'none', border:'none', minWidth: 32, minHeight: 32, cursor: 'pointer'}}><X size={14}/></button>}
                                                         </div>
 
                                                         <div style={styles.btnGrid}>
                                                             <button onClick={()=>submitReviewAction('REJECTED')} disabled={isProcessing} style={styles.btnReject}>
-                                                                {isProcessing ? '...' : 'Tolak / Revisi'}
+                                                                {isProcessing ? 'Memproses...' : 'Tolak / Revisi'}
                                                             </button>
                                                             <button onClick={()=>submitReviewAction('APPROVED')} disabled={isProcessing} style={styles.btnApprove}>
-                                                                {isProcessing ? '...' : selectedItem.taskType === 'LPJ' ? 'Validasi LPJ' : 'Setujui Proposal'}
+                                                                {isProcessing ? 'Memproses...' : selectedItem.taskType === 'LPJ' ? 'Validasi LPJ' : 'Setujui Proposal'}
                                                             </button>
                                                         </div>
                                                         <div style={{fontSize:'0.75rem', color:'#64748B', marginTop:16, textAlign:'center', borderTop:'1px solid #F1F5F9', paddingTop:12}}>
@@ -580,7 +595,7 @@ const VerifikasiInternal = () => {
 
                             {/* TAB: INFO & RAB */}
                             {modalTab === 'INFO' && (
-                                <div style={styles.splitLayout}>
+                                <div style={styles.splitLayout} className="vi-split">
                                     <div style={{flex:1}}>
                                         <h4 style={styles.sectionTitle}>Detail & Panitia</h4>
                                         <div style={styles.infoBox}>
@@ -666,7 +681,7 @@ const VerifikasiInternal = () => {
                                         <div ref={chatEndRef} />
                                     </div>
                                     <div style={styles.chatInputArea}>
-                                        <input maxLength={300} style={styles.chatInput} placeholder="Tulis pesan..." value={chatMsg} onChange={e=>setChatMsg(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendComment()}/>
+                                        <input maxLength={300} aria-label="Tulis pesan" style={styles.chatInput} placeholder="Tulis pesan..." value={chatMsg} onChange={e=>setChatMsg(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendComment()}/>
                                         <button aria-label="Kirim" onClick={sendComment} style={styles.chatSendBtn}><Send size={18}/></button>
                                     </div>
                                 </div>

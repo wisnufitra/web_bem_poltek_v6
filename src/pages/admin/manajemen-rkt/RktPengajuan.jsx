@@ -81,10 +81,15 @@ const RktPengajuan = () => {
         const selectedFiles = Array.from(e.target.files);
         // PERBAIKAN (audit menyeluruh 2026-07-30): pakai helper bersama (src/utils/fileSizeLimit.js)
         // agar batas ukuran file sinkron dengan ProkerDivisi.jsx, bukan konstanta terpisah.
-        const validFiles = selectedFiles.filter(isFileSizeOk);
-        if (validFiles.length < selectedFiles.length) {
+        const pdfOnly = selectedFiles.filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+        if (pdfOnly.length < selectedFiles.length) {
+            showToast("Hanya berkas PDF yang diterima; berkas lain diabaikan.", "error");
+        }
+        const validFiles = pdfOnly.filter(isFileSizeOk);
+        if (validFiles.length < pdfOnly.length) {
             showToast(`Beberapa file diabaikan karena ukurannya melebihi ${MAX_UPLOAD_SIZE_BYTES / (1024*1024)}MB.`, "error");
         }
+        e.target.value = '';
         setFiles(prev => [...prev, ...validFiles]);
     };
 
@@ -92,12 +97,23 @@ const RktPengajuan = () => {
         setFiles(prev => prev.filter((_, index) => index !== indexToRemove));
     };
 
+    const [configWaitExpired, setConfigWaitExpired] = useState(false);
+    useEffect(() => {
+        if (sysConfig) return undefined;
+        const t = setTimeout(() => setConfigWaitExpired(true), 4000);
+        return () => clearTimeout(t);
+    }, [sysConfig]);
+
     // 1. FETCH DATA
     useEffect(() => {
-        setRktData(null); 
-        setLoading(true);
+        setRktData(null);
 
-        if (!myOrgId || !sysConfig) return; 
+        // Akun tanpa jabatan organisasi (mis. mahasiswa biasa): tidak ada RKT yang dimuat. Dulu 'loading' tetap true sehingga
+        // halaman macet selamanya dan pesan "pilih organisasi/jabatan" di bawah tidak pernah tampil.
+        if (!myOrgId) { setLoading(false); return; }
+        setLoading(true);
+        // sysConfig diisi listener di AdminLayout; bila dokumen konfigurasi tidak ada ia tetap null, jadi jangan menunggu selamanya.
+        if (!sysConfig && !configWaitExpired) return;
 
         const q = query(collection(db, 'rkt_submissions'), where('orgId', '==', myOrgId), where('periode', '==', periodeAktif));
         const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -114,7 +130,7 @@ const RktPengajuan = () => {
         }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktPengajuan'); setLoading(false); });
 
         return () => unsubscribe();
-    }, [myOrgId, sysConfig, periodeAktif, isResubmitting]);
+    }, [myOrgId, sysConfig, periodeAktif, isResubmitting, configWaitExpired]);
 
     // Auto-scroll chat to bottom
     useEffect(() => {
@@ -242,12 +258,12 @@ const RktPengajuan = () => {
                 : `Mengajukan RKT baru untuk periode ${periodeAktif}`
             ).catch(err => console.error("Gagal mencatat log aktivitas:", err));
 
-            showToast(`Luar biasa! Proposal Versi ${versionNumber} berhasil terkirim.`);
+            showToast(`Proposal Versi ${versionNumber} berhasil terkirim.`);
             setFiles([]); setChangeLog(""); setIsResubmitting(false);
 
         } catch (error) {
             console.error(error);
-            showToast("Gagal upload! Pastikan koneksi stabil.", "error");
+            showToast(error?.code === 'permission-denied' ? "Akun Anda tidak berwenang mengirim RKT untuk organisasi ini (ditolak aturan basis data). Hubungi admin pusat." : "Gagal mengunggah. Pastikan koneksi stabil, lalu coba lagi.", "error");
         } finally {
             setIsUploading(false);
         }
@@ -266,25 +282,27 @@ const RktPengajuan = () => {
                 comments: arrayUnion(newComment) 
             });
             setChatMsg('');
-        } catch (e) { showToast("Gagal mengirim pesan.", "error"); }
+        } catch (e) { showToast(e?.code === 'permission-denied' ? "Akun Anda tidak berwenang mengirim pesan di RKT ini." : "Gagal mengirim pesan.", "error"); }
     };
 
-    if (loading) return <div className="loading-state"><Loader2 className="spin" size={40} color="#2563eb"/><p style={{color:'#64748b', fontWeight:600, marginTop:12}}>Menyiapkan Ruang Kerja...</p></div>;
-    if (!activeRole) return <div className="error-state"><AlertTriangle size={40} color="#ef4444"/><p>Silakan pilih organisasi/jabatan terlebih dahulu di sidebar.</p></div>;
+    if (loading) return <div style={styles.loadingContainer}><InlineCss css={globalCss} /><Loader2 className="spin" size={40} color="#2563eb"/><p style={{color:'#64748b', fontWeight:600, marginTop:12}}>Menyiapkan Ruang Kerja...</p></div>;
+    if (!activeRole) return <div style={styles.errorState}><AlertTriangle size={40} color="#ef4444"/><p style={{maxWidth: 420, lineHeight: 1.6, margin: 0}}>Halaman ini khusus pengurus organisasi. Anda belum memiliki jabatan di organisasi mana pun; jika Anda sudah menjadi pengurus, pilih organisasi/jabatan di menu samping atau hubungi admin pusat.</p><button onClick={() => navigate('/admin')} style={{...styles.btnSecondary, padding: '12px 20px'}}>Kembali ke Ringkasan</button></div>;
 
     const currentVersionNum = rktData?.currentVersion || 0;
-    const isRejected = rktData && Object.values(rktData.approvals).some(a => a.status === 'REJECTED');
+    const approvalsSafe = rktData?.approvals || {};
+    const versionsSafe = rktData?.versions || [];
+    const isRejected = !!rktData && Object.values(approvalsSafe).some(a => a?.status === 'REJECTED');
     const deadlinePassed = isDeadlinePassed();
 
     // Fallback render files
     const renderFiles = rktData?.currentFiles || (rktData?.versions ? rktData.versions[rktData.versions.length - 1]?.uploadedFiles : []);
     
-    const feedbackLinks = rktData ? Object.entries(rktData.approvals)
-        .filter(([key, data]) => data.status === 'REJECTED' && data.feedbackUrl)
+    const feedbackLinks = rktData ? Object.entries(approvalsSafe)
+        .filter(([, data]) => data?.status === 'REJECTED' && data.feedbackUrl)
         .map(([key, data]) => ({ role: key, url: data.feedbackUrl })) : [];
 
     return (
-        <div style={styles.container} className="page-container">
+        <div style={styles.container} className="page-container rkt-page">
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
             <InlineCss css={globalCss} />
             
@@ -292,7 +310,7 @@ const RktPengajuan = () => {
             <div style={styles.header}>
                 <div>
                     <div style={styles.badgeTop}><FileText size={14}/> Dokumen Resmi Organisasi</div>
-                    <h1 style={styles.title}>Pengajuan Program Kerja Tahunan</h1>
+                    <h1 style={styles.title} className="rkt-title">Pengajuan Program Kerja Tahunan</h1>
                     <p style={styles.subtitle}><strong>{myOrgName}</strong> • Periode Kepengurusan {periodeAktif}</p> 
                     
                     {sysConfig?.rktDeadline && !rktData && (
@@ -318,7 +336,7 @@ const RktPengajuan = () => {
                     </div>
                 ) : (
                     <div style={styles.uploadCard}>
-                        <div style={styles.uploadHeader}>
+                        <div style={styles.uploadHeader} className="rkt-upload-header">
                             <div style={styles.iconCircleBig}>
                                 {isResubmitting ? <ArrowRight size={36} color="#f59e0b"/> : <UploadCloud size={36} color="#3b82f6"/>}
                             </div>
@@ -326,17 +344,17 @@ const RktPengajuan = () => {
                                 {isResubmitting ? `Upload Perbaikan (Versi ${currentVersionNum + 1})` : 'Unggah Dokumen Proposal'}
                             </h2>
                             <p style={{margin: 0, color: '#64748b', fontSize: '1rem', maxWidth: 400}}>
-                                {isResubmitting ? 'Pastikan poin-poin penolakan dari reviewer telah Anda perbaiki di dokumen baru.' : 'Format PDF. Anda dapat mengunggah beberapa part file sekaligus.'}
+                                {isResubmitting ? 'Pastikan poin-poin penolakan dari reviewer telah Anda perbaiki di dokumen baru.' : 'Format PDF. Anda dapat mengunggah beberapa berkas (bagian) sekaligus.'}
                             </p>
                         </div>
 
-                        <div style={styles.formBody}>
+                        <div style={styles.formBody} className="rkt-form-body">
                             <div style={styles.inputGroup}>
-                                <label style={styles.label}>Plafon Anggaran Diajukan (Rp)</label>
+                                <label style={styles.label} htmlFor="rkt-budget">Plafon Anggaran Diajukan (Rp)</label>
                                 <div style={styles.inputIconWrapper}>
                                     <div style={{background:'#f1f5f9', padding:'12px', borderRight:'1px solid #e2e8f0', color:'#475569', fontWeight:700}}>Rp</div>
                                     <input maxLength={300} 
-                                        type="text" value={proposedBudget} onChange={handleBudgetChange}
+                                        id="rkt-budget" inputMode="numeric" type="text" value={proposedBudget} onChange={handleBudgetChange}
                                         placeholder="Contoh: 15.000.000" style={styles.inputNoBorder}
                                     />
                                 </div>
@@ -344,9 +362,9 @@ const RktPengajuan = () => {
 
                             <div style={styles.inputGroup}>
                                 <label style={styles.label}>Dokumen Lampiran (PDF)</label>
-                                <div style={styles.dropZone}>
+                                <div style={styles.dropZone} className="rkt-dropzone">
                                     <UploadCloud size={32} color="#94a3b8" style={{marginBottom: 12}}/>
-                                    <span style={{fontWeight: 600, color:'#334155'}}>Pilih atau Seret File ke Sini</span>
+                                    <span style={{fontWeight: 600, color:'#334155'}}>Pilih berkas PDF dari perangkat Anda</span>
                                     <span style={{fontSize:'0.8rem', color:'#94a3b8', marginTop:4}}>Maksimal 10MB per file</span>
                                     
                                     <label htmlFor="file-upload" style={styles.customFileBtn}>Jelajahi File</label>
@@ -358,10 +376,10 @@ const RktPengajuan = () => {
                                         {files.map((f, idx) => (
                                             <div key={idx} style={styles.fileItemRow}>
                                                 <div style={{display:'flex', alignItems:'center', gap:10, overflow:'hidden'}}>
-                                                    <FileText size={18} color="#3b82f6" flexShrink={0} />
+                                                    <FileText size={18} color="#3b82f6" style={{flexShrink: 0}} />
                                                     <span style={styles.fileNameText}>{f.name}</span>
                                                 </div>
-                                                <button onClick={() => removeFile(idx)} style={styles.btnRemoveFile} title="Hapus File"><X size={16} /></button>
+                                                <button onClick={() => removeFile(idx)} style={styles.btnRemoveFile} title="Hapus file" aria-label={`Hapus file ${f.name}`}><X size={16} /></button>
                                             </div>
                                         ))}
                                     </div>
@@ -379,7 +397,7 @@ const RktPengajuan = () => {
                                 </div>
                             )}
 
-                            <div style={styles.formActions}>
+                            <div style={styles.formActions} className="rkt-form-actions">
                                 {isResubmitting && (
                                     <button onClick={() => {setIsResubmitting(false); setFiles([]); setChangeLog("")}} style={styles.btnSecondary}>
                                         Batalkan Revisi
@@ -405,7 +423,7 @@ const RktPengajuan = () => {
                                 <div style={{...styles.versionBadge, background:'#eff6ff', color:'#1e40af', border:'1px solid #bfdbfe'}}>Versi Aktif: V{rktData.currentVersion}</div>
                             </div>
                             <div style={{padding: '32px 24px'}}>
-                                <ApprovalStepper approvals={rktData.approvals} />
+                                <ApprovalStepper approvals={approvalsSafe} />
                                 
                                 {isRejected && (
                                     <div style={styles.alertBox} className="alert-box">
@@ -452,7 +470,7 @@ const RktPengajuan = () => {
                                 )}
                             </div>
                             <div style={styles.chatInputArea}>
-                                <input maxLength={300} style={styles.chatInput} value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Tulis pesan atau pertanyaan Anda..." onKeyDown={e=>e.key==='Enter' && sendComment()}/>
+                                <input maxLength={300} aria-label="Tulis pesan ke reviewer" style={styles.chatInput} value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Tulis pesan atau pertanyaan Anda..." onKeyDown={e=>e.key==='Enter' && sendComment()}/>
                                 <button aria-label="Kirim" onClick={sendComment} style={styles.chatSendBtn}><Send size={18}/></button>
                             </div>
                         </div>
@@ -522,7 +540,7 @@ const RktPengajuan = () => {
                         </div>
 
                         <div style={styles.card}>
-                            <button onClick={() => setShowHistory(!showHistory)} style={styles.accordionHeader}>
+                            <button onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory} style={styles.accordionHeader}>
                                 <div style={{display: 'flex', alignItems: 'center', gap: 10}}>
                                     <History size={18} color="#2563eb"/>
                                     <span style={{fontWeight: 700, color: '#1e293b'}}>Riwayat Aktivitas</span>
@@ -533,15 +551,15 @@ const RktPengajuan = () => {
                             {showHistory && (
                                 <div style={{padding: '0 24px 24px 24px', maxHeight:'400px', overflowY:'auto'}}>
                                     <div style={styles.timelineContainer}>
-                                        {[...rktData.versions].reverse().map((ver, idx) => (
+                                        {[...versionsSafe].reverse().map((ver, idx) => (
                                             <div key={idx} style={styles.timelineItem}>
                                                 <div style={styles.timelineLeft}>
                                                     <div style={styles.timelineDot}>V{ver.versionNumber}</div>
-                                                    {idx !== rktData.versions.length - 1 && <div style={styles.timelineLine}></div>}
+                                                    {idx !== versionsSafe.length - 1 && <div style={styles.timelineLine}></div>}
                                                 </div>
                                                 <div style={styles.timelineContent}>
                                                     <div style={{display:'flex', justifyContent:'space-between', marginBottom:8}}>
-                                                        <span style={{fontSize:'0.85rem', fontWeight:700, color:'#0f172a'}}>Upload by {ver.uploadedBy || 'Pengaju'}</span>
+                                                        <span style={{fontSize:'0.85rem', fontWeight:700, color:'#0f172a'}}>Diunggah oleh {ver.uploadedBy || 'Pengaju'}</span>
                                                         <span style={{fontSize:'0.75rem', color:'#64748b'}}>{formatDate(ver.uploadedAt)}</span>
                                                     </div>
 

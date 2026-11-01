@@ -34,6 +34,9 @@ const EmptyState = ({ message, icon: Icon = Inbox }) => (
     </div>
 );
 
+// Label peran untuk daftar pilihan KPU (dulu semua selain Master tampil "Mahasiswa", termasuk admin dan KPU yang sudah menjabat).
+const ROLE_LABEL = { master: 'Master', admin: 'Admin', panitia: 'KPU (Panitia)', peserta_poster: 'Peserta Poster', mahasiswa: 'Mahasiswa' };
+
 const AdminMasterVoting = () => {
     const navigate = useNavigate();
     const { sysConfig } = useAdmin(); 
@@ -492,7 +495,7 @@ const AdminMasterVoting = () => {
                                                 <p className="u-email">{u.email}</p>
                                             </div>
                                             <span className={`u-role ${u.role_global === 'master' ? 'bg-red' : 'bg-blue'}`}>
-                                                {u.role_global === 'master' ? 'Master' : 'Mahasiswa'}
+                                                {ROLE_LABEL[u.role_global] || 'Mahasiswa'}{u.role_global === 'mahasiswa' && !u.isVerifiedStudent ? ' · Belum disetujui' : ''}
                                             </span>
                                         </div>
                                     ))}

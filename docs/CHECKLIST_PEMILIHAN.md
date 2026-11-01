@@ -50,6 +50,14 @@ Pengurangan baca tambahan yang bisa dikerjakan (menyentuh halaman daftar pemilih
 - [ ] Mahasiswa mengetahui cara login dan sudah terverifikasi (`isVerifiedStudent`); siapkan jalur bantuan untuk lupa password.
 - [ ] Putuskan soal **Blaze** (bagian 1).
 
+### 2b. Pemeriksaan keamanan sebelum bilik dibuka (audit 1 Nov 2026)
+- [ ] Di Firebase Console → Firestore → koleksi `users`: cari akun dengan kolom `role` bernilai `master`, `admin`, atau `petugas` yang tidak dikenal, dan `role_global` `panitia`/`admin`/`master` yang tidak dikenal, serta kolom `panitiaVotingEventIds` yang mencurigakan. Aturan lama mengizinkan panitia menulis kolom `role` pada akun lain; pemeriksaan ini mendeteksi apakah pernah dipakai.
+- [ ] **DPT**: jumlah `pemilihUids` sama dengan daftar resmi; tidak ada NIM atau email ganda; setiap anggota DPT berstatus disetujui (`isVerifiedStudent`) dan emailnya terverifikasi. Anggota KPU harus berstatus disetujui **sebelum** ditunjuk (tab Pending hanya mengurus akun berperan mahasiswa). Anggota KPU tetap boleh mencoblos bila namanya di DPT.
+- [ ] Pasang **Blaze + budget alert** (bagian 1) dan **matikan provider Anonymous** (kode tidak memakainya); sesudahnya uji login mahasiswa dan login petugas TPS.
+- [ ] Master menetapkan status `selesai` tepat saat jendela pemilihan ditutup, lalu baru hasil diterbitkan.
+- [ ] **Mode TPS (kiosk) harus dinyalakan dan akun petugas dibuat SEBELUM suara pertama masuk.** Mode TPS menolak jalur online, jadi satu event pada praktiknya online **atau** TPS. Sesudah suara pertama, KPU tidak bisa lagi mengubah mode TPS, kandidat, atau slot (hanya Master). Putuskan mode, siapkan kredensial petugas, dan uji di gladi bersih.
+- [ ] Jangan memberi akun panitia event kepada orang yang tidak dipercaya; sesudah suara pertama, hanya Master yang bisa mengubah kandidat atau mode TPS.
+
 ## 3. Pembekuan kode (*code freeze*) mulai H-3 sampai hasil diumumkan
 - Tidak ada deploy hosting maupun `firestore.rules` kecuali perbaikan darurat.
 - Bila terpaksa: jalankan seluruh uji (`npm run test:ci`, `cd tests && npm run rules`, E2E alur e-voting) sebelum deploy.

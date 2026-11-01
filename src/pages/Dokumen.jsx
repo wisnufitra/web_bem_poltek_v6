@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { reportSnapshotError } from '../utils/snapshotError';
 import InlineCss from '../components/common/InlineCss';
+import { useI18n } from '../i18n/I18nProvider';
 import { DP_STYLES } from './Dokumen.styles';
 
 const iconComponents = {
@@ -23,9 +24,13 @@ const IconComponent = ({ name, ...props }) => {
 };
 
 const Dokumen = () => {
+    const { t, formatDate } = useI18n();
+    // "Semua" dan "Lainnya" adalah kategori bawaan aplikasi (bukan data Firestore) sehingga diterjemahkan; nama kategori lain apa adanya
+    const labelKategori = (c) => (c === 'Semua' ? t('documents.all') : c === 'Lainnya' ? t('documents.other') : c);
     const [dokumen, setDokumen] = useState([]);
-    const [kategoriList, setKategoriList] = useState([]);
+    const [kategoriList, setKategoriList] = useState(['Semua']);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [activeCategory, setActiveCategory] = useState('Semua');
     const [searchTerm, setSearchTerm] = useState("");
     const [copiedId, setCopiedId] = useState(null);
@@ -43,10 +48,9 @@ const Dokumen = () => {
                 .filter(d => d.isPublished !== false);
             
             setDokumen(activePublicDocs);
-            
-            // Jeda buatan untuk skeleton animasi
-            setTimeout(() => setLoading(false), 600);
-        }, (error) => { reportSnapshotError(error, 'pages/Dokumen'); setLoading(false); });
+            setLoadError(false);
+            setLoading(false);
+        }, (error) => { reportSnapshotError(error, 'pages/Dokumen'); setLoadError(true); setLoading(false); });
 
         const qKategori = query(collection(db, "dokumen_kategori"), orderBy("nama", "asc"));
         const unsubKategori = onSnapshot(qKategori, (snapshot) => {
@@ -58,10 +62,14 @@ const Dokumen = () => {
 
     // FUNGSI COPY LINK
     const handleCopyLink = (id, link) => {
-        navigator.clipboard.writeText(link);
-        setCopiedId(id);
-        setTimeout(() => setCopiedId(null), 2000);
-        updateDoc(doc(db, "dokumen", id), { views: increment(1) }).catch(e=>console.log(e));
+        // "Tersalin!" hanya bila penyalinan benar-benar berhasil (clipboard bisa ditolak peramban)
+        const berhasil = () => {
+            setCopiedId(id);
+            setTimeout(() => setCopiedId(null), 2000);
+            updateDoc(doc(db, "dokumen", id), { views: increment(1) }).catch(e=>console.log(e));
+        };
+        if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+        navigator.clipboard.writeText(link).then(berhasil).catch(() => { /* ditolak peramban: tombol Buka Dokumen tetap tersedia */ });
     };
 
     // FUNGSI BUKA LINK
@@ -72,11 +80,9 @@ const Dokumen = () => {
 
     // FUNGSI CEK DOKUMEN BARU (7 Hari Terakhir)
     const isNewDocument = (timestamp) => {
-        if (!timestamp) return false;
+        if (!timestamp || typeof timestamp.toDate !== 'function') return false;
         const docDate = timestamp.toDate();
-        const now = new Date();
-        const diffTime = Math.abs(now - docDate);
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
+        const diffDays = (Date.now() - docDate.getTime()) / (1000 * 60 * 60 * 24);
         return diffDays <= 7;
     };
 
@@ -91,8 +97,8 @@ const Dokumen = () => {
 
     // PEMISAHAN DATA
     const { pinnedDocs, groupedDokumen } = useMemo(() => {
-        const filtered = dokumen.filter(doc => 
-            doc.judul.toLowerCase().includes(searchTerm.toLowerCase()) &&
+        const filtered = dokumen.filter(doc =>
+            (doc.judul || '').toLowerCase().includes(searchTerm.toLowerCase()) &&
             (activeCategory === 'Semua' || doc.kategori === activeCategory)
         );
 
@@ -117,26 +123,29 @@ const Dokumen = () => {
                     <IconComponent name={item.iconName} size={32} />
                 </div>
                 <div className="dp-card-badges">
-                    {item.isPinned && <span className="badge-pin"><Pin size={12}/> Sorotan Utama</span>}
-                    {isNewDocument(item.diperbaruiPada || item.dibuatPada) && <span className="badge-new">BARU 🔥</span>}
+                    {item.isPinned && <span className="badge-pin"><Pin size={12}/> {t('documents.pinned')}</span>}
+                    {isNewDocument(item.diperbaruiPada || item.dibuatPada) && <span className="badge-new">{t('documents.new')}</span>}
                 </div>
             </div>
             
             <div className="dp-card-info">
                 <h3 className="dp-card-title" title={item.judul}>{item.judul}</h3>
                 <span className="dp-card-meta">
-                    <span className="cat-pill">{item.kategori}</span>
+                    <span className="cat-pill">{labelKategori(item.kategori || 'Lainnya')}</span>
                     <span style={{opacity:0.6}}>•</span>
-                    {item.diperbaruiPada ? item.diperbaruiPada.toDate().toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'}) : 'Arsip Lama'}
+                    {/* tanggal yang sama dengan yang dipakai lencana "BARU" (diperbarui, atau dibuat bila belum pernah diperbarui) */}
+                    {(item.diperbaruiPada || item.dibuatPada)?.toDate
+                        ? formatDate(item.diperbaruiPada || item.dibuatPada, {day:'numeric', month:'short', year:'numeric'})
+                        : t('documents.oldArchive')}
                 </span>
             </div>
 
             <div className="dp-card-actions">
                 <button onClick={() => handleCopyLink(item.id, item.link)} className={`dp-btn-outline ${copiedId === item.id ? 'copied' : ''}`}>
-                    {copiedId === item.id ? <><CheckCircle2 size={16}/> Tersalin!</> : <><Copy size={16}/> Salin Link</>}
+                    {copiedId === item.id ? <><CheckCircle2 size={16}/> {t('documents.copied')}</> : <><Copy size={16}/> {t('documents.copyLink')}</>}
                 </button>
                 <button onClick={() => handleOpenLink(item.id, item.link)} className="dp-btn-solid">
-                    Buka Dokumen <ExternalLink size={16}/>
+                    {t('documents.open')} <ExternalLink size={16}/>
                 </button>
             </div>
         </div>
@@ -175,8 +184,8 @@ const Dokumen = () => {
             <header className="dp-header">
                 <div className="dp-header-content">
                     <div className="dp-icon-box"><FolderKanban size={40} /></div>
-                    <h1 className="dp-title">Pusat Arsip & Regulasi</h1>
-                    <p className="dp-subtitle">Akses dan unduh pedoman resmi, surat keputusan, serta standar operasional prosedur BEM Poltek Nuklir.</p>
+                    <h1 className="dp-title">{t('documents.title')}</h1>
+                    <p className="dp-subtitle">{t('documents.subtitle')}</p>
                 </div>
             </header>
 
@@ -187,14 +196,15 @@ const Dokumen = () => {
                         <Search size={20} className="dp-search-icon" />
                         <input maxLength={300} 
                             type="text" className="dp-search-input" 
-                            placeholder="Cari nama berkas atau dokumen..." 
+                            aria-label={t('documents.searchLabel')}
+                            placeholder={t('documents.searchPlaceholder')}
                             value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)}
                         />
                     </div>
                     <div className="dp-filter-scroll">
                         {kategoriList.map(cat => (
-                            <button key={cat} onClick={() => setActiveCategory(cat)} className={`dp-filter-btn ${activeCategory === cat ? 'active' : ''}`}>
-                                {cat}
+                            <button key={cat} aria-pressed={activeCategory === cat} onClick={() => setActiveCategory(cat)} className={`dp-filter-btn ${activeCategory === cat ? 'active' : ''}`}>
+                                {labelKategori(cat)}
                             </button>
                         ))}
                     </div>
@@ -203,7 +213,7 @@ const Dokumen = () => {
                 {/* RAK KHUSUS DOKUMEN SOROTAN (PINNED) */}
                 {pinnedDocs.length > 0 && (
                     <section className="dp-section highlight-section fade-in-up" style={{animationDelay: '0.1s'}}>
-                        <h2 className="dp-section-title highlight-title"><Pin size={22}/> Dokumen Wajib Baca</h2>
+                        <h2 className="dp-section-title highlight-title"><Pin size={22}/> {t('documents.mustRead')}</h2>
                         <div className="dp-grid">
                             {pinnedDocs.map((item) => <RenderCard key={item.id} item={item} />)}
                         </div>
@@ -214,7 +224,7 @@ const Dokumen = () => {
                 {Object.keys(groupedDokumen).length > 0 ? (
                     Object.keys(groupedDokumen).map((category, idx) => (
                         <section key={category} className="dp-section fade-in-up" style={{animationDelay: `${(idx * 0.1) + 0.2}s`}}>
-                            <h2 className="dp-section-title">{category}</h2>
+                            <h2 className="dp-section-title">{labelKategori(category)}</h2>
                             <div className="dp-grid">
                                 {groupedDokumen[category].map((item) => <RenderCard key={item.id} item={item} />)}
                             </div>
@@ -224,8 +234,22 @@ const Dokumen = () => {
                     pinnedDocs.length === 0 && (
                         <div className="dp-empty fade-in-up">
                             <Info size={56} color="#cbd5e1" style={{marginBottom: 16}}/>
-                            <h3>Dokumen Tidak Ditemukan</h3>
-                            <p>Pastikan kata kunci yang Anda masukkan benar atau coba pilih kategori "Semua".</p>
+                            {loadError ? (
+                                <>
+                                    <h3>{t('documents.errorTitle')}</h3>
+                                    <p>{t('documents.errorDesc')}</p>
+                                </>
+                            ) : dokumen.length === 0 ? (
+                                <>
+                                    <h3>{t('documents.emptyTitle')}</h3>
+                                    <p>{t('documents.emptyDesc')}</p>
+                                </>
+                            ) : (
+                                <>
+                                    <h3>{t('documents.noResultTitle')}</h3>
+                                    <p>{t('documents.noResultDesc')}</p>
+                                </>
+                            )}
                         </div>
                     )
                 )}

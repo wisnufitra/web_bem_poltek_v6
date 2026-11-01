@@ -126,8 +126,8 @@ const KategoriModal = ({ kategoriList, onClose, showToast }) => {
                                 <input maxLength={300} className="sb-input" value={editingKategori.nama} onChange={(e) => setEditingKategori({...editingKategori, nama: e.target.value})} onBlur={() => handleUpdateKategori(kat.id, editingKategori.nama)} autoFocus />
                             ) : ( <p style={{flex:1, margin:0, fontWeight:700, color:'#1e293b'}}>{kat.nama}</p> )}
                             <div style={{display:'flex', gap:8}}>
-                                <button onClick={() => setEditingKategori(kat)} className="btn-act icon-only text-blue" title="Edit Kategori"><Pencil size={14} /></button>
-                                <button onClick={() => handleHapusKategori(kat.id, kat.nama)} className="btn-act icon-only text-red" title="Hapus Kategori"><Trash2 size={14} /></button>
+                                <button aria-label="Edit Kategori" onClick={() => setEditingKategori(kat)} className="btn-act icon-only text-blue" title="Edit Kategori"><Pencil size={14} /></button>
+                                <button aria-label="Hapus Kategori" onClick={() => handleHapusKategori(kat.id, kat.nama)} className="btn-act icon-only text-red" title="Hapus Kategori"><Trash2 size={14} /></button>
                             </div>
                         </div>
                     ))}
@@ -301,25 +301,39 @@ const AdminDokumen = () => {
     };
 
     // FITUR: TAYANG, PIN & HAPUS
-    const togglePublish = async (item) => await updateDoc(doc(db, "dokumen", item.id), { isPublished: item.isPublished === false });
-    const togglePin = async (item) => await updateDoc(doc(db, "dokumen", item.id), { isPinned: !item.isPinned });
-    const handleHapus = async (id, judul) => { if(await confirmAsync(`Hapus permanen "${judul}"?`)) deleteDoc(doc(db, "dokumen", id)); };
+    // Galat tulis ke Firestore dulu hilang diam-diam (promise tak ditangkap); sekarang dilaporkan ke pengguna
+    const gagalSimpan = (error) => { console.error(error); notify('Gagal menyimpan perubahan: ' + (error?.message || error), 'error'); };
+    const togglePublish = async (item) => { try { await updateDoc(doc(db, "dokumen", item.id), { isPublished: item.isPublished === false }); } catch (error) { gagalSimpan(error); } };
+    const togglePin = async (item) => { try { await updateDoc(doc(db, "dokumen", item.id), { isPinned: !item.isPinned }); } catch (error) { gagalSimpan(error); } };
+    const handleHapus = async (id, judul) => {
+        if (!await confirmAsync(`Hapus permanen "${judul}"? Tindakan ini tidak dapat dibatalkan.`, { danger: true, confirmLabel: 'Ya, Hapus' })) return;
+        try { await deleteDoc(doc(db, "dokumen", id)); setSuccessMessage('Dokumen dihapus.'); } catch (error) { gagalSimpan(error); }
+    };
 
     // BULK ACTIONS
     const toggleSelectAll = () => setSelectedDocs(selectedDocs.length === filteredDocs.length ? [] : filteredDocs.map(d => d.id));
     const toggleSelectDoc = (id) => setSelectedDocs(selectedDocs.includes(id) ? selectedDocs.filter(d => d !== id) : [...selectedDocs, id]);
 
     const handleBulkAction = async (action) => {
-        if (!await confirmAsync(`Jalankan aksi massal pada ${selectedDocs.length} dokumen?`)) return;
-        const batch = writeBatch(db);
-        selectedDocs.forEach(id => {
-            const ref = doc(db, "dokumen", id);
-            if (action === 'delete') batch.delete(ref);
-            if (action === 'hide') batch.update(ref, { isPublished: false });
-            if (action === 'show') batch.update(ref, { isPublished: true });
-        });
-        await batch.commit();
-        setSuccessMessage('Aksi massal berhasil!'); setSelectedDocs([]);
+        if (selectedDocs.length === 0) return;
+        const pesan = action === 'delete'
+            ? `Hapus permanen ${selectedDocs.length} dokumen terpilih? Tindakan ini tidak dapat dibatalkan.`
+            : `Jalankan aksi massal pada ${selectedDocs.length} dokumen?`;
+        if (!await confirmAsync(pesan, { danger: action === 'delete', confirmLabel: action === 'delete' ? 'Ya, Hapus' : 'Ya, Jalankan' })) return;
+        try {
+            // Firestore membatasi 500 operasi per batch
+            for (let i = 0; i < selectedDocs.length; i += 400) {
+                const batch = writeBatch(db);
+                selectedDocs.slice(i, i + 400).forEach(id => {
+                    const ref = doc(db, "dokumen", id);
+                    if (action === 'delete') batch.delete(ref);
+                    if (action === 'hide') batch.update(ref, { isPublished: false });
+                    if (action === 'show') batch.update(ref, { isPublished: true });
+                });
+                await batch.commit();
+            }
+            setSuccessMessage('Aksi massal berhasil!'); setSelectedDocs([]);
+        } catch (error) { gagalSimpan(error); }
     };
 
     const handleSort = async () => {
@@ -330,7 +344,7 @@ const AdminDokumen = () => {
         
         const batch = writeBatch(db);
         itemsClone.forEach((item, index) => batch.update(doc(db, "dokumen", item.id), { urutan: index }));
-        await batch.commit();
+        try { await batch.commit(); } catch (error) { gagalSimpan(error); }
     };
 
     if (loading) return <div className="loader-center"><Loader2 className="spin" size={48} color="#2563eb"/></div>;
@@ -553,8 +567,8 @@ const AdminDokumen = () => {
                                             <td><div className="td-stats"><BarChart2 size={16}/> {item.views || 0} Klik</div></td>
                                             <td>
                                                 <div className="td-actions">
-                                                    <button onClick={() => togglePublish(item)} className="btn-act icon-only" title={isPub ? "Sembunyikan" : "Tayangkan"}>{isPub ? <EyeOff size={16}/> : <Eye size={16}/>}</button>
-                                                    {!isInternal && <button onClick={() => togglePin(item)} className="btn-act icon-only" title="Jadikan Sorotan"><Pin size={16}/></button>}
+                                                    <button aria-label={isPub ? "Sembunyikan" : "Tayangkan"} onClick={() => togglePublish(item)} className="btn-act icon-only" title={isPub ? "Sembunyikan" : "Tayangkan"}>{isPub ? <EyeOff size={16}/> : <Eye size={16}/>}</button>
+                                                    {!isInternal && <button aria-label="Jadikan Sorotan" onClick={() => togglePin(item)} className="btn-act icon-only" title="Jadikan Sorotan"><Pin size={16}/></button>}
                                                     <button aria-label="Edit" onClick={() => {setEditData(item); setInputType('link'); setFileToUpload(null); setShowEditModal(true);}} className="btn-act icon-only text-blue"><Pencil size={16} /></button>
                                                     <button aria-label="Hapus" onClick={() => handleHapus(item.id, item.judul)} className="btn-act icon-only text-red"><Trash2 size={16} /></button>
                                                 </div>

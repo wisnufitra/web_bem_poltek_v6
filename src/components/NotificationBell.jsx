@@ -1,18 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { db } from '../firebase/firebaseConfig';
 import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { Bell, Megaphone, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
-import { subscribePengumuman } from '../utils/pengumumanFeed';
+import { subscribePengumuman, isPengumumanTampil, subscribePengumumanDibaca } from '../utils/pengumumanFeed';
 import InlineCss from './common/InlineCss';
+import { useI18n } from '../i18n/I18nProvider';
 import { INLINE_CSS_1 } from './NotificationBell.styles';
 
 // Konfigurasi tampilan per kategori pengumuman.
 const KATEGORI_CONFIG = {
-  info: { label: 'Info', color: '#2563eb', Icon: Info },
-  penting: { label: 'Penting', color: '#f59e0b', Icon: Megaphone },
-  sukses: { label: 'Sukses', color: '#16a34a', Icon: CheckCircle2 },
-  peringatan: { label: 'Peringatan', color: '#ef4444', Icon: AlertTriangle },
+  info: { color: '#2563eb', Icon: Info },
+  penting: { color: '#f59e0b', Icon: Megaphone },
+  sukses: { color: '#16a34a', Icon: CheckCircle2 },
+  peringatan: { color: '#ef4444', Icon: AlertTriangle },
 };
 
 const getKategoriConfig = (kategori) => KATEGORI_CONFIG[kategori] || KATEGORI_CONFIG.info;
@@ -28,10 +29,11 @@ const getKategoriConfig = (kategori) => KATEGORI_CONFIG[kategori] || KATEGORI_CO
  * @param {object} profil - object user dari Firestore (minimal: uid, role_global, assignments[], read_pengumuman_bem[])
  */
 const NotificationBell = ({ profil }) => {
+  const { t } = useI18n();
   const [rawDocs, setRawDocs] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
+  const [dibacaLokal, setDibacaLokal] = useState(() => new Set());
   const dropdownRef = useRef(null);
-  const navigate = useNavigate();
 
   // Langganan pengumuman DIBAGI satu untuk semua lonceng (utils/pengumumanFeed). Penyaringan relevansi dilakukan di sini,
   // terpisah dari langganan, supaya prop `profil` yang selalu berganti objek tiap render tidak memicu pembacaan ulang Firestore.
@@ -41,60 +43,67 @@ const NotificationBell = ({ profil }) => {
     return subscribePengumuman(setRawDocs);
   }, [hasProfil]);
 
+  // Aturan tampil (kedaluwarsa, target, Master, pembuat) ada di utils/pengumumanFeed.isPengumumanTampil, dipakai bersama halaman
+  // /pengumuman supaya lonceng dan halaman tidak pernah berbeda. Kunci primitif agar memo tidak berubah tiap render induk.
   const assignmentKey = (profil?.assignments || []).map((a) => a && a.entity_id).filter(Boolean).join('|');
+  const pembacaUid = profil?.uid;
+  const pembacaRole = profil?.role;
+  const pembacaRoleGlobal = profil?.role_global;
   const pengumumanList = useMemo(() => {
-    const assignmentIds = assignmentKey ? assignmentKey.split('|') : [];
+    const pembaca = {
+      uid: pembacaUid,
+      role: pembacaRole,
+      role_global: pembacaRoleGlobal,
+      assignments: assignmentKey ? assignmentKey.split('|').map((entity_id) => ({ entity_id })) : [],
+    };
     const now = Date.now();
-    return rawDocs.filter((item) => {
-      if (item.expiresAt) {
-        const expiresMs = item.expiresAt.seconds
-          ? item.expiresAt.seconds * 1000
-          : new Date(item.expiresAt).getTime();
-        if (!Number.isNaN(expiresMs) && expiresMs < now) return false;
-      }
-      // 'umum' = publik, 'semua' = alias lama untuk 'mahasiswa' (dipertahankan untuk
-      // dokumen lama) -- keduanya relevan untuk semua user yang login.
-      if (item.targetType === 'umum' || item.targetType === 'semua' || item.targetType === 'mahasiswa') return true;
-      if (item.targetType === 'organisasi') {
-        const targetIds = item.targetEntityIds || (item.targetEntityId ? [item.targetEntityId] : []);
-        return targetIds.some((id) => assignmentIds.includes(id));
-      }
-      return false;
-    });
-  }, [rawDocs, assignmentKey]);
+    return rawDocs.filter((item) => isPengumumanTampil(item, pembaca, now));
+  }, [rawDocs, assignmentKey, pembacaUid, pembacaRole, pembacaRoleGlobal]);
 
-  // Tutup dropdown saat klik di luar area.
+  // Navbar membaca profil sekali saja, jadi pengumuman yang baru dibaca (di halaman /pengumuman atau lewat lonceng ini)
+  // dicatat juga di sini agar angka lencana langsung turun.
+  useEffect(() => subscribePengumumanDibaca((id) => {
+    setDibacaLokal((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }), []);
+
+  // Tutup dropdown saat klik di luar area atau menekan Esc.
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
       }
     };
+    const handleKey = (event) => { if (event.key === 'Escape') setIsOpen(false); };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, []);
 
   if (!profil) return null;
 
   const readIds = profil.read_pengumuman_bem || [];
-  const unreadCount = pengumumanList.filter((item) => !readIds.includes(item.id)).length;
+  const sudahDibaca = (id) => readIds.includes(id) || dibacaLokal.has(id);
+  const unreadCount = pengumumanList.filter((item) => !sudahDibaca(item.id)).length;
   const badgeLabel = unreadCount > 9 ? '9+' : String(unreadCount);
 
   const handleToggle = () => setIsOpen((prev) => !prev);
   const closeDropdown = () => setIsOpen(false);
 
+  // <Link> sudah berpindah ke /pengumuman; di sini hanya menandai dibaca (gagal menandai tidak boleh menghalangi navigasi).
   const handleItemClick = async (item) => {
     closeDropdown();
-    if (profil.uid) {
-      try {
-        await updateDoc(doc(db, 'users', profil.uid), {
-          read_pengumuman_bem: arrayUnion(item.id),
-        });
-      } catch (err) {
-        console.warn('Gagal menandai pengumuman sebagai dibaca', err);
-      }
+    if (!profil.uid || sudahDibaca(item.id)) return;
+    try {
+      await updateDoc(doc(db, 'users', profil.uid), {
+        read_pengumuman_bem: arrayUnion(item.id),
+      });
+      setDibacaLokal((prev) => new Set(prev).add(item.id));
+    } catch (err) {
+      console.warn('Gagal menandai pengumuman sebagai dibaca', err);
     }
-    navigate('/pengumuman');
   };
 
   const handleLihatSemua = () => {
@@ -107,25 +116,28 @@ const NotificationBell = ({ profil }) => {
         type="button"
         className="notif-bell-button"
         onClick={handleToggle}
-        aria-label="Notifikasi Pengumuman"
+        aria-label={unreadCount > 0 ? t('pengumuman.bell.labelUnread', { n: unreadCount }) : t('pengumuman.bell.label')}
+        aria-haspopup="true"
+        aria-expanded={isOpen}
       >
         <Bell size={21} />
-        {unreadCount > 0 && <span className="notif-bell-badge">{badgeLabel}</span>}
+        {unreadCount > 0 && <span className="notif-bell-badge" aria-hidden="true">{badgeLabel}</span>}
       </button>
 
       {isOpen && (
         <div className="notif-bell-dropdown">
           <div className="notif-bell-header">
-            <span>Pengumuman</span>
+            <span>{t('pengumuman.bell.header')}</span>
           </div>
 
           <div className="notif-bell-list">
             {pengumumanList.length === 0 ? (
-              <div className="notif-bell-empty">Belum ada pengumuman.</div>
+              <div className="notif-bell-empty">{t('pengumuman.bell.empty')}</div>
             ) : (
               pengumumanList.slice(0, 8).map((item) => {
-                const { label, color, Icon } = getKategoriConfig(item.kategori);
-                const isUnread = !readIds.includes(item.id);
+                const { color, Icon } = getKategoriConfig(item.kategori);
+                const label = t(`pengumuman.cat.${KATEGORI_CONFIG[item.kategori] ? item.kategori : 'info'}`);
+                const isUnread = !sudahDibaca(item.id);
                 const cuplikan = (item.isi || '').slice(0, 60);
                 const cuplikanSuffix = (item.isi || '').length > 60 ? '...' : '';
 
@@ -154,7 +166,7 @@ const NotificationBell = ({ profil }) => {
                         {cuplikanSuffix}
                       </p>
                     </div>
-                    {isUnread && <span className="notif-bell-item-dot" />}
+                    {isUnread && <span className="notif-bell-item-dot" role="img" aria-label={t('pengumuman.unread')} />}
                   </Link>
                 );
               })
@@ -162,7 +174,7 @@ const NotificationBell = ({ profil }) => {
           </div>
 
           <Link to="/pengumuman" className="notif-bell-footer" onClick={handleLihatSemua}>
-            Lihat Semua Pengumuman
+            {t('pengumuman.bell.seeAll')}
           </Link>
         </div>
       )}

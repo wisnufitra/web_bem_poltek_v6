@@ -8,26 +8,28 @@ import { logActivity } from '../../utils/logActivity';
 import { isSafeUrl } from '../../utils/isSafeUrl';
 import { reportSnapshotError } from '../../utils/snapshotError';
 import { notify } from '../../utils/notify';
+import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../common/InlineCss';
 import { INLINE_CSS_1 } from './FormPengajuan.styles';
 
 // Generator ticketId. PERBAIKAN KEAMANAN: format lama (`BEM-tahun-5digit-terakhir-timestamp`)
 // cuma punya ~100.000 kemungkinan per tahun dan berbasis waktu submit (mudah ditebak/diarahkan
-// kalau timestamp submit kira-kira diketahui). Sekarang memakai akhiran acak alfanumerik,
-// pola sama seperti generateTicketCode() di src/pages/FormPeminjamanSC.js, supaya tiketId
-// (yang sekarang jadi ID dokumen publik yang bisa di-"get" siapa saja yang tahu ID-nya) tidak
-// mudah ditebak lewat brute-force, tapi tetap pendek & mudah diketik ulang oleh mahasiswa.
+// kalau timestamp submit kira-kira diketahui). Sekarang memakai akhiran acak alfanumerik dari
+// crypto.getRandomValues (bukan Math.random) sepanjang 8 karakter tanpa huruf/angka yang mudah
+// tertukar (0/O, 1/I), supaya tiketId (yang jadi ID dokumen publik yang bisa di-"get" siapa saja
+// yang tahu ID-nya) tidak mudah ditebak lewat brute-force, tapi tetap pendek & mudah diketik ulang.
+const TICKET_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 karakter (256 % 32 === 0 -> tanpa bias)
 const generateTicketId = () => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
     let random = '';
-    for (let i = 0; i < 5; i++) {
-        random += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    for (let i = 0; i < bytes.length; i++) random += TICKET_ALPHABET[bytes[i] % TICKET_ALPHABET.length];
     return `BEM-${new Date().getFullYear()}-${random}`;
 };
 
 // Komponen Canggih untuk Upload File Hibrida
 const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
+    const { t } = useI18n();
     const [uploadMethod, setUploadMethod] = useState('upload');
     const [file, setFile] = useState(null);
     const [uploading, setUploading] = useState(false);
@@ -51,12 +53,12 @@ const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
         const selectedFile = e.target.files[0];
         if (selectedFile) {
             if (!ALLOWED_FILE_TYPES.includes(selectedFile.type)) {
-                notify("Tipe file tidak didukung! Gunakan PDF, Word, Excel, atau PPT.");
+                notify(t('berkas.fileTypeNotSupported'));
                 e.target.value = '';
                 return;
             }
             if (selectedFile.size > 5 * 1024 * 1024) {
-                notify("Ukuran file terlalu besar (Maks 5MB). Silakan gunakan opsi 'Gunakan Tautan'.");
+                notify(t('berkas.fileTooLarge'));
                 e.target.value = '';
                 return;
             }
@@ -78,41 +80,42 @@ const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
         reader.onerror = (error) => {
             console.error("Error saat membaca file:", error);
             setUploading(false);
+            notify(t('berkas.fileReadFailed'));
         };
     };
 
     const toggleContainerStyle = { display: 'flex', border: '1px solid #ccc', borderRadius: '6px', overflow: 'hidden', marginBottom: '15px' };
-    const toggleButtonStyle = (isActive) => ({ flex: 1, padding: '10px', border: 'none', background: isActive ? '#00092f' : '#f0f2f5', color: isActive ? 'white' : '#333', cursor: 'pointer', fontWeight: 'bold', transition: 'background 0.2s' });
-    const uploadButtonStyle = { padding: '8px 16px', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer', backgroundColor: '#f9f9f9' };
-    const fileInfoStyle = { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', backgroundColor: '#f0f2f5', padding: '10px', borderRadius: '6px' };
+    const toggleButtonStyle = (isActive) => ({ flex: 1, padding: '10px', border: 'none', background: isActive ? '#00092f' : '#f0f2f5', color: isActive ? 'white' : '#333', cursor: 'pointer', fontWeight: 'bold', transition: 'background 0.2s', minHeight: '44px' });
+    const uploadButtonStyle = { padding: '10px 16px', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer', backgroundColor: '#f9f9f9', minHeight: '44px' };
+    const fileInfoStyle = { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', backgroundColor: '#f0f2f5', padding: '10px', borderRadius: '6px', overflowWrap: 'anywhere' };
     const inputStyle = { width: '100%', padding: '12px', borderRadius: '6px', border: '1px solid #ccc', boxSizing: 'border-box' };
     const helperTextStyle = { fontSize: '12px', color: '#666', marginTop: '5px', lineHeight: '1.5' };
 
     return (
         <div style={{ marginTop: '10px' }}>
             <div style={toggleContainerStyle}>
-                <button type="button" onClick={() => setUploadMethod('upload')} style={toggleButtonStyle(uploadMethod === 'upload')}>Unggah File</button>
-                <button type="button" onClick={() => setUploadMethod('link')} style={toggleButtonStyle(uploadMethod === 'link')}>Gunakan Tautan</button>
+                <button type="button" aria-pressed={uploadMethod === 'upload'} onClick={() => setUploadMethod('upload')} style={toggleButtonStyle(uploadMethod === 'upload')}>{t('berkas.uploadFile')}</button>
+                <button type="button" aria-pressed={uploadMethod === 'link'} onClick={() => setUploadMethod('link')} style={toggleButtonStyle(uploadMethod === 'link')}>{t('berkas.useLink')}</button>
             </div>
             {uploadMethod === 'upload' ? (
                 <>
-                    <input type="file" ref={inputRef} style={{ display: 'none' }} onChange={handleFileChange} />
-                    <button type="button" onClick={() => inputRef.current.click()} style={uploadButtonStyle} disabled={uploading}>{uploading ? `Memproses...` : 'Pilih File'}</button>
-                    <p style={helperTextStyle}>Disarankan untuk file di bawah 5 MB.</p>
-                    {file && <div style={fileInfoStyle}><span>📄 {file.name}</span></div>}
+                    <input type="file" ref={inputRef} style={{ display: 'none' }} onChange={handleFileChange} aria-label={field.label} />
+                    <button type="button" onClick={() => inputRef.current.click()} style={uploadButtonStyle} disabled={uploading}>{uploading ? t('berkas.processing') : t('berkas.chooseFile')}</button>
+                    <p style={helperTextStyle}>{t('berkas.fileHint')}</p>
+                    {file && <div style={fileInfoStyle}><span><span aria-hidden="true">📄</span> {file.name}</span></div>}
                 </>
             ) : (
                 <>
-                    <input maxLength={500} name={field.fieldName} value={(value && value.startsWith('data:')) ? '' : value || ''} onChange={onLinkChange} placeholder="Tempelkan link Google Drive di sini" style={inputStyle} />
-                    <p style={helperTextStyle}>Untuk file besar. Pastikan akses diatur ke "Siapa saja yang memiliki link".</p>
+                    <input maxLength={500} name={field.fieldName} aria-label={field.label} value={(value && value.startsWith('data:')) ? '' : value || ''} onChange={onLinkChange} placeholder={t('berkas.linkPlaceholder')} style={inputStyle} />
+                    <p style={helperTextStyle}>{t('berkas.linkHint')}</p>
                     {/* PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): peringatan langsung
                         saat mengetik tautan yang tidak aman (bukan http/https, mis. skema
                         `javascript:`). Ini hanya umpan balik visual -- gerbang penolakan yang
                         sebenarnya ada di validateStep()/handleSubmit di FormPengajuan supaya
                         pengajuan dengan tautan berbahaya benar-benar tidak bisa dikirim/disimpan. */}
                     {value && !value.startsWith('data:') && !isSafeUrl(value) && (
-                        <p style={{ fontSize: '12px', color: '#d32f2f', marginTop: '5px' }}>
-                            Tautan harus berupa URL yang valid (diawali http:// atau https://)
+                        <p role="alert" style={{ fontSize: '12px', color: '#d32f2f', marginTop: '5px' }}>
+                            {t('berkas.linkInvalid')}
                         </p>
                     )}
                 </>
@@ -123,10 +126,12 @@ const HybridFileUploader = ({ field, value, onUpload, onLinkChange }) => {
 
 
 const FormPengajuan = () => {
+    const { t } = useI18n();
     const [step, setStep] = useState(1);
     const [formFields, setFormFields] = useState([]);
     const [formData, setFormData] = useState({});
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [error, setError] = useState('');
     const [submittedTicket, setSubmittedTicket] = useState(null);
     const navigate = useNavigate();
@@ -144,9 +149,11 @@ const FormPengajuan = () => {
             setFormFields(fields);
             const initialData = {};
             fields.forEach(field => { initialData[field.fieldName] = field.defaultValue || ''; });
-            setFormData(initialData);
+            // Gabungkan, bukan timpa: bila admin mengubah konfigurasi formulir saat pengguna sedang mengisi, isiannya tidak hilang.
+            setFormData(prev => ({ ...initialData, ...prev }));
+            setLoadError(false);
             setLoading(false);
-        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/FormPengajuan'); setLoading(false); });
+        }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/FormPengajuan'); setLoadError(true); setLoading(false); });
         return () => unsubscribe();
     }, []);
 
@@ -161,8 +168,8 @@ const FormPengajuan = () => {
 
     const validateStep = (currentStep) => {
         for (const field of formFields) {
-            if (field.step === currentStep && field.required && !formData[field.fieldName]) {
-                setError(`Harap isi kolom: ${field.label}`);
+            if (field.step === currentStep && field.required && !String(formData[field.fieldName] ?? '').trim()) {
+                setError(t('berkas.errFillField', { label: field.label }));
                 return false;
             }
             // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): tolak pengajuan kalau
@@ -174,7 +181,7 @@ const FormPengajuan = () => {
             if (field.step === currentStep && field.type === 'file') {
                 const val = formData[field.fieldName];
                 if (typeof val === 'string' && val && !val.startsWith('data:') && !isSafeUrl(val)) {
-                    setError(`Tautan harus berupa URL yang valid (diawali http:// atau https://) untuk kolom: ${field.label}`);
+                    setError(t('berkas.errInvalidLink', { label: field.label }));
                     return false;
                 }
             }
@@ -182,16 +189,16 @@ const FormPengajuan = () => {
         setError('');
         return true;
     };
-    
+
     const nextStep = () => { if (validateStep(step)) setStep(prev => prev + 1); };
-    const prevStep = () => setStep(prev => prev - 1);
-    
+    const prevStep = () => { setError(''); setStep(prev => prev - 1); };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (submittingRef.current) return;
         submittingRef.current = true;
         if (!validateStep(1) || !validateStep(2)) {
-            setError("Harap periksa kembali semua kolom wajib diisi.");
+            setError(t('berkas.errCheckAll'));
             submittingRef.current = false;
             return;
         }
@@ -204,11 +211,11 @@ const FormPengajuan = () => {
                 body: JSON.stringify(formData)
             });
 
-            if (!response.ok) throw new Error("Gagal terhubung ke server Google.");
-            
+            if (!response.ok) throw new Error(t('berkas.errServerConnect'));
+
             const result = await response.json();
-            if (result.status !== 'success') throw new Error(result.message || 'Gagal memproses data di backend.');
-            
+            if (result.status !== 'success') throw new Error(result.message || t('berkas.errBackend'));
+
             const finalData = result.data; // Data bersih dengan link G-Drive yang benar
 
             // 2. Simpan data final ke Firestore
@@ -234,21 +241,26 @@ const FormPengajuan = () => {
 
         } catch (err) {
             console.error("Gagal saat submit:", err);
-            setError(`Terjadi kesalahan: ${err.message}. Silakan coba lagi.`);
+            setError(t('berkas.errSubmit', { message: err.message }));
         } finally {
             setLoading(false);
             submittingRef.current = false;
         }
     };
-    
+
+    const copyTicket = () => {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) { notify(t('berkas.copyUnsupported', { id: submittedTicket })); return; }
+        navigator.clipboard.writeText(submittedTicket).then(() => notify(t('berkas.copied'))).catch(() => notify(t('berkas.copyFailed', { id: submittedTicket })));
+    };
+
     const renderField = (field) => {
         const value = formData[field.fieldName] || '';
-        const commonProps = { name: field.fieldName, value, onChange: handleChange, style: { width: '100%', padding: '12px', marginTop: '10px', borderRadius: '6px', border: '1px solid #ccc', boxSizing: 'border-box', fontSize: '15px' }, placeholder: field.placeholder, required: field.required };
+        const commonProps = { id: `fp-${field.fieldName}`, name: field.fieldName, value, onChange: handleChange, style: { width: '100%', padding: '12px', marginTop: '10px', borderRadius: '6px', border: '1px solid #ccc', boxSizing: 'border-box', fontSize: '15px' }, placeholder: field.placeholder, required: field.required };
         switch (field.type) {
             case 'select':
                 return (
                     <select {...commonProps}>
-                        <option value="" disabled>{field.placeholder || '-- Pilih Opsi --'}</option>
+                        <option value="" disabled>{field.placeholder || t('berkas.selectOption')}</option>
                         {field.options && field.options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                     </select>
                 );
@@ -260,48 +272,58 @@ const FormPengajuan = () => {
     };
 
     // --- Styles ---
-    const formContainerStyle = { maxWidth: '750px', margin: '40px auto' };
+    const formContainerStyle = { maxWidth: '750px', margin: '24px auto', padding: '0 12px', boxSizing: 'border-box' };
     const formHeaderStyle = { backgroundColor: 'white', padding: '20px', borderTopLeftRadius: '12px', borderTopRightRadius: '12px', borderTop: '10px solid #00092f' };
     const questionCardStyle = { backgroundColor: 'white', padding: '20px', borderRadius: '12px', marginBottom: '15px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' };
-    const buttonStyle = { padding: '12px 22px', backgroundColor: '#00092f', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '15px' };
+    const buttonStyle = { padding: '12px 22px', backgroundColor: '#00092f', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '15px', minHeight: '44px' };
     const progressBarStyle = { display: 'flex', justifyContent: 'space-between', marginBottom: '30px', position: 'relative' };
     const progressBarStepStyle = (isActive) => ({ backgroundColor: isActive ? '#00092f' : '#ccc', color: 'white', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1, fontWeight: 'bold', transition: 'background-color 0.3s' });
     const progressBarLineStyle = { position: 'absolute', height: '2px', backgroundColor: '#ccc', zIndex: 0 };
-    
-    if (loading && formFields.length === 0) return <p style={{textAlign: 'center', marginTop: '50px'}}>Memuat formulir...</p>;
-    
+
+    if (loading && formFields.length === 0) return <p role="status" style={{textAlign: 'center', marginTop: '50px'}}>{t('berkas.loadingForm')}</p>;
+
     if (submittedTicket) return (
-        <div style={{ ...formContainerStyle, textAlign: 'center', padding: '40px', backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 16px rgba(0,0,0,0.07)' }}>
-            <span style={{ fontSize: '64px' }}>✅</span>
-            <h2 style={{ color: '#00092f' }}>Pengajuan Berhasil!</h2>
-            <p>Terima kasih, berkas Anda telah berhasil kami terima. Silakan simpan nomor tiket Anda untuk melakukan pelacakan.</p>
+        <div style={{ ...formContainerStyle, width: 'calc(100% - 24px)', textAlign: 'center', padding: '40px 20px', backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 16px rgba(0,0,0,0.07)' }}>
+            <span style={{ fontSize: '64px' }} aria-hidden="true">✅</span>
+            <h2 style={{ color: '#00092f' }}>{t('berkas.successTitle')}</h2>
+            <p>{t('berkas.successDesc')}</p>
             <div style={{ backgroundColor: '#e3f2fd', padding: '20px', borderRadius: '8px', margin: '20px 0', border: '1px solid #bde0fe' }}>
-                <p style={{ margin: 0 }}>Nomor Tiket Anda:</p>
-                <h3 style={{ margin: '5px 0', fontSize: '24px', color: '#00092f' }}>{submittedTicket}</h3>
+                <p style={{ margin: 0 }}>{t('berkas.yourTicket')}</p>
+                <h3 style={{ margin: '5px 0', fontSize: '24px', color: '#00092f', overflowWrap: 'anywhere' }}>{submittedTicket}</h3>
             </div>
-            <button onClick={() => navigate('/layanan/berkaskm/lacak')} style={buttonStyle}>Lacak Tiket Sekarang</button>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                <button type="button" onClick={copyTicket} style={{ ...buttonStyle, backgroundColor: '#fff', color: '#00092f', border: '1px solid #00092f' }}>{t('berkas.copyTicket')}</button>
+                <button type="button" onClick={() => navigate('/layanan/berkaskm/lacak', { state: { ticketId: submittedTicket } })} style={buttonStyle}>{t('berkas.trackNow')}</button>
+            </div>
+        </div>
+    );
+
+    if (loadError || formFields.length === 0) return (
+        <div style={{ ...formContainerStyle, width: 'calc(100% - 24px)', textAlign: 'center', padding: '40px 20px', backgroundColor: 'white', borderRadius: '12px' }} role="alert">
+            <h2 style={{ color: '#00092f' }}>{loadError ? t('berkas.formErrorTitle') : t('berkas.formEmptyTitle')}</h2>
+            <p>{loadError ? t('berkas.formErrorDesc') : t('berkas.formEmptyDesc')}</p>
         </div>
     );
 
     return (
         <div style={formContainerStyle}>
             <InlineCss css={INLINE_CSS_1} />
-            <div style={formHeaderStyle}><h2 style={{ margin: 0 }}>Pengumpulan Berkas Administrasi</h2></div>
+            <div style={formHeaderStyle}><h2 style={{ margin: 0 }}>{t('berkas.formTitle')}</h2></div>
             <div style={{ backgroundColor: 'white', padding: '20px', borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
-                <div style={progressBarStyle}>
+                <div style={progressBarStyle} role="img" aria-label={t('berkas.stepAria', { n: step })}>
                     <div className="fp-progress-line" style={progressBarLineStyle}></div>
                     <div className="fp-progress-step" style={progressBarStepStyle(step >= 1)}>1</div>
                     <div className="fp-progress-step" style={progressBarStepStyle(step >= 2)}>2</div>
                     <div className="fp-progress-step" style={progressBarStepStyle(step >= 3)}>3</div>
                 </div>
-                {error && <p style={{ color: 'red', fontSize: '14px', textAlign: 'center', marginBottom: '15px' }}>{error}</p>}
-                
+                {error && <p role="alert" style={{ color: 'red', fontSize: '14px', textAlign: 'center', marginBottom: '15px' }}>{error}</p>}
+
                 {step === 1 && (
                     <div>
-                        <h3 style={{color: '#00092f'}}>Informasi Dasar</h3>
+                        <h3 style={{color: '#00092f'}}>{t('berkas.stepBasic')}</h3>
                         {formFields.filter(f => f.step === 1).map(field => (
                             <div key={field.fieldName} style={questionCardStyle}>
-                                <label style={{fontWeight: '600'}}>{field.label} {field.required && '*'}</label>
+                                <label htmlFor={field.type === 'file' ? undefined : `fp-${field.fieldName}`} style={{fontWeight: '600'}}>{field.label} {field.required && '*'}</label>
                                 {renderField(field)}
                             </div>
                         ))}
@@ -309,10 +331,10 @@ const FormPengajuan = () => {
                 )}
                 {step === 2 && (
                      <div>
-                        <h3 style={{color: '#00092f'}}>Kelengkapan Berkas</h3>
+                        <h3 style={{color: '#00092f'}}>{t('berkas.stepFiles')}</h3>
                         {formFields.filter(f => f.step === 2).map(field => (
                             <div key={field.fieldName} style={questionCardStyle}>
-                                <label style={{fontWeight: '600'}}>{field.label} {field.required && '*'}</label>
+                                <label htmlFor={field.type === 'file' ? undefined : `fp-${field.fieldName}`} style={{fontWeight: '600'}}>{field.label} {field.required && '*'}</label>
                                 {renderField(field)}
                             </div>
                         ))}
@@ -320,21 +342,21 @@ const FormPengajuan = () => {
                 )}
                 {step === 3 && (
                     <div>
-                        <h3 style={{color: '#00092f'}}>Konfirmasi</h3>
+                        <h3 style={{color: '#00092f'}}>{t('berkas.stepConfirm')}</h3>
                         <div style={{...questionCardStyle, lineHeight: '1.8'}}>
-                            <p>Harap periksa kembali semua data yang Anda masukkan sebelum mengirimkan.</p>
+                            <p>{t('berkas.confirmHint')}</p>
                             <hr style={{border: 'none', borderTop: '1px solid #eee', margin: '15px 0'}} />
                             {formFields.filter(f => formData[f.fieldName]).map(field => {
                                 const value = formData[field.fieldName];
                                 let displayName = value;
                                 if (typeof value === 'string' && value.startsWith('data:')) {
-                                    displayName = `File diunggah: ${value.split(';name=')[1] || 'file'}`;
+                                    displayName = t('berkas.fileUploaded', { name: value.split(';name=')[1] || 'file' });
                                 } else if (typeof value === 'string' && isSafeUrl(value)) {
                                     displayName = <a href={safeHref(value)} target="_blank" rel="noopener noreferrer" style={{color: '#00092f'}}>{value}</a>;
                                 }
                                 return (
                                     <div key={field.fieldName} className="fp-confirm-row" style={{padding: '8px 0', display: 'grid'}}>
-                                        <strong style={{color: '#333'}}>{field.label}:</strong> 
+                                        <strong style={{color: '#333'}}>{field.label}:</strong>
                                         <span style={{color: '#555'}}>{displayName}</span>
                                     </div>
                                 )
@@ -342,10 +364,10 @@ const FormPengajuan = () => {
                         </div>
                     </div>
                 )}
-                <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'space-between' }}>
-                    {step > 1 ? <button type="button" onClick={prevStep} style={{...buttonStyle, backgroundColor: '#6c757d'}}>Kembali</button> : <div></div>}
-                    {step < 3 && <button type="button" onClick={nextStep} style={buttonStyle}>Selanjutnya</button>}
-                    {step === 3 && <button type="button" onClick={handleSubmit} style={buttonStyle} disabled={loading}>{loading ? 'Mengirim...' : 'Kirim Pengajuan'}</button>}
+                <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                    {step > 1 ? <button type="button" onClick={prevStep} style={{...buttonStyle, backgroundColor: '#6c757d'}}>{t('berkas.back')}</button> : <div></div>}
+                    {step < 3 && <button type="button" onClick={nextStep} style={buttonStyle}>{t('berkas.next')}</button>}
+                    {step === 3 && <button type="button" onClick={handleSubmit} style={buttonStyle} disabled={loading}>{loading ? t('berkas.sending') : t('berkas.submit')}</button>}
                 </div>
             </div>
         </div>

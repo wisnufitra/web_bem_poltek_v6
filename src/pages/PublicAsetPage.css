@@ -31,7 +31,11 @@
 .filter-controls{display:flex;gap:16px}
 
 /* === ASSET GRID STYLING === */
-.asset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
+/* min(320px,100%): di layar 320px lebar isi hanya 288px, jadi kolom 320px dulu membuat halaman meluap ke kanan */
+.asset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:24px}
+.asset-card h3,.asset-code{overflow-wrap:anywhere}
+.search-hint{margin:0;text-align:center;color:#64748b;font-size:.9rem}
+.input:focus-visible,.asset-card:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
 .asset-card{padding:0;overflow:hidden;transition:all .3s ease;text-decoration:none;display:flex;flex-direction:column;cursor:pointer}
 .asset-card:hover{transform:translateY(-5px);box-shadow:0 15px 30px -5px rgba(0,0,0,0.1);border-color:#a8b5c9}
 .asset-card-image{width:100%;height:220px;background-color:#f1f5f9;position:relative}

@@ -22,6 +22,9 @@ import { notify } from '../utils/notify';
 import InlineCss from '../components/common/InlineCss';
 import { CSS_STYLES, INLINE_CSS_1 } from './AdminLayanan.styles';
 
+// Tautan layanan: alamat web penuh, halaman di situs ini (diawali /), email, atau telepon
+const LINK_OK = /^(https?:\/\/\S+|\/\S*|mailto:\S+|tel:\S+)$/i;
+
 const iconComponents = {
     Handshake, Plus, ChevronDown, Trash2, Pencil, GripVertical, Eye, EyeOff, Save, Loader2, Filter, X,
     FileText, Mail, ClipboardList, FileSignature, PenSquare, Archive, BookMarked,
@@ -118,43 +121,57 @@ const AdminLayanan = () => {
     
     const handleTambah = async (e) => {
         e.preventDefault();
-        if (!judul || !link) return notify("Judul dan Link tidak boleh kosong.");
+        if (!judul.trim() || !link.trim()) return notify("Judul dan Link tidak boleh kosong.", "error");
+        if (!LINK_OK.test(link.trim())) return notify("Link harus diawali https://, http://, / (halaman di situs ini), mailto: atau tel:.", "error");
         try {
             const urutanBaru = layanan.length > 0 ? Math.max(...layanan.map(l => l.urutan || 0)) + 1 : 1;
-            await addDoc(collection(db, "layanan"), { judul, link, iconName, deskripsi, urutan: urutanBaru, isPublished: true, kategori });
+            await addDoc(collection(db, "layanan"), { judul: judul.trim(), link: link.trim(), iconName, deskripsi, urutan: urutanBaru, isPublished: true, kategori });
             await logActivity(`Menambahkan layanan: "${judul}"`);
             setJudul(""); setLink(""); setIconName("Sparkles"); setDeskripsi(""); setKategori("Akademik");
             setIsFormVisible(false);
             setSuccessMessage('Layanan berhasil ditambahkan!');
-        } catch (error) { console.error("Error adding document: ", error); }
+        } catch (error) { console.error("Error adding document: ", error); notify("Gagal menambahkan layanan. Silakan coba lagi.", "error"); }
     };
     
     const handleHapus = (id, judulLayanan) => {
         setConfirmProps({
             show: true, message: `Yakin ingin menghapus layanan "${judulLayanan}"?`,
             onConfirm: async () => {
-                await deleteDoc(doc(db, "layanan", id));
-                await logActivity(`Menghapus layanan: "${judulLayanan}"`);
-                setConfirmProps({ show: false });
-                setSuccessMessage('Layanan berhasil dihapus!');
+                try {
+                    await deleteDoc(doc(db, "layanan", id));
+                    await logActivity(`Menghapus layanan: "${judulLayanan}"`);
+                    setSuccessMessage('Layanan berhasil dihapus!');
+                } catch (error) {
+                    console.error(error);
+                    notify("Gagal menghapus layanan. Silakan coba lagi.", "error");
+                } finally {
+                    setConfirmProps({ show: false });
+                }
             }
         });
     };
     
     const handleUpdate = async () => {
         if (!editData || !editData.id) return;
+        if (!String(editData.judul || '').trim() || !String(editData.link || '').trim()) return notify("Judul dan Link tidak boleh kosong.", "error");
+        if (!LINK_OK.test(String(editData.link).trim())) return notify("Link harus diawali https://, http://, / (halaman di situs ini), mailto: atau tel:.", "error");
         try {
             const { id, ...dataToUpdate } = editData;
             await updateDoc(doc(db, "layanan", id), dataToUpdate);
             await logActivity(`Mengedit layanan: "${editData.judul}"`);
             setShowEditModal(false);
             setSuccessMessage('Layanan berhasil diperbarui!');
-        } catch (error) { console.error("Error updating document: ", error); }
+        } catch (error) { console.error("Error updating document: ", error); notify("Gagal memperbarui layanan. Silakan coba lagi.", "error"); }
     };
     
     const handleTogglePublished = async (item) => {
-        await updateDoc(doc(db, "layanan", item.id), { isPublished: !item.isPublished });
-        await logActivity(`Mengubah status publikasi layanan "${item.judul}"`);
+        try {
+            await updateDoc(doc(db, "layanan", item.id), { isPublished: !item.isPublished });
+            await logActivity(`Mengubah status publikasi layanan "${item.judul}"`);
+        } catch (error) {
+            console.error(error);
+            notify("Gagal mengubah status layanan. Silakan coba lagi.", "error");
+        }
     };
     
     const handleSort = async () => {
@@ -166,7 +183,7 @@ const AdminLayanan = () => {
         itemsClone.forEach((item, index) => {
             batch.update(doc(db, "layanan", item.id), { urutan: index });
         });
-        await batch.commit();
+        try { await batch.commit(); } catch (error) { console.error(error); notify("Gagal menyimpan urutan layanan. Silakan coba lagi.", "error"); }
         draggedItem.current = null;
         draggedOverItem.current = null;
     };
@@ -261,7 +278,7 @@ const AdminLayanan = () => {
                                             <div key={category}><h5>{category}</h5>
                                                 <div className="al-icon-grid">
                                                     {iconCategories[category].map(icon => (
-                                                        <button key={icon} type="button" onClick={() => selectIcon(icon)}><IconComponent name={icon} size={20} /></button>
+                                                        <button key={icon} type="button" aria-label={`Pilih ikon ${icon}`} onClick={() => selectIcon(icon)}><IconComponent name={icon} size={20} /></button>
                                                     ))}
                                                 </div>
                                             </div>
@@ -332,7 +349,7 @@ const AdminLayanan = () => {
                                     <button aria-label="Buka/tutup" type="button" onClick={() => setShowIconPickerInModal(!showIconPickerInModal)} className="al-icon-btn"><IconComponent name={editData.iconName} size={24} /> <ChevronDown size={16} /></button>
                                     {showIconPickerInModal && (
                                         <div className="al-icon-dropdown">
-                                            {Object.keys(iconCategories).map(category => (<div key={category}><h5>{category}</h5><div className="al-icon-grid">{iconCategories[category].map(icon => (<button key={icon} type="button" onClick={() => selectIcon(icon, true)}><IconComponent name={icon} size={20} /></button>))}</div></div>))}
+                                            {Object.keys(iconCategories).map(category => (<div key={category}><h5>{category}</h5><div className="al-icon-grid">{iconCategories[category].map(icon => (<button key={icon} type="button" aria-label={`Pilih ikon ${icon}`} onClick={() => selectIcon(icon, true)}><IconComponent name={icon} size={20} /></button>))}</div></div>))}
                                         </div>
                                     )}
                                 </div>

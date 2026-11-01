@@ -95,7 +95,7 @@ const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate(
     await master.waitForTimeout(600);
     if (!(await dokExists())) throw new Error('dokumen terhapus padahal dibatalkan');
     await del.click();
-    await dlg.getByRole('button', { name: 'Ya, lanjutkan' }).click();
+    await dlg.getByRole('button', { name: /^Ya, (lanjutkan|hapus)$/i }).click();
     await master.waitForTimeout(1500);
     if (await dokExists()) throw new Error('dokumen tidak terhapus setelah konfirmasi');
     if (native) throw new Error('masih memakai dialog bawaan browser');

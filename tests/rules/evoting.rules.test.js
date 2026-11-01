@@ -44,13 +44,15 @@ async function seed() {
     const db = ctx.firestore();
     const users = {
       master: { role_global: 'master' },
-      panitia1: { role_global: 'panitia', panitiaVotingEventIds: ['e1', 'e_off', 'e_future'] },
+      panitia1: { role_global: 'panitia', panitiaVotingEventIds: ['e1', 'e_off', 'e_future', 'e_ended'] },
       panitia2: { role_global: 'panitia', panitiaVotingEventIds: ['e2'] },
       u1: { role_global: 'mahasiswa' }, u2: { role_global: 'mahasiswa' }, u3: { role_global: 'mahasiswa' },
       bilik1: { role: 'petugas', eventId: 'e_off', petugasRole: 'bilik' },
       reg1: { role: 'petugas', eventId: 'e_off', petugasRole: 'registrasi' },
       bilikOther: { role: 'petugas', eventId: 'e2', petugasRole: 'bilik' },
       adminX: { role_global: 'admin' },
+      // admin yang dokumennya MEMUAT kolom role (mis. disetujui lewat halaman lama): isAdminOnly() bernilai benar, jadi klausa admin pada users/update berlaku
+      adminLegacy: { role_global: 'admin', role: 'admin' },
     };
     for (const [id, d] of Object.entries(users)) await db.doc(`users/${id}`).set(d);
     await db.doc('pemilihan_events/e1').set(eventDoc());
@@ -62,6 +64,9 @@ async function seed() {
     await db.doc('pemilihan_events/e_future').set(eventDoc({ status: 'akan datang', tanggalMulai: future(), tanggalSelesai: TS.fromMillis(Date.now() + 7200 * 1000) }));
     await db.doc('pemilihan_events/e_future/hasil/suara').set(hasilDoc());
     { const d = eventDoc(); delete d.votingModel; await db.doc('pemilihan_events/e_legacy').set(d); }
+    // event yang jendelanya sudah lewat tetapi belum berstatus 'selesai' (dipakai skenario audit 1 Nov 2026)
+    await db.doc('pemilihan_events/e_ended').set(eventDoc({ status: 'otomatis', tanggalMulai: TS.fromMillis(Date.now() - 7200 * 1000), tanggalSelesai: TS.fromMillis(Date.now() - 3600 * 1000) }));
+    await db.doc('pemilihan_events/e_ended/hasil/suara').set(hasilDoc());
   });
 }
 
@@ -197,9 +202,9 @@ async function main() {
   await check('pemilih membaca hasil sebelum dipublikasikan -> DITOLAK', () => assertFails(authed('u1').doc('pemilihan_events/e1/hasil/suara').get()));
   await check('panitia event membaca hasil -> BERHASIL', () => assertSucceeds(authed('panitia1').doc('pemilihan_events/e1/hasil/suara').get()));
   await check('panitia event lain membaca hasil -> DITOLAK', () => assertFails(authed('panitia2').doc('pemilihan_events/e1/hasil/suara').get()));
-  await check('admin (pratinjau) membaca hasil -> BERHASIL', () => assertSucceeds(authed('adminX').doc('pemilihan_events/e1/hasil/suara').get()));
-  await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e1').update({ publishResults: true }); });
-  await check('pemilih membaca hasil SETELAH dipublikasikan -> BERHASIL', () => assertSucceeds(authed('u1').doc('pemilihan_events/e1/hasil/suara').get()));
+  await check('admin organisasi (pratinjau) membaca hasil saat bilik buka -> DITOLAK (audit 1 Nov: hasil real-time hanya Master/panitia event)', () => assertFails(authed('adminX').doc('pemilihan_events/e1/hasil/suara').get()));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e_closed').update({ publishResults: true }); });
+  await check('pemilih membaca hasil SETELAH dipublikasikan dan bilik tutup -> BERHASIL', () => assertSucceeds(authed('u1').doc('pemilihan_events/e_closed/hasil/suara').get()));
 
   // ---------------- AKUN PETUGAS (users) ----------------
   await seed();
@@ -226,6 +231,94 @@ async function main() {
     await assertSucceeds(b.commit());
   });
   await check('panitia membuat event -> DITOLAK', () => assertFails(authed('panitia1').doc('pemilihan_events/baru2').set(eventDoc())));
+
+  // ---------------- ESKALASI PERAN, KUNCI PANITIA, HASIL (audit keamanan 1 Nov 2026) ----------------
+  // Sebelum perbaikan, skenario "DITOLAK" di bagian ini LOLOS (itulah bukti lubangnya). Skenario "BERHASIL" memastikan alur sah tetap jalan.
+  const fresh = async () => { await seed(); };
+  const A = () => authed('adminLegacy');
+  const AX = () => authed('adminX');
+  const P = () => authed('panitia1');
+  const on = (fn) => async () => { await fresh(); return fn(); };
+
+  // K1: admin/panitia menulis kolom istimewa pada akun orang lain
+  await check('K1 admin menulis role:"master" ke akun lain -> DITOLAK', on(() => assertFails(A().doc('users/u3').update({ role: 'master' }))));
+  await check('K1 admin menulis panitiaVotingEventIds ke akun lain -> DITOLAK', on(() => assertFails(A().doc('users/u3').update({ role_global: 'panitia', panitiaVotingEventIds: ['e1'] }))));
+  await check('K1 admin menjadikan akun lain petugas bilik (role/eventId/petugasRole) -> DITOLAK', on(() => assertFails(A().doc('users/u3').update({ role: 'petugas', eventId: 'e_off', petugasRole: 'bilik' }))));
+  await check('K1 panitia menulis role:"master" ke akun lain -> DITOLAK', on(() => assertFails(P().doc('users/u3').update({ role: 'master' }))));
+  await check('K1 panitia menaikkan akun lain jadi panitia (role_global) -> DITOLAK', on(() => assertFails(P().doc('users/u3').update({ role_global: 'panitia', panitiaVotingEventIds: ['e1'] }))));
+  await check('K1 panitia menyetujui mahasiswa (isVerifiedStudent) -> DITOLAK', on(() => assertFails(P().doc('users/u3').update({ isVerifiedStudent: true }))));
+  await check('K1 rantai: akun yang dinaikkan lewat kolom role tidak bisa menulis hasil -> DITOLAK', on(async () => {
+    await A().doc('users/u3').update({ role: 'master' }).catch(() => {});
+    await assertFails(authed('u3').doc('pemilihan_events/e1/hasil/suara').update({ 'suara.k1': 999, total: 999 }));
+  }));
+  await check('K1 sah: admin menyetujui mahasiswa (isVerifiedStudent:true) -> BERHASIL', on(() => assertSucceeds(A().doc('users/u3').update({ isVerifiedStudent: true }))));
+  await check('K1 sah: admin memberi jabatan (role_global admin + assignments + assignedEntityIds) -> BERHASIL', on(() => assertSucceeds(A().doc('users/u3').update({ role_global: 'admin', isVerifiedStudent: true, assignments: [{ entity_id: 'bem_pusat', position: 'Anggota' }], assignedEntityIds: ['bem_pusat'] }))));
+  await check('K1 sah: admin menyunting profil (nama/NIM/prodi) -> BERHASIL', on(() => assertSucceeds(A().doc('users/u3').update({ namaTampilan: 'Baru', nim: '99', prodi: 'Teknokimia Nuklir' }))));
+  await check('K1 sah: panitia menulis kolom kelompok pada peserta poster -> BERHASIL', on(() => assertSucceeds(P().doc('users/u3').update({ kelompok: 'A' }))));
+  await check('K1 sah: Master menulis panitiaVotingEventIds (delegasi KPU) -> BERHASIL', on(() => assertSucceeds(authed('master').doc('users/u3').update({ role_global: 'panitia', panitiaVotingEventIds: ['e1'] }))));
+
+  // K2: panitia membatalkan kunci "setelah mulai"
+  const suaraMasuk = () => testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e1').update({ lastVote: { uid: 'u1', via: 'online' }, 'pemilihInfo.u1.telahMemilih': true, 'pemilihInfo.u1.via': 'online' }); });
+  await check('K2 sah: sebelum ada suara, KPU menyiapkan kandidat dan mode TPS walau jadwal sudah lewat -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e1').update({ kandidat: [{ id: 1, nama: 'X2', slot: 'k1' }, { id: 2, nama: 'Y', slot: 'k2' }], isOfflineMode: true, slotAktif: ['k1', 'k2', 'k3'] }))));
+  await check('K2 panitia memundurkan tanggalMulai event berjalan -> DITOLAK', on(() => assertFails(P().doc('pemilihan_events/e1').update({ tanggalMulai: future(), status: 'otomatis' }))));
+  await check('K2 panitia membuka ulang bilik sesudah jendela tutup (status berlangsung) -> DITOLAK', on(() => assertFails(P().doc('pemilihan_events/e_ended').update({ status: 'berlangsung' }))));
+  await check('K2 panitia memperpanjang tanggalSelesai sesudah mulai -> DITOLAK', on(() => assertFails(P().doc('pemilihan_events/e_ended').update({ tanggalSelesai: future() }))));
+  await check('K2 panitia menukar slot kandidat sesudah mulai -> DITOLAK', async () => { await fresh(); await suaraMasuk(); await assertFails(P().doc('pemilihan_events/e1').update({ kandidat: [{ id: 1, nama: 'X', slot: 'k2' }, { id: 2, nama: 'Y', slot: 'k1' }] })); });
+  await check('K2 panitia menambah slotAktif sesudah mulai -> DITOLAK', async () => { await fresh(); await suaraMasuk(); await assertFails(P().doc('pemilihan_events/e1').update({ slotAktif: ['k1', 'k2', 'k5'] })); });
+  await check('K2 panitia mencabut pemilih dari pemilihUids sesudah mulai -> DITOLAK', on(() => assertFails(P().doc('pemilihan_events/e1').update({ pemilihUids: FV.arrayRemove('u2') }))));
+  await check('K2 panitia mengganti isOfflineMode sesudah mulai -> DITOLAK', async () => { await fresh(); await suaraMasuk(); await assertFails(P().doc('pemilihan_events/e1').update({ isOfflineMode: true })); });
+  await check('K2 sah: KPU menyalakan Keterbukaan Publik (publishResults) saat bilik buka -> BERHASIL, tetapi pemilih belum bisa membaca hasil', on(async () => {
+    await assertSucceeds(P().doc('pemilihan_events/e1').update({ publishResults: true }));
+    await assertFails(authed('u1').doc('pemilihan_events/e1/hasil/suara').get());
+  }));
+  await check('K2 rantai: panitia memundurkan jadwal lalu menolkan hasil -> DITOLAK', on(async () => {
+    await P().doc('pemilihan_events/e1').update({ tanggalMulai: future(), status: 'otomatis' }).catch(() => {});
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e1/hasil/suara').update({ 'suara.k1': 5, total: 5 }); });
+    await assertFails(P().doc('pemilihan_events/e1/hasil/suara').set(hasilDoc()));
+  }));
+  await check('K2 sah: panitia "Paksa Tutup" (status selesai) -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e1').update({ status: 'selesai' }))));
+  await check('K2 sah: panitia mempersingkat jadwal (tanggalSelesai lebih awal) -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e1').update({ tanggalSelesai: TS.fromMillis(Date.now() + 600 * 1000) }))));
+  await check('K2 sah: panitia menerbitkan hasil SESUDAH jendela tutup -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e_ended').update({ publishResults: true }))));
+  await check('K2 sah: panitia menambah petugas dan pengumuman sesudah mulai -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e1').update({ petugas: FV.arrayUnion({ username: 'tps9', nama: 'TPS9' }), pengumuman: { teks: 'Bilik dibuka' } }))));
+  await check('K2 sah: panitia menambah pemilih ke DPT sesudah mulai (pemilih + pemilihUids) -> BERHASIL', on(() => assertSucceeds(P().doc('pemilihan_events/e1').update({ pemilih: FV.arrayUnion({ uid: 'u3', nama: 'C' }), pemilihUids: FV.arrayUnion('u3'), 'pemilihInfo.u3': { telahMemilih: false } }))));
+
+  // Anggota KPU tetap warga biasa: bila namanya di DPT, ia boleh mencoblos sebagai pemilih (jalur isValidVote tidak melihat peran)
+  const kpuMasukDpt = async () => testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc('pemilihan_events/e1').update({ pemilihUids: FV.arrayUnion('panitia1'), 'pemilihInfo.panitia1': { telahMemilih: false } });
+  });
+  await check('KPU yang namanya di DPT mencoblos online sebagai pemilih -> BERHASIL', on(async () => {
+    await kpuMasukDpt();
+    await assertSucceeds(voteBatch(authed('panitia1'), 'e1', 'panitia1', 'k1', 'online').commit());
+  }));
+  await check('KPU di DPT mencoblos DUA kali -> kedua DITOLAK', on(async () => {
+    await kpuMasukDpt();
+    await assertSucceeds(voteBatch(authed('panitia1'), 'e1', 'panitia1', 'k1', 'online').commit());
+    await assertFails(voteBatch(authed('panitia1'), 'e1', 'panitia1', 'k2', 'online').commit());
+  }));
+  await check('KPU yang TIDAK di DPT mencoblos -> DITOLAK (sama seperti pemilih lain)', on(() => assertFails(voteBatch(authed('panitia1'), 'e1', 'panitia1', 'k1', 'online').commit())));
+
+  // T1: beberapa tulis ke hasil/suara dalam satu batch (suara ganda)
+  await check('T1 batch dua tulis ke hasil/suara: k1 +1 dan k2 +1 dengan total absolut -> DITOLAK', on(async () => {
+    const db = authed('u1');
+    const b = db.batch();
+    b.update(db.doc('pemilihan_events/e1'), { 'pemilihInfo.u1.telahMemilih': true, 'pemilihInfo.u1.via': 'online', lastVote: { uid: 'u1', via: 'online' } });
+    b.update(db.doc('pemilihan_events/e1/hasil/suara'), { 'suara.k1': FV.increment(1), total: 1, voteTimestamps: FV.arrayUnion('a') });
+    b.update(db.doc('pemilihan_events/e1/hasil/suara'), { 'suara.k2': FV.increment(1), total: 1, voteTimestamps: FV.arrayUnion('b') });
+    await assertFails(b.commit());
+  }));
+  await check('T1 hasil akhir satu suara sah tetap -> BERHASIL (kontrol positif)', on(() => assertSucceeds(voteBatch(authed('u2'), 'e1', 'u2', 'k2', 'online').commit())));
+
+  // T2: pembaca hasil dipersempit; hasil baru terbaca pemilih SESUDAH bilik tutup dan diterbitkan
+  await check('T2 admin organisasi (bukan Master/panitia event) membaca hasil saat bilik buka -> DITOLAK', on(() => assertFails(AX().doc('pemilihan_events/e1/hasil/suara').get())));
+  await check('T2 Master membaca hasil -> BERHASIL', on(() => assertSucceeds(authed('master').doc('pemilihan_events/e1/hasil/suara').get())));
+  await check('T2 hasil terbit saat bilik MASIH buka -> pemilih tetap DITOLAK', on(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e1').update({ publishResults: true }); });
+    await assertFails(authed('u1').doc('pemilihan_events/e1/hasil/suara').get());
+  }));
+  await check('T2 hasil terbit SESUDAH bilik tutup -> pemilih BERHASIL', on(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc('pemilihan_events/e_ended').update({ publishResults: true }); });
+    await assertSucceeds(authed('u1').doc('pemilihan_events/e_ended/hasil/suara').get());
+  }));
 
   console.log(results.join('\n'));
   console.log(`\n${pass} lulus, ${fail} gagal`);

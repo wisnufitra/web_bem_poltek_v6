@@ -21,7 +21,7 @@ export const CSS_STYLES = `
     .page-subtitle { color: #64748b; font-size: 1.05rem; margin: 4px 0 0 0; }
 
     /* DASHBOARD CARDS */
-    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 16px; }
     .stat-card { background: white; padding: 20px; border-radius: 16px; border: 1px solid #e2e8f0; display: flex; align-items: center; gap: 16px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02);}
     .sc-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
     .sc-icon.bg-blue { background: #eff6ff; color: #2563eb; } .sc-icon.bg-green { background: #f0fdf4; color: #16a34a; } .sc-icon.bg-yellow { background: #fffbeb; color: #d97706; }

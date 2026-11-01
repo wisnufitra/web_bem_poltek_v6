@@ -55,7 +55,7 @@ export const CSS_STYLES = `
         display: inline-flex; align-items: center; gap: 10px; margin-bottom: 28px; letter-spacing: 1.5px; text-transform: uppercase;
         box-shadow: 0 10px 30px -5px rgba(0,0,0,0.3);
     }
-    .hero-title { font-size: 4.5rem; font-weight: 800; color: white; margin: 0 0 20px; line-height: 1.1; letter-spacing: -1.5px; text-shadow: 0 10px 30px rgba(0,0,0,0.5);}
+    .hero-title { font-size: 4.5rem; font-weight: 800; color: white; margin: 0 0 20px; line-height: 1.1; letter-spacing: -1.5px; text-shadow: 0 10px 30px rgba(0,0,0,0.5); overflow-wrap: anywhere;}
     .hero-subtitle { font-size: 1.35rem; color: #cbd5e1; margin: 0; line-height: 1.6; font-weight: 400; max-width: 700px;}
 
     /* SCROLL INDICATOR */
@@ -195,10 +195,21 @@ export const CSS_STYLES = `
         .contact-links { min-width: auto; }
     }
     @media (max-width: 768px) {
-        .hero-title { font-size: 3rem; }
+        .hero-title { font-size: 2.4rem; letter-spacing: -0.5px; }
+        .hero-subtitle { font-size: 1.1rem; }
         .ttg-hero { min-height: 500px; background-attachment: scroll; /* Optimalisasi performa HP */ }
         .ttg-grid-2 { grid-template-columns: 1fr; gap: 24px; margin-bottom: 48px;}
         .ttg-card, .statement-box { padding: 32px 24px; border-radius: 24px;}
+        /* banner kontak: padding 48px + judul 2.8rem membuat kata panjang meluap di layar 320-360px */
+        .contact-banner { padding: 32px 20px; gap: 28px; border-radius: 24px; }
+        .contact-text h2 { font-size: 1.8rem; overflow-wrap: anywhere; }
+        .contact-text p { font-size: 1rem; }
+        .btn-contact { padding: 10px 16px 10px 10px; font-size: 1rem; }
+        .btn-contact span { min-width: 0; overflow-wrap: anywhere; }
+        .history-header { gap: 16px; flex-wrap: wrap; }
+        .history-content p { text-align: left; font-size: 1.05rem; line-height: 1.8; overflow-wrap: anywhere; }
+        .mission-item { padding: 16px; gap: 14px; }
+        .mission-item p { font-size: 1rem; overflow-wrap: anywhere; }
         .statement-text { font-size: 1.5rem; }
         .vision-text { font-size: 1.4rem; }
         .history-title { font-size: 1.6rem; }

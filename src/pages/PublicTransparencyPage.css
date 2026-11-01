@@ -324,3 +324,31 @@
     .sbm-kategori-title{padding:12px 18px}
     .sbm-table-container{padding:0 18px 12px 18px}
 }
+
+/* --- PERBAIKAN (1 Nov 2026): legenda status, paginasi & modal aman di layar sempit --- */
+.status-legend{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.status-legend li{display:flex;align-items:center;gap:10px;font-size:.9rem;color:#334155;flex-wrap:wrap}
+.status-legend-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+.status-legend-label{font-weight:600}
+.status-legend-value{margin-left:auto;color:#475569;text-align:right}
+.chart-medium-doughnut{height:300px}
+.page-numbers-group{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.pagination-number{min-width:40px;min-height:40px}
+.pagination-button{min-height:40px}
+.pagination-container{flex-wrap:wrap}
+.detail-meta-grid{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.rincian-item-public{gap:12px;overflow-wrap:anywhere}
+.rincian-jumlah-public{white-space:nowrap}
+.modal-header h3{margin:0;overflow-wrap:anywhere}
+.item-main-info strong{max-width:100%}
+.actionable-item:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+@media (max-width:768px){
+    .stat-item{min-width:0}
+    .stat-item strong{font-size:1.25rem}
+    .modal-body{padding:16px;gap:16px}
+    .modal-header{padding:14px 16px}
+    .pagination-container{max-width:100%;padding:12px;gap:8px}
+    .status-legend-value{margin-left:22px;text-align:left}
+    .chart-container-wrapper{padding:0}
+    .item-stats{flex-wrap:wrap;gap:12px 24px}
+}

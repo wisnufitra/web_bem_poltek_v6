@@ -85,6 +85,7 @@ export const CSS_STYLES = `
         background: #f8f9fa;
         border: 1px solid #eeeeee;
     }
+    .pn-featured-img { display: block; width: 100%; height: 450px; object-fit: cover; }
     .pn-media-caption {
         text-align: center;
         padding: 10px;
@@ -105,7 +106,11 @@ export const CSS_STYLES = `
     .pn-article-content p {
         margin-top: 0;
         margin-bottom: 20px;
+        overflow-wrap: anywhere; /* tautan/kata panjang tidak boleh melebarkan halaman di HP */
     }
+    .pn-article-content img, .pn-article-content iframe, .pn-article-content table { max-width: 100%; height: auto; }
+    .pn-title { overflow-wrap: anywhere; }
+    .pn-gallery-item:focus-visible { outline: 3px solid #0d47a1; outline-offset: 2px; }
     
     .pn-execution-date {
         background: #f0f4f8;
@@ -354,6 +359,11 @@ export const CSS_STYLES = `
         .pn-main-container { padding: 24px 16px; }
         .pn-title { font-size: 1.5rem; } /* Font judul HP lebih kecil */
         .pn-article-content { font-size: 0.95rem; text-align: left; } /* Rata kiri di HP, ukuran 15px */
+        .pn-featured-img { height: 240px; }
+        .pn-gallery-grid { column-count: 1; }
+        .pn-meta-row { gap: 8px 16px; }
+        .pn-lightbox-overlay { padding: 12px; }
+        .pn-lightbox-close { top: 12px; right: 12px; }
         .pn-article-footer { flex-direction: column; align-items: flex-start; }
         .pn-share-section { width: 100%; margin-top: 16px; }
         .pn-share-btn { width: 100%; justify-content: center; }

@@ -763,10 +763,10 @@ const KelolaPenanggalan = () => {
 
                                 {/* View Toggle (Calendar vs List) */}
                                 <div className="view-toggle">
-                                    <button className={viewMode === 'CALENDAR' ? 'active' : ''} onClick={() => setViewMode('CALENDAR')} title="Mode Kalender">
+                                    <button aria-label="Mode Kalender" className={viewMode === 'CALENDAR' ? 'active' : ''} onClick={() => setViewMode('CALENDAR')} title="Mode Kalender">
                                         <CalendarIcon size={16}/>
                                     </button>
-                                    <button className={viewMode === 'LIST' ? 'active' : ''} onClick={() => setViewMode('LIST')} title="Mode Daftar Agenda">
+                                    <button aria-label="Mode Daftar Agenda" className={viewMode === 'LIST' ? 'active' : ''} onClick={() => setViewMode('LIST')} title="Mode Daftar Agenda">
                                         <List size={16}/>
                                     </button>
                                 </div>

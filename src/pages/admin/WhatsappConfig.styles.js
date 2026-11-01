@@ -5,7 +5,7 @@ export const cssStyles = `
     .wa-config-container { font-family: 'Plus Jakarta Sans', sans-serif; padding: 32px; max-width: 1200px; margin: 0 auto; color: #0f172a; padding-bottom: 100px; }
     
     .page-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-    .header-icon { width: 56px; height: 56px; background: #eff6ff; border-radius: 16px; display: flex; align-items: center; justify-content: center; border: 1px solid #bfdbfe; }
+    .header-icon { flex-shrink: 0; width: 56px; height: 56px; background: #eff6ff; border-radius: 16px; display: flex; align-items: center; justify-content: center; border: 1px solid #bfdbfe; }
     .page-title { font-size: 1.8rem; font-weight: 800; margin: 0 0 4px 0; letter-spacing: -0.5px; }
     .page-subtitle { color: #64748b; font-size: 0.95rem; margin: 0; }
 
@@ -18,9 +18,9 @@ export const cssStyles = `
     /* Layout */
     .config-grid { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; }
     .config-grid-1 { display: grid; grid-template-columns: 1fr; gap: 24px; }
-    @media(min-width: 1024px) { .config-grid { grid-template-columns: 1fr 1.6fr; } }
+    @media(min-width: 1024px) { .config-grid { grid-template-columns: 1fr 1.6fr; } .left-col { position: sticky; top: 90px; } }
 
-    .left-col { display: flex; flex-direction: column; gap: 24px; position: sticky; top: 90px; }
+    .left-col { display: flex; flex-direction: column; gap: 24px; }
     .right-col { display: flex; flex-direction: column; gap: 24px; }
     
     .config-card { background: white; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02); overflow: hidden; transition: all 0.3s; }
@@ -60,7 +60,7 @@ export const cssStyles = `
     .org-title::before { content: ''; display: block; width: 8px; height: 16px; background: #2563eb; border-radius: 4px; }
     .divider-dashed { border: none; border-top: 1px dashed #cbd5e0; margin: 12px 0; }
     .mapping-grid-1 { display: grid; grid-template-columns: 1fr; }
-    .mapping-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+    .mapping-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 12px; }
     .input-group-small label { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; color: #475569; margin-bottom: 6px; }
     .input-group-small input { width: 100%; padding: 8px 12px; border: 1px solid #cbd5e0; border-radius: 6px; font-family: inherit; font-size: 0.85rem; box-sizing: border-box; }
 
@@ -71,5 +71,18 @@ export const cssStyles = `
     
     .spin { animation: spin 1s linear infinite; }
     @keyframes spin { 100% { transform: rotate(360deg); } }
+    @media (max-width: 640px) {
+        .wa-config-container { padding: 16px 12px 100px; }
+        .page-title { font-size: 1.4rem; }
+        .header-icon { width: 44px; height: 44px; }
+        .custom-tabs { overflow-x: auto; gap: 4px; scrollbar-width: thin; }
+        .tab-btn { padding: 10px 12px; font-size: 0.9rem; white-space: nowrap; }
+        .card-header, .card-body { padding: 14px; }
+        .info-box-blue { flex-direction: column; padding: 14px; gap: 10px; }
+        .scrollable-area { max-height: none; }
+        .save-bar { left: 12px; right: 12px; transform: none; padding: 8px; border-radius: 28px; box-sizing: border-box; }
+        .btn-save { width: 100%; justify-content: center; }
+    }
+    .tab-btn:focus-visible, .btn-save:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
     @keyframes slideUp { from { transform: translate(-50%, 20px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 `;

@@ -36,7 +36,7 @@ const AdminOrganisasi = () => {
         }, (error) => { reportSnapshotError(error, 'pages/AdminOrganisasi'); setLoading(false); });
 
         // Ambil semua user yang bisa menjadi admin (bukan panitia atau pemilih)
-        const qUsers = query(collection(db, "users"), where("role", "in", ["admin", "master", "pending"]));
+        const qUsers = query(collection(db, "users"), where("role_global", "in", ["admin", "master"]));
         const unsubUsers = onSnapshot(qUsers, (snapshot) => {
             setAdminUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         }, (error) => { reportSnapshotError(error, 'pages/AdminOrganisasi'); });
@@ -48,7 +48,8 @@ const AdminOrganisasi = () => {
         };
     }, [navigate]);
 
-    const handleSimpan = async (data) => {
+    const handleSimpan = async (rawData) => {
+        const data = { ...rawData, nama: String(rawData.nama || '').trim() };
         if (data.id) {
             const { id, ...dataToUpdate } = data;
             const docRef = doc(db, "organisasi", id);
@@ -62,9 +63,15 @@ const AdminOrganisasi = () => {
     };
 
     const handleHapus = async (id, nama) => {
-        if (await confirmAsync(`Yakin ingin menghapus "${nama}"?`)) {
-            await deleteDoc(doc(db, "organisasi", id));
-            await logActivity(`Menghapus organisasi: "${nama}"`);
+        if (await confirmAsync(`Yakin ingin menghapus "${nama}" dari direktori organisasi? Tindakan ini tidak dapat dibatalkan.`, { danger: true, confirmLabel: 'Ya, Hapus' })) {
+            try {
+                await deleteDoc(doc(db, "organisasi", id));
+                await logActivity(`Menghapus organisasi: "${nama}"`);
+                notify('Organisasi dihapus.', 'success');
+            } catch (error) {
+                console.error(error);
+                notify('Gagal menghapus organisasi. Silakan coba lagi.', 'error');
+            }
         }
     };
 
@@ -100,25 +107,24 @@ const AdminOrganisasi = () => {
                 dibuat++;
             }
             await logActivity(`Seed data organisasi dari Metadata (${dibuat} dibuat, ${dilewati} dilewati).`);
-            showToastMsg(`Selesai: ${dibuat} organisasi baru dibuat, ${dilewati} sudah ada sebelumnya.`);
+            notify(`Selesai: ${dibuat} organisasi baru dibuat, ${dilewati} sudah ada sebelumnya.`, 'success');
         } catch (error) {
-            notify(`Gagal seed data: ${error.message}`);
+            console.error(error);
+            notify(`Gagal menyalin data: ${error.message}`, 'error');
         } finally {
             setIsSeeding(false);
         }
     };
 
-    const [toastMsg, setToastMsg] = useState('');
-    const showToastMsg = (msg) => { setToastMsg(msg); setTimeout(() => setToastMsg(''), 4000); };
-
     const openModal = (item = null) => {
-        setEditData(item || { nama: '', kategori: 'HIMA', deskripsi: '', logo: '', adminUID: '', kontak: '', sosmed: '', galeriFoto: [] });
+        // Dokumen lama bisa tidak punya semua kolom; digabung dengan nilai bawaan supaya isian tidak berstatus tak terkendali
+        setEditData({ nama: '', kategori: 'HIMA', deskripsi: '', logo: '', adminUID: '', kontak: '', sosmed: '', galeriFoto: [], ...(item || {}) });
         setShowModal(true);
     };
 
-    const containerStyle = { maxWidth: "1000px", margin: "40px auto", padding: "20px" };
+    const containerStyle = { maxWidth: "1000px", margin: "40px auto", padding: "clamp(12px, 4vw, 20px)" };
     const buttonStyle = { padding: "10px 20px", backgroundColor: "#00092f", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 'bold' };
-    const cardStyle = { backgroundColor: 'white', padding: '15px', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', marginBottom: '10px' };
+    const cardStyle = { backgroundColor: 'white', padding: '15px', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '10px' };
 
     if (!isMaster) return (
         <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:'60vh',gap:16,textAlign:'center',padding:24}}>
@@ -130,11 +136,6 @@ const AdminOrganisasi = () => {
 
     return (
         <div style={containerStyle}>
-            {toastMsg && (
-                <div style={{position: 'fixed', top: 20, right: 20, background: '#0f172a', color: 'white', padding: '12px 20px', borderRadius: 8, zIndex: 3000, boxShadow: '0 4px 12px rgba(0,0,0,0.2)'}}>
-                    {toastMsg}
-                </div>
-            )}
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px'}}>
                 <h1 style={{ color: "#00092f", margin: 0 }}>Kelola Organisasi</h1>
                 <div style={{display: 'flex', gap: '10px'}}>
@@ -150,14 +151,14 @@ const AdminOrganisasi = () => {
 
             {loading ? <p>Memuat...</p> : organisasiList.map(item => (
                 <div key={item.id} style={cardStyle}>
-                    <img loading="lazy" decoding="async" src={item.logo || `https://placehold.co/60x60/00092f/FFFFFF?text=${item.nama.charAt(0)}`} alt={item.nama} style={{width: '60px', height: '60px', borderRadius: '50%', objectFit: 'cover', marginRight: '15px'}} />
-                    <div style={{flexGrow: 1}}>
+                    <img loading="lazy" decoding="async" src={item.logo || `https://placehold.co/60x60/00092f/FFFFFF?text=${encodeURIComponent((item.nama || '?').charAt(0))}`} alt={item.nama || 'Logo organisasi'} style={{width: '60px', height: '60px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0}} />
+                    <div style={{flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere'}}>
                         <strong>{item.nama}</strong>
                         <small style={{display: 'block', color: '#666'}}>Kategori: {item.kategori}</small>
                     </div>
                     <div>
-                        <button onClick={() => openModal(item)} style={{...buttonStyle, backgroundColor: '#1e88e5', marginRight: '10px'}}>Edit</button>
-                        <button onClick={() => handleHapus(item.id, item.nama)} style={{...buttonStyle, backgroundColor: '#d32f2f'}}>Hapus</button>
+                        <button onClick={() => openModal(item)} aria-label={`Edit ${item.nama}`} style={{...buttonStyle, backgroundColor: '#1e88e5', marginRight: '10px'}}>Edit</button>
+                        <button onClick={() => handleHapus(item.id, item.nama)} aria-label={`Hapus ${item.nama}`} style={{...buttonStyle, backgroundColor: '#d32f2f'}}>Hapus</button>
                     </div>
                 </div>
             ))}
@@ -170,7 +171,7 @@ const AdminOrganisasi = () => {
 // Komponen Modal untuk Tambah/Edit Organisasi
 const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
     const modalOverlayStyle = { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.7)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 2000 };
-    const modalContentStyle = { backgroundColor: "white", padding: "30px", borderRadius: "10px", width: "90%", maxWidth: "600px", maxHeight: '90vh', overflowY: 'auto' };
+    const modalContentStyle = { backgroundColor: "white", padding: "clamp(16px, 5vw, 30px)", borderRadius: "10px", width: "92%", maxWidth: "600px", maxHeight: '90vh', overflowY: 'auto' };
     const inputStyle = { padding: "10px", border: "1px solid #ccc", borderRadius: "6px", width: "100%", boxSizing: "border-box", marginBottom: '15px' };
     const buttonStyle = { padding: "10px 20px", backgroundColor: "#00092f", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 'bold' };
 
@@ -178,6 +179,13 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
     const [galeriFiles, setGaleriFiles] = useState([]); // File baru dipilih, belum diupload
     const [galeriPreviews, setGaleriPreviews] = useState([]); // blob URL untuk preview instan
     const [saving, setSaving] = useState(false);
+
+    // Esc menutup modal (selama tidak sedang menyimpan)
+    useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape' && !saving) onClose(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [saving, onClose]);
 
     const handleFotoChange = async (e) => {
         const file = e.target.files[0];
@@ -216,6 +224,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
     };
 
     const handleSimpanClick = async () => {
+        if (!String(data.nama || '').trim()) return notify('Nama organisasi wajib diisi.', 'error');
         setSaving(true);
         try {
             let dataToSave = data;
@@ -239,19 +248,19 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
 
     return (
         <div style={modalOverlayStyle}>
-            <div style={modalContentStyle}>
+            <div style={modalContentStyle} role="dialog" aria-modal="true" aria-label="Formulir organisasi">
                 <h2>{data.id ? 'Edit' : 'Tambah'} Organisasi</h2>
-                <input maxLength={300} style={inputStyle} value={data.nama} onChange={(e) => setData({...data, nama: e.target.value})} placeholder="Nama Organisasi" />
-                <select style={inputStyle} value={data.kategori} onChange={(e) => setData({...data, kategori: e.target.value})}>
+                <input maxLength={120} aria-label="Nama organisasi" style={inputStyle} value={data.nama} onChange={(e) => setData({...data, nama: e.target.value})} placeholder="Nama Organisasi" />
+                <select aria-label="Kategori" style={inputStyle} value={data.kategori} onChange={(e) => setData({...data, kategori: e.target.value})}>
                     <option value="HIMA">Himpunan Mahasiswa (HIMA)</option>
                     <option value="UKM">Unit Kegiatan Mahasiswa (UKM)</option>
                     <option value="BEM">Eksekutif (BEM)</option>
                     <option value="DPM">Legislatif (DPM)</option>
                     <option value="MM">Yudikatif (MM)</option>
                 </select>
-                <textarea style={{...inputStyle, minHeight: '100px'}} value={data.deskripsi} onChange={(e) => setData({...data, deskripsi: e.target.value})} placeholder="Deskripsi singkat..."/>
-                <input maxLength={300} style={inputStyle} value={data.kontak} onChange={(e) => setData({...data, kontak: e.target.value})} placeholder="Kontak (Email atau No. WA)" />
-                <input maxLength={500} style={inputStyle} value={data.sosmed} onChange={(e) => setData({...data, sosmed: e.target.value})} placeholder="Link Instagram" />
+                <textarea maxLength={1000} aria-label="Deskripsi" style={{...inputStyle, minHeight: '100px'}} value={data.deskripsi} onChange={(e) => setData({...data, deskripsi: e.target.value})} placeholder="Deskripsi singkat..."/>
+                <input maxLength={300} aria-label="Kontak" style={inputStyle} value={data.kontak} onChange={(e) => setData({...data, kontak: e.target.value})} placeholder="Kontak (Email atau No. WA)" />
+                <input maxLength={500} aria-label="Tautan Instagram" style={inputStyle} value={data.sosmed} onChange={(e) => setData({...data, sosmed: e.target.value})} placeholder="Link Instagram" />
                 <div>
                     <label>Logo Organisasi:</label>
                     <input type="file" accept="image/*" onChange={handleFotoChange} style={{display: 'block', margin: '5px 0'}} />
@@ -259,7 +268,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                 </div>
                 <div>
                     <label>Tunjuk Admin:</label>
-                    <select style={inputStyle} value={data.adminUID} onChange={(e) => setData({...data, adminUID: e.target.value})}>
+                    <select aria-label="Admin organisasi" style={inputStyle} value={data.adminUID} onChange={(e) => setData({...data, adminUID: e.target.value})}>
                         <option value="">-- Pilih Admin --</option>
                         {adminUsers.map(user => <option key={user.id} value={user.id}>{user.namaTampilan} ({user.email})</option>)}
                     </select>
@@ -271,7 +280,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                         {(data.galeriFoto || []).map((url, idx) => (
                             <div key={`lama-${idx}`} style={{position: 'relative'}}>
                                 <img loading="lazy" decoding="async" src={url} alt={`Galeri ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover'}} />
-                                <button type="button" onClick={() => removeGaleriLama(url)} title="Hapus foto ini"
+                                <button type="button" onClick={() => removeGaleriLama(url)} title="Hapus foto ini" aria-label="Hapus foto ini"
                                     style={{position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: '50%', background: '#d32f2f', color: 'white', border: '2px solid white', cursor: 'pointer', fontSize: '12px', lineHeight: '1'}}>
                                     &times;
                                 </button>
@@ -280,7 +289,7 @@ const OrganisasiModal = ({ data, setData, onClose, onSave, adminUsers }) => {
                         {galeriPreviews.map((url, idx) => (
                             <div key={`baru-${idx}`} style={{position: 'relative'}}>
                                 <img loading="lazy" decoding="async" src={url} alt={`Baru ${idx + 1}`} style={{width: '80px', height: '80px', borderRadius: '8px', objectFit: 'cover', border: '2px solid #10b981'}} />
-                                <button type="button" onClick={() => removeGaleriBaru(idx)} title="Batalkan foto ini"
+                                <button type="button" onClick={() => removeGaleriBaru(idx)} title="Batalkan foto ini" aria-label="Batalkan foto ini"
                                     style={{position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: '50%', background: '#d32f2f', color: 'white', border: '2px solid white', cursor: 'pointer', fontSize: '12px', lineHeight: '1'}}>
                                     &times;
                                 </button>

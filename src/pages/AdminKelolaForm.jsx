@@ -6,7 +6,7 @@ import { collection, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy, addD
 import { logActivity } from '../utils/logActivity'; // Pastikan path utilitas Anda benar
 import { useAdmin } from '../layouts/AdminLayout';
 import { reportSnapshotError } from '../utils/snapshotError';
-import { confirmAsync } from '../utils/notify';
+import { notify, confirmAsync } from '../utils/notify';
 
 const AdminKelolaForm = () => {
     const { activeRole, profil } = useAdmin();
@@ -36,9 +36,15 @@ const AdminKelolaForm = () => {
             dataToUpdate.options = dataToUpdate.options.split(',').map(item => item.trim());
         }
 
-        await updateDoc(docRef, dataToUpdate);
-        await logActivity(`Memperbarui kolom form: "${editData.label}"`);
-        setEditData(null);
+        if (!String(dataToUpdate.label || '').trim()) return notify('Label pertanyaan tidak boleh kosong.', 'error');
+        try {
+            await updateDoc(docRef, dataToUpdate);
+            await logActivity(`Memperbarui kolom form: "${editData.label}"`);
+            setEditData(null);
+        } catch (error) {
+            console.error(error);
+            notify('Gagal menyimpan kolom form. Silakan coba lagi.', 'error');
+        }
     };
 
     const handleAdd = async () => {
@@ -52,18 +58,29 @@ const AdminKelolaForm = () => {
             position: fields.length,
             options: []
         };
-        await addDoc(collection(db, "submissionFormFields"), newField);
-        await logActivity(`Menambahkan kolom form baru: "${newField.label}"`);
+        try {
+            await addDoc(collection(db, "submissionFormFields"), newField);
+            await logActivity(`Menambahkan kolom form baru: "${newField.label}"`);
+        } catch (error) {
+            console.error(error);
+            notify('Gagal menambah kolom form. Silakan coba lagi.', 'error');
+        }
     };
 
     const handleDelete = async (id, label) => {
-        if (await confirmAsync(`Yakin ingin menghapus kolom "${label}"?`)) {
-            await deleteDoc(doc(db, "submissionFormFields", id));
-            await logActivity(`Menghapus kolom form: "${label}"`);
+        if (await confirmAsync(`Yakin ingin menghapus kolom "${label}"? Tindakan ini tidak dapat dibatalkan.`, { danger: true, confirmLabel: 'Ya, Hapus' })) {
+            try {
+                await deleteDoc(doc(db, "submissionFormFields", id));
+                await logActivity(`Menghapus kolom form: "${label}"`);
+            } catch (error) {
+                console.error(error);
+                notify('Gagal menghapus kolom form. Silakan coba lagi.', 'error');
+            }
         }
     };
     
     const handleSort = async () => {
+        if (draggedItem.current === null || draggedOverItem.current === null || draggedItem.current === draggedOverItem.current) return;
         const itemsClone = [...fields];
         const draggedItemContent = itemsClone.splice(draggedItem.current, 1)[0];
         itemsClone.splice(draggedOverItem.current, 0, draggedItemContent);
@@ -73,7 +90,12 @@ const AdminKelolaForm = () => {
             const docRef = doc(db, "submissionFormFields", item.id);
             batch.update(docRef, { position: index });
         });
-        await batch.commit();
+        try {
+            await batch.commit();
+        } catch (error) {
+            console.error(error);
+            notify('Gagal menyimpan urutan kolom. Silakan coba lagi.', 'error');
+        }
 
         draggedItem.current = null;
         draggedOverItem.current = null;

@@ -19,9 +19,14 @@ import {
 } from 'lucide-react';
 import { reportSnapshotError } from '../utils/snapshotError';
 import InlineCss from '../components/common/InlineCss';
+import { useI18n } from '../i18n/I18nProvider';
 import { CSS_STYLES } from './Tentang.styles';
 
+// Nomor WhatsApp: hanya angka, awalan 0 -> 62 (dulu "0812..." menghasilkan tautan wa.me yang tidak valid)
+const nomorWa = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.startsWith('0') ? `62${d.slice(1)}` : d; };
+
 const Tentang = () => {
+    const { t } = useI18n();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -33,7 +38,7 @@ const Tentang = () => {
             } else {
                 setData(null);
             }
-            setTimeout(() => setLoading(false), 600);
+            setLoading(false);
         }, (error) => { reportSnapshotError(error, 'pages/Tentang'); setLoading(false); });
         return () => unsubscribe();
     }, []);
@@ -58,8 +63,8 @@ const Tentang = () => {
         return (
             <div className="ttg-empty fade-in">
                 <div className="empty-icon-wrap"><Info size={48} color="#3b82f6" /></div>
-                <h2>Profil Organisasi Sedang Disiapkan</h2>
-                <p>Nantikan pembaruan informasi dan identitas resmi lembaga di halaman ini.</p>
+                <h2>{t('about.emptyTitle')}</h2>
+                <p>{t('about.emptyDesc')}</p>
                 <InlineCss css={CSS_STYLES} />
             </div>
         );
@@ -79,25 +84,26 @@ const Tentang = () => {
                         ? `url(${data.heroImage})` 
                         : 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
                     backgroundPosition: `center ${data.heroPos || 50}%`,
-                    backgroundSize: `${data.heroZoom || 100}%`
+                    // 100% lebar tanpa tinggi membuat gambar tidak menutupi hero bila rasio gambar lebih lebar dari hero: pakai cover
+                    backgroundSize: (data.heroZoom && data.heroZoom !== 100) ? `${data.heroZoom}%` : 'cover'
                 }}
             >
                 <div className="ttg-hero-overlay"></div>
                 <div className="ttg-hero-content">
                     <div className="badge-glass fade-in-up" style={{ animationDelay: '0.1s' }}>
-                        <Users size={16}/> Profil Organisasi
+                        <Users size={16}/> {t('about.badge')}
                     </div>
                     <h1 className="hero-title fade-in-up" style={{ animationDelay: '0.2s' }}>
-                        {data.heroTitle || 'Tentang BEM'}
+                        {data.heroTitle || t('about.defaultTitle')}
                     </h1>
                     <p className="hero-subtitle fade-in-up" style={{ animationDelay: '0.3s' }}>
-                        {data.heroSubtitle || 'Mengenal lebih dekat arah gerak dan identitas lembaga.'}
+                        {data.heroSubtitle || t('about.defaultSubtitle')}
                     </p>
                 </div>
                 
                 {/* SCROLL INDICATOR */}
                 <div className="scroll-indicator fade-in" style={{ animationDelay: '1s' }}>
-                    <span>Kenali Kami</span>
+                    <span>{t('about.scroll')}</span>
                     <ChevronDown size={20} className="bounce-arrow" />
                 </div>
             </section>
@@ -122,7 +128,7 @@ const Tentang = () => {
                             <div className="card-content-relative">
                                 <div className="icon-header-wrap">
                                     <div className="icon-box blue"><Target size={24} strokeWidth={2.5} /></div>
-                                    <h3>Visi Lembaga</h3>
+                                    <h3>{t('about.vision')}</h3>
                                 </div>
                                 <p className="vision-text">{data.visi}</p>
                             </div>
@@ -135,7 +141,7 @@ const Tentang = () => {
                             <div className="card-content-relative">
                                 <div className="icon-header-wrap">
                                     <div className="icon-box green"><Flag size={24} strokeWidth={2.5} /></div>
-                                    <h3>Misi Penggerak</h3>
+                                    <h3>{t('about.mission')}</h3>
                                 </div>
                                 <ul className="mission-list">
                                     {data.misi.map((m, idx) => (
@@ -157,8 +163,8 @@ const Tentang = () => {
                             <div className="history-header">
                                 <div className="history-icon-wrap"><Milestone size={28} color="#0f172a" strokeWidth={2.5} /></div>
                                 <div>
-                                    <h3 className="history-title">Jejak Langkah Organisasi</h3>
-                                    <span className="history-subtitle">Sejarah, filosofi, dan identitas lembaga</span>
+                                    <h3 className="history-title">{t('about.historyTitle')}</h3>
+                                    <span className="history-subtitle">{t('about.historySubtitle')}</span>
                                 </div>
                             </div>
                             <div className="history-content">
@@ -175,8 +181,8 @@ const Tentang = () => {
                     <section className="ttg-section fade-in-up" style={{ animationDelay: '0.5s' }}>
                         <div className="contact-banner">
                             <div className="contact-text">
-                                <h2>Mari Berkolaborasi!</h2>
-                                <p>Kami terbuka untuk kerja sama, diskusi, maupun kolaborasi program kerja antar elemen.</p>
+                                <h2>{t('about.collabTitle')}</h2>
+                                <p>{t('about.collabDesc')}</p>
                             </div>
                             <div className="contact-links">
                                 {data.kontak.email && (
@@ -185,8 +191,8 @@ const Tentang = () => {
                                     </a>
                                 )}
                                 {data.kontak.whatsapp && (
-                                    <a href={`https://wa.me/${data.kontak.whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="btn-contact wa">
-                                        <div className="btn-icon-wrap"><Phone size={18}/></div> <span>Hubungi WhatsApp</span> <ChevronRight size={16} className="arrow-go"/>
+                                    <a href={`https://wa.me/${nomorWa(data.kontak.whatsapp)}`} target="_blank" rel="noreferrer" className="btn-contact wa">
+                                        <div className="btn-icon-wrap"><Phone size={18}/></div> <span>{t('about.whatsapp')}</span> <ChevronRight size={16} className="arrow-go"/>
                                     </a>
                                 )}
                                 {data.kontak.instagram && (
@@ -196,7 +202,7 @@ const Tentang = () => {
                                 )}
                                 {data.kontak.website && (
                                     <a href={safeHref(data.kontak.website)} target="_blank" rel="noreferrer" className="btn-contact web">
-                                        <div className="btn-icon-wrap"><Globe size={18}/></div> <span>Tautan Eksternal</span> <ChevronRight size={16} className="arrow-go"/>
+                                        <div className="btn-icon-wrap"><Globe size={18}/></div> <span>{t('about.externalLink')}</span> <ChevronRight size={16} className="arrow-go"/>
                                     </a>
                                 )}
                             </div>

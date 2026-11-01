@@ -1,5 +1,7 @@
 import { sendEmailVerification, signInWithEmailAndPassword, signOut, verifyBeforeUpdateEmail } from 'firebase/auth';
 import type { Auth, User, ActionCodeSettings } from 'firebase/auth';
+import { dictionaries } from '../i18n/dictionaries';
+import { translate } from '../i18n/translate';
 
 // Verifikasi email pendaftaran: semua logika yang bukan tampilan ada di sini supaya Register, Login, dan halaman tautan email
 // memakai perilaku yang sama (dan bisa diuji tanpa browser).
@@ -82,30 +84,37 @@ export const isGmail = (email: string): boolean => /@(gmail|googlemail)\.com$/.t
 
 // ---------- Pesan error yang bisa ditindaklanjuti ----------
 
-export interface FriendlyError { message: string; code: string; retryable: boolean }
+// Teks pesan berada di kamus (src/i18n/locales/<bahasa>/auth.js). `message` = teks Indonesia (untuk pemakai lama & uji);
+// `key`/`vars` = kunci kamus supaya tampilan menerjemahkannya sesuai bahasa yang dipilih saat render.
+export interface FriendlyError { message: string; code: string; retryable: boolean; key: string; vars?: Record<string, string> }
+
+// Penerjemah tetap berbahasa Indonesia untuk fungsi murni (tanpa React).
+const idText = (key: string, vars?: Record<string, string | number>): string => translate(dictionaries, 'id', key, vars);
+
+export type Translator = (key: string, vars?: Record<string, string | number>) => string;
 
 export const describeAuthError = (e: unknown): FriendlyError => {
   const code = codeOf(e) || 'unknown';
   const map: Record<string, [string, boolean]> = {
-    'auth/email-already-in-use': ['Email ini sudah terdaftar.', false],
-    'auth/invalid-email': ['Format email tidak valid. Periksa penulisan alamat email Anda.', false],
-    'auth/weak-password': ['Password terlalu lemah. Gunakan minimal 8 karakter berisi huruf dan angka.', false],
-    'auth/too-many-requests': ['Terlalu banyak permintaan dari jaringan atau perangkat Anda. Tunggu 5-10 menit, lalu coba lagi.', true],
-    'auth/network-request-failed': ['Koneksi internet terputus atau tidak stabil. Periksa jaringan Anda lalu coba lagi.', true],
-    'auth/operation-not-allowed': ['Pendaftaran dengan email sedang dinonaktifkan. Hubungi admin BEM.', false],
-    'auth/user-disabled': ['Akun ini dinonaktifkan. Hubungi admin BEM.', false],
-    'auth/quota-exceeded': ['Kuota pengiriman email harian sudah habis. Coba lagi besok atau hubungi admin BEM.', true],
-    'auth/unauthorized-continue-uri': ['Pengaturan tautan email belum lengkap (domain situs belum diizinkan). Hubungi admin BEM.', false],
-    'auth/invalid-continue-uri': ['Pengaturan tautan email belum lengkap. Hubungi admin BEM.', false],
-    'auth/invalid-credential': ['Email atau password tidak cocok.', false],
-    'auth/wrong-password': ['Email atau password tidak cocok.', false],
-    'auth/user-not-found': ['Email atau password tidak cocok.', false],
-    'auth/requires-recent-login': ['Demi keamanan, silakan masuk ulang lalu coba lagi.', false],
-    'auth/internal-error': ['Layanan sedang mengalami gangguan. Coba lagi beberapa saat lagi.', true],
+    'auth/email-already-in-use': ['auth.err.emailInUse', false],
+    'auth/invalid-email': ['auth.err.invalidEmail', false],
+    'auth/weak-password': ['auth.err.weakPassword', false],
+    'auth/too-many-requests': ['auth.err.tooMany', true],
+    'auth/network-request-failed': ['auth.err.network', true],
+    'auth/operation-not-allowed': ['auth.err.opNotAllowed', false],
+    'auth/user-disabled': ['auth.err.userDisabled', false],
+    'auth/quota-exceeded': ['auth.err.quota', true],
+    'auth/unauthorized-continue-uri': ['auth.err.continueUri', false],
+    'auth/invalid-continue-uri': ['auth.err.invalidContinueUri', false],
+    'auth/invalid-credential': ['auth.err.badCredentials', false],
+    'auth/wrong-password': ['auth.err.badCredentials', false],
+    'auth/user-not-found': ['auth.err.badCredentials', false],
+    'auth/requires-recent-login': ['auth.err.requiresRecentLogin', false],
+    'auth/internal-error': ['auth.err.internal', true],
   };
   const hit = map[code];
-  if (hit) return { message: hit[0], code, retryable: hit[1] };
-  return { message: `Terjadi kesalahan (${code}). Coba lagi beberapa saat lagi.`, code, retryable: true };
+  if (hit) return { message: idText(hit[0]), code, retryable: hit[1], key: hit[0] };
+  return { message: idText('auth.err.unknown', { code }), code, retryable: true, key: 'auth.err.unknown', vars: { code } };
 };
 
 // ---------- Pengiriman ----------
@@ -213,7 +222,10 @@ const REGISTER_KEY = 'bem:registrations';
 export const registrationQuota = (now: number = Date.now()): Quota => quotaOf(readStamps(REGISTER_KEY, now), REGISTER_LIMIT_PER_HOUR, now);
 export const recordRegistration = (now: number = Date.now()): void => writeStamps(REGISTER_KEY, [...readStamps(REGISTER_KEY, now), now]);
 
-export const formatWait = (seconds: number): string => (seconds >= 120 ? `${Math.ceil(seconds / 60)} menit` : `${seconds} detik`);
+// Lama tunggu dalam bahasa penerjemah `t` ("45 detik" / "10 menit" atau "45 seconds" / "10 minutes").
+export const formatWaitT = (t: Translator, seconds: number): string =>
+  (seconds >= 120 ? t('auth.wait.minutes', { n: Math.ceil(seconds / 60) }) : t('auth.wait.seconds', { n: seconds }));
+export const formatWait = (seconds: number): string => formatWaitT(idText, seconds);
 
 // ---------- Jeda kirim ulang (bertahan saat halaman dimuat ulang) ----------
 

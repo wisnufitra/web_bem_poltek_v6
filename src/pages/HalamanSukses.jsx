@@ -8,8 +8,10 @@ import { html2canvasOnClone } from '../utils/cspSafeStyle';
 import { QRCodeSVG } from 'qrcode.react'; // Pastikan sudah install qrcode.react
 import './HalamanSukses.css';
 import { notify } from '../utils/notify';
+import { useI18n } from '../i18n/I18nProvider';
 
 const HalamanSukses = () => {
+    const { t } = useI18n();
     const location = useLocation();
     const navigate = useNavigate();
     const { state } = location;
@@ -40,19 +42,17 @@ const HalamanSukses = () => {
             <div className="sukses-page-container">
                 <div className="sukses-card">
                     <div className="sukses-icon-wrapper">
-                        <Info className="sukses-icon" size={40} strokeWidth={2.5} />
+                        <Info className="sukses-icon" size={40} strokeWidth={2.5} aria-hidden="true" />
                     </div>
 
-                    <h1 className="sukses-title">Detail Tiket Tidak Tersedia</h1>
+                    <h1 className="sukses-title">{t('booking.successMissingTitle')}</h1>
                     <p className="sukses-subtitle">
-                        Sepertinya halaman ini baru saja dimuat ulang, sehingga rincian tiket sementara
-                        tidak bisa ditampilkan lagi di sini. Jangan khawatir, reservasi Anda tetap
-                        tersimpan aman di sistem.
+                        {t('booking.successMissingDesc')}
                     </p>
 
                     {lastTicket && (
                         <div className="digital-ticket-wrapper" style={{ padding: '20px', textAlign: 'center' }}>
-                            <div className="dt-ticket-label"><Ticket size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />NOMOR TIKET TERAKHIR ANDA</div>
+                            <div className="dt-ticket-label"><Ticket size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} aria-hidden="true" />{t('booking.lastTicketLabel')}</div>
                             <div className="dt-ticket-code" style={{ fontSize: '1.5rem', marginTop: 8 }}>{lastTicket.ticketCode}</div>
                         </div>
                     )}
@@ -60,13 +60,13 @@ const HalamanSukses = () => {
                     <div className="divider-line"></div>
 
                     <div className="sukses-actions">
-                        <h4 className="actions-title">Langkah Selanjutnya</h4>
+                        <h4 className="actions-title">{t('booking.nextSteps')}</h4>
                         <div className="button-group">
-                            <button onClick={() => navigate('/pinjam-sc')} className="btn-nav outline">
-                                Lihat Kalender
+                            <button type="button" onClick={() => navigate('/pinjam-sc')} className="btn-nav outline">
+                                {t('booking.viewCalendar')}
                             </button>
                             <Link to="/pinjam-sc/kelola" className="btn-nav solid">
-                                Cek Status Booking Anda di Sini <ChevronRight size={18} />
+                                {t('booking.checkStatusHere')} <ChevronRight size={18} aria-hidden="true" />
                             </Link>
                         </div>
                     </div>
@@ -75,13 +75,17 @@ const HalamanSukses = () => {
         );
     }
 
-    const { ticketId, bookingDetails } = state;
+    const { ticketId } = state;
+    // Detail bisa kosong bila halaman dibuka dengan state tak lengkap; jangan sampai halaman crash.
+    const bookingDetails = state.bookingDetails || {};
 
     const handleCopyToClipboard = () => {
+        // clipboard bisa tidak tersedia (izin ditolak / bukan HTTPS): beri tahu pengguna, jangan gagal diam-diam.
+        if (!navigator.clipboard || !navigator.clipboard.writeText) { notify(t('booking.copyUnsupported', { id: ticketId })); return; }
         navigator.clipboard.writeText(ticketId).then(() => {
             setIsCopied(true);
             setTimeout(() => setIsCopied(false), 2500);
-        });
+        }).catch(() => notify(t('booking.copyFailed', { id: ticketId })));
     };
 
     // Fungsi canggih untuk mengunduh tiket sebagai gambar
@@ -100,7 +104,7 @@ const HalamanSukses = () => {
 
             // Konversi canvas ke URL gambar
             const image = canvas.toDataURL("image/png", 1.0);
-            
+
             // Buat elemen <a> bohongan untuk trigger download
             const link = document.createElement("a");
             link.download = `Tiket-Peminjaman-${ticketId}.png`;
@@ -108,7 +112,7 @@ const HalamanSukses = () => {
             link.click();
         } catch (error) {
             console.error("Gagal mengunduh tiket:", error);
-            notify("Terjadi kesalahan saat mengunduh tiket.");
+            notify(t('booking.downloadFailed'));
         } finally {
             setIsDownloading(false);
         }
@@ -118,19 +122,19 @@ const HalamanSukses = () => {
         <div className="sukses-page-container">
             <div className="sukses-card">
                 <div className="sukses-icon-wrapper">
-                    <CheckCircle className="sukses-icon" size={40} strokeWidth={2.5} />
+                    <CheckCircle className="sukses-icon" size={40} strokeWidth={2.5} aria-hidden="true" />
                 </div>
 
-                <h1 className="sukses-title">Reservasi Sukses!</h1>
+                <h1 className="sukses-title">{t('booking.successTitle')}</h1>
                 <p className="sukses-subtitle">
-                    Jadwal peminjaman fasilitas Anda telah masuk ke dalam sistem. Silakan simpan tiket ini sebagai bukti.
+                    {t('booking.successDesc')}
                 </p>
 
                 {/* --- ZONA TIKET DIGITAL (Akan di-screenshot saat didownload) --- */}
                 <div className="digital-ticket-wrapper" ref={ticketRef}>
                     <div className="dt-header">
                         <span className="dt-brand">SC BOOKING PASS</span>
-                        <span className="dt-status">Terkonfirmasi</span>
+                        <span className="dt-status">{t('booking.ticketConfirmed')}</span>
                     </div>
 
                     <div className="dt-body">
@@ -138,24 +142,24 @@ const HalamanSukses = () => {
                         <div className="dt-info">
                             <div className="dt-row">
                                 <div className="dt-group">
-                                    <label>Penanggung Jawab</label>
-                                    <div className="dt-val"><User size={14}/> {bookingDetails.nama}</div>
+                                    <label>{t('booking.ticketPic')}</label>
+                                    <div className="dt-val"><User size={14} aria-hidden="true"/> {bookingDetails.nama || bookingDetails.namaPic || bookingDetails.organisasi || '-'}</div>
                                 </div>
                             </div>
                             <div className="dt-row">
                                 <div className="dt-group">
-                                    <label>Fasilitas / Lokasi</label>
-                                    <div className="dt-val"><MapPin size={14}/> {bookingDetails.lokasi}</div>
+                                    <label>{t('booking.ticketFacility')}</label>
+                                    <div className="dt-val"><MapPin size={14} aria-hidden="true"/> {bookingDetails.lokasi || '-'}</div>
                                 </div>
                             </div>
                             <div className="dt-row split">
                                 <div className="dt-group">
-                                    <label>Tanggal</label>
-                                    <div className="dt-val"><Calendar size={14}/> {bookingDetails.tanggal}</div>
+                                    <label>{t('booking.ticketDate')}</label>
+                                    <div className="dt-val"><Calendar size={14} aria-hidden="true"/> {bookingDetails.tanggal || '-'}</div>
                                 </div>
                                 <div className="dt-group">
-                                    <label>Waktu</label>
-                                    <div className="dt-val"><Clock size={14}/> {bookingDetails.waktu}</div>
+                                    <label>{t('booking.ticketTime')}</label>
+                                    <div className="dt-val"><Clock size={14} aria-hidden="true"/> {bookingDetails.waktu || '-'}</div>
                                 </div>
                             </div>
                         </div>
@@ -177,26 +181,26 @@ const HalamanSukses = () => {
 
                 {/* Kontrol Aksi Tiket */}
                 <div className="ticket-controls">
-                    <button onClick={handleCopyToClipboard} className={`control-btn copy ${isCopied ? 'active' : ''}`}>
-                        {isCopied ? <Check size={18} /> : <Copy size={18} />}
-                        <span>{isCopied ? 'ID Tersalin' : 'Salin ID'}</span>
+                    <button type="button" onClick={handleCopyToClipboard} className={`control-btn copy ${isCopied ? 'active' : ''}`}>
+                        {isCopied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+                        <span>{isCopied ? t('booking.idCopied') : t('booking.copyId')}</span>
                     </button>
-                    <button onClick={handleDownloadTicket} className="control-btn download" disabled={isDownloading}>
-                        {isDownloading ? <Loader size={18} className="spinner" /> : <Download size={18} />}
-                        <span>{isDownloading ? 'Menyimpan...' : 'Unduh Tiket'}</span>
+                    <button type="button" onClick={handleDownloadTicket} className="control-btn download" disabled={isDownloading}>
+                        {isDownloading ? <Loader size={18} className="spinner" aria-hidden="true" /> : <Download size={18} aria-hidden="true" />}
+                        <span>{isDownloading ? t('booking.saving') : t('booking.downloadTicket')}</span>
                     </button>
                 </div>
 
                 <div className="divider-line"></div>
 
                 <div className="sukses-actions">
-                    <h4 className="actions-title">Langkah Selanjutnya</h4>
+                    <h4 className="actions-title">{t('booking.nextSteps')}</h4>
                     <div className="button-group">
-                        <button onClick={() => navigate('/pinjam-sc')} className="btn-nav outline">
-                            Lihat Kalender
+                        <button type="button" onClick={() => navigate('/pinjam-sc')} className="btn-nav outline">
+                            {t('booking.viewCalendar')}
                         </button>
                         <Link to="/pinjam-sc/kelola" className="btn-nav solid">
-                            Kelola Peminjaman <ChevronRight size={18} />
+                            {t('booking.manageBooking')} <ChevronRight size={18} aria-hidden="true" />
                         </Link>
                     </div>
                 </div>

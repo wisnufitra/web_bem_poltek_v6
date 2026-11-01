@@ -303,7 +303,7 @@ const uniq = (tag) => `${tag}${Date.now().toString(36)}${counter++}@gmail.com`;
     await p.fill('#login-email', 'master@e2e.test'); await p.fill('#login-password', SEED_PW);
     await p.click('button[type=submit]');
     await p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 25000 });
-    await p.goto(BASE + '/admin/verifikasi-pengguna');
+    await p.goto(BASE + '/admin/manajemen-pengguna');
     await p.locator('.modern-table tbody tr').first().waitFor({ timeout: 20000 });
     const firstName = await p.locator('.modern-table tbody tr .name').first().innerText();
     const pendingTab = p.locator('button.tab-pill', { hasText: 'Pending' });
@@ -393,6 +393,39 @@ const uniq = (tag) => `${tag}${Date.now().toString(36)}${counter++}@gmail.com`;
     if (!ok.idToken) throw new Error('pemilik email tidak bisa masuk dengan password baru');
   });
 
+  await step('R17b pesan dari server (mis. email sudah terdaftar) otomatis digulir ke layar + fokus + kolom email ikut ditandai (layar pendek: tombol kirim jauh di bawah pesan)', async () => {
+    const S = { email: uniq('sari') };
+    const a = await newPage();
+    await registerUi(a.p, S);
+    await a.p.getByTestId('verify-panel').waitFor({ timeout: 25000 });
+    await a.ctx.close();
+    const { ctx, p } = await newPage({ viewport: { width: 1280, height: 560 } });
+    await p.goto(BASE + '/register');
+    await p.locator('#reg-nama').waitFor({ timeout: 15000 });
+    await fillForm(p, { email: S.email, password: 'PasswordLain456' });
+    await p.getByTestId('register-submit').scrollIntoViewIfNeeded();
+    const before = await p.evaluate(() => window.scrollY);
+    await p.getByTestId('register-submit').click();
+    await p.getByTestId('register-error').waitFor({ timeout: 25000 });
+    // tunggu gulir halus selesai (posisi stabil), lalu pesan harus terlihat PENUH dan tidak tertutup Navbar yang menempel
+    let last = -1;
+    for (let i = 0; i < 40; i++) { const y = await p.evaluate(() => window.scrollY); if (y === last) break; last = y; await p.waitForTimeout(250); }
+    const box = await p.evaluate(() => {
+      const r = document.querySelector('[data-testid=register-error]').getBoundingClientRect();
+      const nav = document.querySelector('nav, header');
+      return { top: r.top, bottom: r.bottom, vh: window.innerHeight, navBottom: nav ? nav.getBoundingClientRect().bottom : 0 };
+    });
+    if (box.top < box.navBottom || box.bottom > box.vh) throw new Error('pesan tidak terlihat penuh: ' + JSON.stringify(box));
+    const after = await p.evaluate(() => window.scrollY);
+    const focusedZone = await p.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-testid'));
+    const inline = await p.locator('#reg-email-err').innerText();
+    await p.screenshot({ path: __dirname + '/shots/registrasi_pesan_terlihat.png' });
+    await ctx.close();
+    if (!(after < before)) throw new Error(`tidak menggulir ke atas (scrollY ${before} -> ${after})`);
+    if (focusedZone !== 'register-alert-zone') throw new Error('fokus di ' + focusedZone);
+    if (!/sudah terdaftar/.test(inline)) throw new Error('pesan di kolom email: ' + inline);
+  });
+
   await step('R18 batas kirim ulang per jam: bantuan lanjutan muncul setelah 3 kiriman, tombol terkunci di batas; akun lain tidak terpengaruh', async () => {
     const seed = (ctx, key, n) => ctx.addInitScript(([k, count]) => { try { if (!localStorage.getItem('seeded:' + k)) { const t = Date.now(); localStorage.setItem(k, JSON.stringify(Array.from({ length: count }, (_, i) => t - 2000 + i))); localStorage.setItem('seeded:' + k, '1'); } } catch (e) { /* abaikan */ } }, [key, n]);
     // 4 kiriman sebelumnya + kiriman pendaftaran = 5 = batas
@@ -447,7 +480,7 @@ const uniq = (tag) => `${tag}${Date.now().toString(36)}${counter++}@gmail.com`;
     await m.p.fill('#login-email', 'master@e2e.test'); await m.p.fill('#login-password', SEED_PW);
     await m.p.click('button[type=submit]');
     await m.p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 25000 });
-    await m.p.goto(BASE + '/admin/verifikasi-pengguna');
+    await m.p.goto(BASE + '/admin/manajemen-pengguna');
     await m.p.locator('.modern-table tbody tr').first().waitFor({ timeout: 20000 });
     await m.p.fill('input[placeholder^="Cari berdasarkan"]', V.nama);
     const row = m.p.locator('.modern-table tbody tr', { hasText: V.nama });
@@ -511,6 +544,64 @@ const uniq = (tag) => `${tag}${Date.now().toString(36)}${counter++}@gmail.com`;
     await ctx.close();
     if (hasAvatar || hasBell) throw new Error(`avatar=${hasAvatar} lonceng=${hasBell}`);
     if (!loginBtn) throw new Error('tombol Login tidak tampil');
+  });
+
+  await step('R15 Manajemen Pengguna: alamat lama dialihkan, menu tinggal satu entri, halaman termuat tanpa galat', async () => {
+    const m = await newPage();
+    const pageErrors = [];
+    m.p.on('pageerror', (e) => pageErrors.push(String((e && e.message) || e).slice(0, 160)));
+    await m.p.goto(BASE + '/login');
+    await m.p.fill('#login-email', 'master@e2e.test'); await m.p.fill('#login-password', SEED_PW);
+    await m.p.click('button[type=submit]');
+    await m.p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 25000 });
+    const seen = [];
+    for (const old of ['/admin/kelola-admin', '/admin/verifikasi-pengguna']) {
+      await m.p.goto(BASE + old);
+      await m.p.waitForURL((u) => u.pathname === '/admin/manajemen-pengguna', { timeout: 15000 });
+      await m.p.locator('.modern-table tbody tr').first().waitFor({ timeout: 20000 });
+      seen.push(old + ' -> ' + new URL(m.p.url()).pathname);
+    }
+    const heading = (await m.p.locator('h1.page-title').first().innerText()).trim();
+    const links = await m.p.evaluate(() => ({
+      baru: document.querySelectorAll('a[href="/admin/manajemen-pengguna"]').length,
+      lama: document.querySelectorAll('a[href$="/kelola-admin"], a[href$="/verifikasi-pengguna"]').length,
+      label: (Array.from(document.querySelectorAll('a[href="/admin/manajemen-pengguna"]')).map((a) => a.textContent.trim())[0]) || '',
+      bodyHasOld: /Verifikasi User (Lama|Baru)/.test(document.body.innerText),
+    }));
+    await m.ctx.close();
+    if (heading !== 'Manajemen Pengguna') throw new Error('judul halaman: ' + heading);
+    if (links.baru < 1 || !/Manajemen Pengguna/.test(links.label)) throw new Error('menu baru tidak ada/salah label: ' + JSON.stringify(links));
+    if (links.lama || links.bodyHasOld) throw new Error('masih ada menu/teks lama: ' + JSON.stringify(links));
+    if (pageErrors.length) throw new Error('galat halaman: ' + pageErrors.join(' | '));
+    return seen.join('; ');
+  });
+
+  await step('R16 Lupa kata sandi: huruf besar dirapikan, jeda mencegah kirim berulang, email tak terdaftar terlihat sama', async () => {
+    const { ctx, p } = await newPage();
+    await p.goto(BASE + '/forgot-password');
+    await p.locator('#forgot-email').waitFor({ timeout: 15000 });
+    await p.fill('#forgot-email', 'V1@E2E.TEST');
+    await p.click('button[type=submit]');
+    await p.getByTestId('forgot-message').waitFor({ timeout: 20000 });
+    const okMsg = await p.getByTestId('forgot-message').innerText();
+    const sent = await oobsFor('v1@e2e.test', 'PASSWORD_RESET');
+    // kirim lagi segera -> ditahan oleh jeda, tidak ada email kedua (jatah reset Spark hanya 150/hari untuk semua orang)
+    await p.click('button[type=submit]');
+    await p.getByTestId('forgot-error').waitFor({ timeout: 10000 });
+    const waitMsg = await p.getByTestId('forgot-error').innerText();
+    const sent2 = await oobsFor('v1@e2e.test', 'PASSWORD_RESET');
+    // email yang tidak terdaftar: jawabannya sama dengan yang terdaftar (tidak membocorkan keberadaan akun)
+    await p.fill('#forgot-email', 'tidak.ada.' + Date.now().toString(36) + '@gmail.com');
+    await p.click('button[type=submit]');
+    await p.getByTestId('forgot-message').waitFor({ timeout: 20000 });
+    const unknownMsg = await p.getByTestId('forgot-message').innerText();
+    const labelled = await p.getByLabel('Email').count();
+    await ctx.close();
+    if (sent.length !== 1) throw new Error('email reset terkirim ' + sent.length + 'x (seharusnya 1, alamat sudah dirapikan ke huruf kecil)');
+    if (!/^Jika email terdaftar/.test(okMsg)) throw new Error('pesan sukses: ' + okMsg);
+    if (!/Tunggu/.test(waitMsg) || sent2.length !== 1) throw new Error(`jeda gagal: pesan="${waitMsg}" jumlah email=${sent2.length}`);
+    if (!/^Jika email terdaftar/.test(unknownMsg)) throw new Error('email tak terdaftar terlihat berbeda: ' + unknownMsg);
+    if (labelled < 1) throw new Error('kolom email tidak terhubung ke labelnya');
   });
 
   await step('R14 tidak ada pelanggaran CSP selama seluruh alur pendaftaran/verifikasi', async () => {

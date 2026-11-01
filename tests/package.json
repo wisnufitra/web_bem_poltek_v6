@@ -16,7 +16,12 @@
     "e2e:tahap5": "node e2e/tahap5.js",
     "e2e:tahap6": "node e2e/tahap6.js",
     "e2e:tahap7": "node e2e/tahap7.js",
-    "e2e:registrasi": "node e2e/registrasi.js"
+    "e2e:registrasi": "node e2e/registrasi.js",
+    "e2e:pengumuman": "node e2e/pengumuman.js",
+    "e2e:pengaturan": "node e2e/pengaturan-kunci.js",
+    "e2e:bahasa": "node e2e/bahasa.js && node e2e/bahasa-auth.js",
+    "e2e:carapilih": "node e2e/cara-memilih.js",
+    "e2e:panel": "node e2e/bahasa-panel.js"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

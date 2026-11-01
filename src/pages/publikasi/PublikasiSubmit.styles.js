@@ -161,8 +161,24 @@ export const styleSheet = `
   .btn-pri-large { display: inline-flex; align-items: center; gap: 10px; background: #2563eb; color: white; padding: 16px 32px; border-radius: 30px; font-size: 1.1rem; font-weight: 800; text-decoration: none; box-shadow: 0 10px 25px -5px rgba(37,99,235,0.4); transition: 0.3s; }
   .btn-pri-large:hover { background: #1d4ed8; transform: translateY(-3px); box-shadow: 0 15px 30px -5px rgba(37,99,235,0.5); }
 
+  /* Teks bahasa Inggris lebih panjang: label + tombol AI boleh turun baris, ikon tombol tidak menyusut, kartu/teks panjang membungkus. */
+  .label-with-ai { flex-wrap: wrap; gap: 6px; }
+  .btn-ai-magic, .btn-pri, .btn-sec, .btn-add-dashed, .btn-del-mini { text-align: left; }
+  .btn-ai-magic svg, .btn-pri svg, .btn-sec svg, .btn-add-dashed svg, .btn-del-mini svg, .auto-save-badge svg, .email-fail-note svg { flex-shrink: 0; }
+  .author-header span, .meter-desc, .agreement-text strong { overflow-wrap: anywhere; }
+  .zone-text { min-width: 0; overflow-wrap: anywhere; }
+  .info-row .lbl { overflow-wrap: anywhere; }
+
+  .wizard-actions { flex-wrap: wrap; gap: 10px; }
+  .wizard-actions-end { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn-pri, .btn-sec { min-height: 44px; }
+  .btn-pri:focus-visible, .btn-sec:focus-visible, .btn-ai-magic:focus-visible, .upload-zone:focus-within { outline: 3px solid #2563eb; outline-offset: 2px; }
+
   /* RESPONSIVE */
   @media (max-width: 900px) {
+    .form-card { padding: 20px; }
+    .dash-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .label-with-ai { flex-wrap: wrap; gap: 6px; }
     .wizard-layout { grid-template-columns: 1fr; }
     .wizard-preview-col { display: none; }
     .form-grid { grid-template-columns: 1fr; }

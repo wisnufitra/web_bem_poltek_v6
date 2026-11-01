@@ -99,6 +99,8 @@ export const CSS_STYLES = `
         .al-service-item { flex-wrap: wrap; gap: 12px; padding: 12px;}
         .al-service-content { flex-basis: 100%; order: 3; }
         .al-service-actions { flex-basis: 100%; order: 4; justify-content: flex-start; margin-top: 4px; border-top: 1px dashed #e2e8f0; padding-top: 12px;}
+        .admin-layanan-page { padding: 16px; }
+        .al-card { padding: 16px; }
         .al-drag-handle { order: 1; }
         .al-service-icon { order: 2; }
     }

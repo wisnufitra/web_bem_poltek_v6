@@ -69,6 +69,15 @@ const ProkerDivisi = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [isRescheduling, setIsRescheduling] = useState(false);
+    const [rescheduleReason, setRescheduleReason] = useState('');
+
+    // Esc menutup modal detail (kecuali saat sedang menyimpan)
+    useEffect(() => {
+        if (!isModalOpen) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape' && !isSubmitting) setIsModalOpen(false); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [isModalOpen, isSubmitting]);
 
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('ALL');
@@ -214,42 +223,47 @@ const ProkerDivisi = () => {
 
     // --- FETCH RKT & PROPOSAL DATA ---
     useEffect(() => {
-        if (!myOrgId || !myDivision) return;
-        
+        // Akun tanpa organisasi/divisi (mis. mahasiswa biasa): tidak ada yang dimuat. Dulu 'loading' dibiarkan true
+        // sehingga halaman macet di spinner selamanya.
+        if (!myOrgId || !myDivision) { setLoading(false); return; }
+
         const qPrograms = query(collection(db, 'programs'), where('orgId', '==', myOrgId), where('periode', '==', periodeAktif), where('penanggungJawab', '==', myDivision));
         const qProposals = query(collection(db, 'activity_proposals'), where('orgId', '==', myOrgId), where('divisionName', '==', myDivision), where('periode', '==', periodeAktif));
 
-        const unsub = onSnapshot(qPrograms, (snap) => {
-            const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            
-            onSnapshot(qProposals, (snapP) => {
-                const map = {};
-                snapP.docs.forEach(d => map[d.data().programId] = { id: d.id, ...d.data() });
-                
-                setActiveProposals(map);
-                setPrograms(list);
-                
-                // Realtime Update saat membuka modal
-                if (selectedItem) {
-                    const currentOpenId = selectedItem.programId; 
-                    const updatedData = map[currentOpenId]; 
-                    
-                    if (updatedData) {
-                        setSelectedItem(prev => ({
-                            ...prev,
-                            ...updatedData, // Update data terbaru (termasuk comments)
-                            dateMode: prev.dateMode, // Pertahankan state lokal UI
-                        }));
-                    }
-                }
-                
-                setLoading(false);
-            }, (error) => { reportSnapshotError(error, 'pages/admin/activity/ProkerDivisi'); setLoading(false); });
-        }, (error) => { reportSnapshotError(error, 'pages/admin/activity/ProkerDivisi'); setLoading(false); });
-        return () => unsub();
-    // Sengaja hanya programId: efek ini memanggil setSelectedItem, menambah selectedItem utuh ke deps = langganan ulang tanpa henti
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [myOrgId, myDivision, periodeAktif, selectedItem?.programId]);
+        // Dua listener dipasang sekali dan keduanya dilepas saat efek berakhir. Dulu listener proposal dibuat ulang di dalam
+        // callback proposer program tanpa pernah dilepas (bocor, bacaan Firestore berlipat) dan efek dipasang ulang tiap modal dibuka.
+        let programList = [];
+        let proposalMap = {};
+        let gotPrograms = false;
+        let gotProposals = false;
+        const publish = () => {
+            if (!gotPrograms || !gotProposals) return;
+            setActiveProposals(proposalMap);
+            setPrograms(programList);
+            // Realtime update saat modal terbuka (termasuk komentar terbaru); pertahankan state lokal UI
+            setSelectedItem(prev => {
+                if (!prev) return prev;
+                const updatedData = proposalMap[prev.programId];
+                return updatedData ? { ...prev, ...updatedData, dateMode: prev.dateMode } : prev;
+            });
+            setLoading(false);
+        };
+        const onErr = (error) => { reportSnapshotError(error, 'pages/admin/activity/ProkerDivisi'); setLoading(false); };
+
+        const unsubPrograms = onSnapshot(qPrograms, (snap) => {
+            programList = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            gotPrograms = true;
+            publish();
+        }, onErr);
+        const unsubProposals = onSnapshot(qProposals, (snapP) => {
+            const map = {};
+            snapP.docs.forEach(d => { map[d.data().programId] = { id: d.id, ...d.data() }; });
+            proposalMap = map;
+            gotProposals = true;
+            publish();
+        }, onErr);
+        return () => { unsubPrograms(); unsubProposals(); };
+    }, [myOrgId, myDivision, periodeAktif]);
 
     const showToast = (msg, type = 'success') => setToast({ msg, type });
 
@@ -328,6 +342,7 @@ const ProkerDivisi = () => {
         }
 
         setIsRescheduling(false);
+        setRescheduleReason('');
         setIsModalOpen(true);
     };
 
@@ -534,7 +549,9 @@ const ProkerDivisi = () => {
 
         } catch (e) {
             console.error("Submit Error:", e);
-            showToast("Gagal: " + e.message, "error"); 
+            showToast(e?.code === 'permission-denied'
+                ? "Akun Anda tidak berwenang menyimpan perubahan ini (ditolak aturan basis data). Hubungi admin pusat."
+                : "Gagal menyimpan pengajuan: " + (e?.message || "kesalahan tidak dikenal"), "error");
         } finally { setIsSubmitting(false); }
     };
 
@@ -681,10 +698,11 @@ const ProkerDivisi = () => {
             if (!formData.startDate) return showToast("Estimasi bulan wajib diisi!", "error");
         }
 
+        // Alasan perubahan jadwal diisi lewat kolom di kotak "Mode Pengajuan Reschedule" (pengganti prompt() bawaan browser).
         let alasanReschedule = "";
         if (isRescheduleMode) {
-            alasanReschedule = prompt("Masukkan alasan perubahan jadwal (Misal: Pemateri berhalangan hadir):");
-            if (!alasanReschedule) return; // Batal jika alasan kosong
+            alasanReschedule = rescheduleReason.trim();
+            if (!alasanReschedule) return showToast("Isi alasan perubahan jadwal terlebih dulu.", "error");
         }
 
         // --- 2. FORMAT TAMPILAN & SORTING ---
@@ -743,12 +761,15 @@ const ProkerDivisi = () => {
                 ...(isRescheduleMode && { catatanReschedule: alasanReschedule })
             });
 
-            showToast(isRescheduleMode ? "Pengajuan perubahan jadwal terkirim ke Dagri!" : "Pengajuan jadwal terkirim ke Dagri!");
+            showToast(isRescheduleMode ? "Pengajuan perubahan jadwal terkirim ke Dagri." : "Pengajuan jadwal terkirim ke Dagri.");
             setIsModalOpen(false);
             setIsRescheduling(false);
+            setRescheduleReason('');
         } catch (e) {
             console.error(e);
-            showToast("Gagal mengirim jadwal", "error");
+            showToast(e?.code === 'permission-denied'
+                ? "Akun Anda tidak berwenang mengubah status jadwal (ditolak aturan basis data). Hubungi admin pusat/Dagri."
+                : "Gagal mengirim jadwal. Periksa koneksi lalu coba lagi.", "error");
         } finally {
             setIsSubmitting(false);
         }
@@ -762,7 +783,22 @@ const ProkerDivisi = () => {
     const isDagriApproved = selectedItem?.statusPenanggalan === 'APPROVED_DAGRI';
     const canRequestReschedule = !selectedItem?.status || ['DRAFT', 'REVISION_INTERNAL', 'REVISION_KM'].includes(selectedItem.status);
     
-    if (loading) return <div style={styles.loadingContainer}><Loader2 className="spin" size={40} color="#2563EB"/></div>;
+    if (loading) return <div style={styles.loadingContainer}><InlineCss css={INLINE_CSS_1} /><Loader2 className="spin" size={40} color="#2563EB"/></div>;
+
+    // Tanpa organisasi/divisi aktif (mis. mahasiswa biasa) halaman ini tidak punya data; jelaskan, jangan tampil kosong.
+    if (!myOrgId || !myDivision) {
+        return (
+            <div style={styles.container}>
+                <div style={styles.emptyState}>
+                    <div style={styles.emptyIcon}>🔒</div>
+                    <h3 style={{color: '#1E293B', marginBottom: 8}}>Halaman Khusus Anggota Divisi</h3>
+                    <p style={{color: '#64748B', maxWidth: 460, margin: '0 auto', lineHeight: 1.6}}>
+                        Anda belum memiliki jabatan pada divisi di organisasi mana pun, sehingga tidak ada program kerja yang dapat ditampilkan. Jika Anda sudah menjadi pengurus, pilih jabatan yang sesuai di menu samping atau hubungi pengurus inti organisasi Anda.
+                    </p>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div style={styles.container}>
@@ -874,7 +910,7 @@ const ProkerDivisi = () => {
 
             {isModalOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
-                    <div style={styles.modalContent}>
+                    <div style={styles.modalContent} role="dialog" aria-modal="true" aria-label={selectedItem.programName}>
                         <div style={styles.modalHeader}>
                             <div><h2 style={styles.modalTitle}>{selectedItem.programName}</h2></div>
                             <button aria-label="Tutup" onClick={()=>setIsModalOpen(false)} style={styles.closeBtn}><XCircle size={24}/></button>
@@ -1092,7 +1128,7 @@ const ProkerDivisi = () => {
                                                                             </button>
                                                                         ) : (
                                                                             <button 
-                                                                                onClick={() => setIsRescheduling(false)} 
+                                                                                onClick={() => { setIsRescheduling(false); setRescheduleReason(''); }}
                                                                                 style={{background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA', padding: '6px 12px', borderRadius: 6, fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer'}}
                                                                             >
                                                                                 Batal Reschedule
@@ -1199,8 +1235,17 @@ const ProkerDivisi = () => {
                                                 <AlertTriangle size={18}/> Mode Pengajuan Reschedule Jadwal
                                             </div>
                                             <p style={{fontSize:'0.85rem', color:'#92400E', margin:'0 0 12px 0'}}>
-                                                Silakan ubah tanggal/lokasi di form atas, lalu klik tombol di bawah ini untuk meminta persetujuan ulang ke Dagri.
+                                                Silakan ubah tanggal/lokasi di form atas, tulis alasannya, lalu klik tombol di bawah ini untuk meminta persetujuan ulang ke Dagri.
                                             </p>
+                                            <textarea
+                                                rows={2}
+                                                maxLength={500}
+                                                aria-label="Alasan perubahan jadwal"
+                                                value={rescheduleReason}
+                                                onChange={(e) => setRescheduleReason(e.target.value)}
+                                                placeholder="Alasan perubahan jadwal (contoh: pemateri berhalangan hadir)"
+                                                style={{...styles.textarea, marginBottom: 12}}
+                                            />
                                             <button onClick={() => submitScheduleOnly(true)} disabled={isSubmitting} style={{...styles.btnPri, width: '100%', justifyContent: 'center', background: '#D97706'}}>
                                                 {isSubmitting ? <Loader2 className="spin" size={16}/> : <Calendar size={16}/>} 
                                                 Kirim Pengajuan Reschedule ke Dagri

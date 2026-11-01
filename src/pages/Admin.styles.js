@@ -288,6 +288,12 @@ export const cssStyles = `
     /* Memastikan nama prodi yang panjang terbungkus rapi ke bawah */
     .meta-item .dynamic-text { text-align: right; max-width: 140px; line-height: 1.3; font-size: 0.8rem; }
     
+    .load-error { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.9rem; }
+    .load-error span { flex: 1 1 200px; }
+    .load-error button { background: #92400e; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+    .agenda-item:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+    .date-display { max-width: 100%; }
+
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     @keyframes slideUpModal { from { transform: translateY(20px) scale(0.95); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
 `;

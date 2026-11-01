@@ -3,8 +3,9 @@
 // Aktif bila "Customize action URL" di Firebase Console > Authentication > Templates diarahkan ke https://<situs>/auth/action;
 // bila tidak, tautan memakai halaman bawaan Firebase dan halaman ini tidak dipakai.
 import React, { useEffect, useRef, useState } from "react";
-import { validatePassword } from '../utils/passwordPolicy';
+import { validatePasswordKey } from '../utils/passwordPolicy';
 import { useLocation, Link } from "react-router-dom";
+import { useI18n } from '../i18n/I18nProvider';
 import {
   applyActionCode,
   checkActionCode,
@@ -19,25 +20,25 @@ const codeOf = (e) => (e && e.code) || "";
 
 // Pesan untuk tautan yang tidak bisa dipakai. Penting: tautan satu-kali sering "terpakai" lebih dulu oleh penyaring/pemindai email
 // (antivirus, kotak masuk kampus), sehingga pengguna melihat error padahal akunnya sudah terverifikasi.
+// Mengembalikan KUNCI kamus (auth.*); teksnya diterjemahkan saat render supaya ikut berganti bahasa.
 const failureMessage = (mode, error) => {
   const code = codeOf(error);
-  if (code === "auth/network-request-failed") return "Koneksi internet terputus. Periksa jaringan Anda lalu muat ulang halaman ini.";
-  if (code === "auth/user-disabled") return "Akun ini dinonaktifkan. Hubungi admin BEM.";
-  if (code === "auth/user-not-found") return "Akun untuk tautan ini tidak ditemukan. Mungkin sudah dihapus.";
-  if (code === "auth/weak-password") return "Password terlalu lemah. Gunakan minimal 8 karakter berisi huruf dan angka.";
-  if (code === "auth/expired-action-code") return "Tautan ini sudah kedaluwarsa. Minta tautan baru.";
-  if (mode === "verifyEmail") {
-    return "Tautan ini sudah dipakai atau kedaluwarsa. Bila Anda sudah pernah mengkliknya, akun Anda mungkin sudah terverifikasi: coba masuk. Bila belum, masuk lalu tekan \"Kirim ulang email verifikasi\".";
-  }
-  if (mode === "resetPassword") return "Tautan atur ulang password ini sudah dipakai atau kedaluwarsa. Minta tautan baru lewat \"Lupa password\".";
-  return "Tautan tidak valid, sudah dipakai, atau kedaluwarsa. Silakan minta tautan baru.";
+  if (code === "auth/network-request-failed") return "auth.act.network";
+  if (code === "auth/user-disabled") return "auth.err.userDisabled";
+  if (code === "auth/user-not-found") return "auth.act.userNotFound";
+  if (code === "auth/weak-password") return "auth.err.weakPassword";
+  if (code === "auth/expired-action-code") return "auth.act.expired";
+  if (mode === "verifyEmail") return "auth.act.verifyUsed";
+  if (mode === "resetPassword") return "auth.act.resetUsed";
+  return "auth.act.invalid";
 };
 
 const AuthActionHandler = () => {
   const location = useLocation();
+  const { t } = useI18n();
   const [status, setStatus] = useState("loading"); // loading, success, error, awaiting_password
   const [mode, setMode] = useState("");
-  const [message, setMessage] = useState("Memproses permintaan Anda...");
+  const [message, setMessage] = useState("auth.act.processing"); // kunci kamus
   const [accountEmail, setAccountEmail] = useState("");
   const [actionCode, setActionCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -55,7 +56,7 @@ const AuthActionHandler = () => {
 
     if (!oobCode) {
       setStatus("error");
-      setMessage("Tautan tidak lengkap. Buka tautan langsung dari email Anda, atau minta tautan baru.");
+      setMessage("auth.act.incomplete");
       return;
     }
     // satu kode hanya diproses sekali (kode kedua pasti "sudah dipakai")
@@ -72,13 +73,13 @@ const AuthActionHandler = () => {
             await applyActionCode(auth, oobCode);
             setAccountEmail(email);
             setStatus("success");
-            setMessage("Email Anda berhasil diverifikasi. Sekarang Anda bisa masuk ke akun Anda.");
+            setMessage("auth.act.verified");
             break;
           }
           case "verifyAndChangeEmail": {
             await applyActionCode(auth, oobCode);
             setStatus("success");
-            setMessage("Alamat email akun Anda berhasil diperbarui dan sudah terverifikasi. Masuk dengan alamat email yang baru.");
+            setMessage("auth.act.emailChanged");
             break;
           }
           case "recoverEmail": {
@@ -86,19 +87,19 @@ const AuthActionHandler = () => {
             await applyActionCode(auth, oobCode);
             setAccountEmail((info.data && info.data.email) || "");
             setStatus("success");
-            setMessage("Alamat email akun Anda dikembalikan seperti semula. Disarankan mengatur ulang password bila Anda tidak merasa mengubah email.");
+            setMessage("auth.act.emailRecovered");
             break;
           }
           case "resetPassword": {
             const email = await verifyPasswordResetCode(auth, oobCode);
             setAccountEmail(email || "");
             setStatus("awaiting_password");
-            setMessage("Buat password baru untuk akun Anda.");
+            setMessage("auth.act.resetPrompt");
             break;
           }
           default:
             setStatus("error");
-            setMessage("Jenis tautan tidak dikenali.");
+            setMessage("auth.act.unknownType");
         }
       } catch (error) {
         setStatus("error");
@@ -113,15 +114,15 @@ const AuthActionHandler = () => {
   const handleResetPassword = async (e) => {
     e.preventDefault();
     setFormError("");
-    if (newPassword !== confirmNewPassword) return setFormError("Password dan konfirmasi password tidak cocok.");
-    const pwError = validatePassword(newPassword);
+    if (newPassword !== confirmNewPassword) return setFormError("auth.act.mismatch");
+    const pwError = validatePasswordKey(newPassword);
     if (pwError) return setFormError(pwError);
 
     setSaving(true);
     try {
       await confirmPasswordReset(auth, actionCode, newPassword);
       setStatus("success");
-      setMessage("Password Anda berhasil diubah. Silakan masuk dengan password baru Anda.");
+      setMessage("auth.act.passwordChanged");
     } catch (error) {
       console.error("Error saat reset password:", codeOf(error));
       if (codeOf(error) === "auth/weak-password") setFormError(failureMessage(mode, error));
@@ -148,21 +149,21 @@ const AuthActionHandler = () => {
       <div style={pageStyle}>
         <div style={cardStyle} data-testid="action-reset">
           <div style={{ fontSize: "48px", marginBottom: "10px" }} aria-hidden="true">🔑</div>
-          <h1 style={titleStyle}>Atur Ulang Password</h1>
-          <p style={msgStyle}>{message}{accountEmail && <><br />Akun: <strong>{maskEmail(accountEmail)}</strong></>}</p>
+          <h1 style={titleStyle}>{t('auth.act.resetTitle')}</h1>
+          <p style={msgStyle}>{t(message)}{accountEmail && <><br />{t('auth.act.account')} <strong>{maskEmail(accountEmail)}</strong></>}</p>
           <form onSubmit={handleResetPassword} noValidate>
-            <label htmlFor="new-password" style={labelStyle}>Password baru</label>
+            <label htmlFor="new-password" style={labelStyle}>{t('auth.act.newPassword')}</label>
             <input id="new-password" name="new-password" maxLength={128} type={showPassword ? "text" : "password"} autoComplete="new-password"
               value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} required />
-            <label htmlFor="confirm-new-password" style={labelStyle}>Ulangi password baru</label>
+            <label htmlFor="confirm-new-password" style={labelStyle}>{t('auth.act.confirmNewPassword')}</label>
             <input id="confirm-new-password" name="confirm-new-password" maxLength={128} type={showPassword ? "text" : "password"} autoComplete="new-password"
               value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} style={inputStyle} required />
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#475569", marginBottom: 6, textAlign: "left" }}>
-              <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} style={{ width: "auto", margin: 0 }} /> Tampilkan password
+              <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} style={{ width: "auto", margin: 0 }} /> {t('auth.showPassword')}
             </label>
-            <p style={{ margin: "4px 0 10px", fontSize: 12, color: "#64748b", textAlign: "left" }}>Minimal 8 karakter, mengandung huruf dan angka.</p>
-            {formError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 12px", fontSize: 14, textAlign: "left", marginBottom: 8 }}>{formError}</div>}
-            <button type="submit" style={{ ...buttonStyle, opacity: saving ? 0.7 : 1 }} disabled={saving}>{saving ? "Menyimpan…" : "Simpan Password Baru"}</button>
+            <p style={{ margin: "4px 0 10px", fontSize: 12, color: "#64748b", textAlign: "left" }}>{t('auth.act.rule')}</p>
+            {formError && <div role="alert" style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 12px", fontSize: 14, textAlign: "left", marginBottom: 8 }}>{t(formError)}</div>}
+            <button type="submit" style={{ ...buttonStyle, opacity: saving ? 0.7 : 1 }} disabled={saving}>{saving ? t('auth.act.saving') : t('auth.act.save')}</button>
           </form>
         </div>
       </div>
@@ -174,11 +175,11 @@ const AuthActionHandler = () => {
     <div style={pageStyle}>
       <div style={cardStyle} data-testid={ok ? "action-success" : "action-error"}>
         <div style={{ fontSize: "52px", marginBottom: "10px" }} aria-hidden="true">{ok ? "✅" : "⚠️"}</div>
-        <h1 style={titleStyle}>{ok ? "Berhasil" : "Tautan tidak bisa dipakai"}</h1>
-        <p style={msgStyle} role={ok ? "status" : "alert"}>{message}{ok && accountEmail && mode === "verifyEmail" && <><br />Akun: <strong>{maskEmail(accountEmail)}</strong></>}</p>
-        <Link to={ok && mode === "verifyEmail" ? "/login?verified=1" : "/login"} style={buttonStyle}>{ok ? "Lanjut ke halaman masuk" : "Ke halaman masuk"}</Link>
-        {!ok && mode === "resetPassword" && <Link to="/forgot-password" style={secondaryStyle}>Minta tautan baru</Link>}
-        {!ok && mode !== "resetPassword" && <Link to="/register" style={secondaryStyle}>Kembali ke pendaftaran</Link>}
+        <h1 style={titleStyle}>{ok ? t('auth.act.successTitle') : t('auth.act.errorTitle')}</h1>
+        <p style={msgStyle} role={ok ? "status" : "alert"}>{t(message)}{ok && accountEmail && mode === "verifyEmail" && <><br />{t('auth.act.account')} <strong>{maskEmail(accountEmail)}</strong></>}</p>
+        <Link to={ok && mode === "verifyEmail" ? "/login?verified=1" : "/login"} style={buttonStyle}>{ok ? t('auth.act.continueLogin') : t('auth.act.toLogin')}</Link>
+        {!ok && mode === "resetPassword" && <Link to="/forgot-password" style={secondaryStyle}>{t('auth.act.requestNew')}</Link>}
+        {!ok && mode !== "resetPassword" && <Link to="/register" style={secondaryStyle}>{t('auth.act.backToRegister')}</Link>}
       </div>
     </div>
   );

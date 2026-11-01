@@ -1,4 +1,7 @@
 // src/pages/KelolaAdmin.js
+// DINONAKTIFKAN 31 Okt 2026 -- TIDAK dirujuk rute/menu mana pun (alamat /admin/kelola-admin dialihkan ke Manajemen Pengguna di App.jsx).
+// Alasan: bekerja pada kolom `role` LAMA (tombol "Setujui" menulis role:"admin" = hak admin penuh di firestore.rules) dan error untuk akun modern
+// yang tidak punya kolom itu (u.role.includes). Pengelolaan pengguna sekarang hanya di admin/UserManagement.jsx. Berkas dipertahankan hanya sebagai arsip.
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db, auth } from '../firebase/firebaseConfig';

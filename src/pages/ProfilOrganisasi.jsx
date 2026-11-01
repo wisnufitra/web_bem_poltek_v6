@@ -5,45 +5,65 @@ import { db } from '../firebase/firebaseConfig';
 import { doc, onSnapshot, collection, query, where, limit } from 'firebase/firestore';
 import { ArrowLeft, Users, Mail, Phone, Instagram, Loader2, Network, ImageIcon, X, Building2 } from 'lucide-react';
 import { reportSnapshotError } from '../utils/snapshotError';
+import { useModalBehavior, keyActivate } from '../hooks/useModalBehavior';
+import { useI18n } from '../i18n/I18nProvider';
 import { styles } from './ProfilOrganisasi.styles';
 
-const KATEGORI_LABEL = { HIMA: 'Himpunan Mahasiswa', UKM: 'Unit Kegiatan Mahasiswa', BEM: 'Eksekutif Mahasiswa', DPM: 'Dewan Perwakilan Mahasiswa', MM: 'Mahkamah Mahasiswa' };
+// Nomor WhatsApp: hanya angka, awalan 0 -> 62 (dulu nomor ber-spasi/tanda hubung menghasilkan tautan wa.me rusak)
+const nomorWa = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.startsWith('0') ? `62${d.slice(1)}` : d; };
+const tautanInstagram = (v) => {
+    const x = String(v || '').trim();
+    if (/^https?:\/\//i.test(x)) return safeHref(x);
+    return `https://instagram.com/${x.replace(/^@/, '').replace(/^instagram\.com\//i, '')}`;
+};
 
 // Kartu anggota kabinet -- versi ringkas, dipakai khusus di halaman profil organisasi ini.
 // PERBAIKAN PRIVASI (2026-07-30): sengaja TIDAK menampilkan NIM (lihat perbaikan yang sama di
 // Struktur.jsx/AdminStruktur.jsx) -- email/instagram/linkedin/scholar tetap tampil karena memang
 // untuk kontak publik.
-const AnggotaCard = ({ anggota, onClick }) => (
-    <div onClick={onClick} style={styles.anggotaCard}>
-        <img loading="lazy" decoding="async"
-            src={anggota.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(anggota.nama)}&background=eff6ff&color=1d4ed8&bold=true`}
-            alt={anggota.nama}
-            style={styles.anggotaFoto}
-        />
-        <div style={styles.anggotaNama}>{anggota.nama}</div>
-        <div style={styles.anggotaJabatan}>{anggota.jabatan}</div>
-    </div>
-);
+const avatarCadangan = (nama) => `https://ui-avatars.com/api/?name=${encodeURIComponent(nama || 'BEM')}&background=eff6ff&color=1d4ed8&bold=true`;
+const gantiBilaRusak = (nama) => (e) => { const f = avatarCadangan(nama); if (e.currentTarget.src !== f) e.currentTarget.src = f; };
+
+const AnggotaCard = ({ anggota, onClick }) => {
+    const { t } = useI18n();
+    const nama = anggota.nama || t('directory.defaultMember');
+    return (
+        <div onClick={onClick} role="button" tabIndex={0} aria-label={nama} onKeyDown={keyActivate(onClick)} style={styles.anggotaCard}>
+            <img loading="lazy" decoding="async"
+                src={anggota.foto || avatarCadangan(nama)}
+                onError={gantiBilaRusak(nama)}
+                alt={nama}
+                style={styles.anggotaFoto}
+            />
+            <div style={styles.anggotaNama}>{nama}</div>
+            <div style={styles.anggotaJabatan}>{anggota.jabatan || t('directory.defaultMember')}</div>
+        </div>
+    );
+};
 
 const AnggotaModal = ({ anggota, onClose }) => {
+    const { t } = useI18n();
+    useModalBehavior(!!anggota, onClose);
     if (!anggota) return null;
+    const nama = anggota.nama || t('directory.defaultMember');
     return (
         <div style={styles.modalOverlay} onClick={onClose}>
-            <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
-                <button aria-label="Tutup" onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
+            <div style={styles.modalContent} role="dialog" aria-modal="true" aria-label={nama} onClick={(e) => e.stopPropagation()}>
+                <button aria-label={t('directory.close')} onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
                 <img loading="lazy" decoding="async"
-                    src={anggota.foto || `https://ui-avatars.com/api/?name=${encodeURIComponent(anggota.nama)}`}
-                    alt={anggota.nama}
+                    src={anggota.foto || avatarCadangan(nama)}
+                    onError={gantiBilaRusak(nama)}
+                    alt={nama}
                     style={styles.modalFoto}
                 />
-                <h2 style={styles.modalNama}>{anggota.nama}</h2>
-                <p style={styles.modalJabatan}>{anggota.jabatan}</p>
+                <h2 style={styles.modalNama}>{nama}</h2>
+                <p style={styles.modalJabatan}>{anggota.jabatan || t('directory.defaultMember')}</p>
                 {anggota.prodi && <p style={styles.modalProdi}>{anggota.prodi}</p>}
                 {anggota.deskripsi && <p style={styles.modalDeskripsi}>&ldquo;{anggota.deskripsi}&rdquo;</p>}
                 <div style={styles.modalKontakRow}>
-                    {anggota.email && <a href={`mailto:${anggota.email}`} style={styles.kontakPill}><Mail size={14} /> Email</a>}
-                    {anggota.nohp && <a href={`https://wa.me/${anggota.nohp.replace(/^0/, '62')}`} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Phone size={14} /> WhatsApp</a>}
-                    {anggota.instagram && <a href={`https://instagram.com/${anggota.instagram.replace('@', '')}`} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Instagram size={14} /> Instagram</a>}
+                    {anggota.email && <a href={`mailto:${anggota.email}`} style={styles.kontakPill}><Mail size={14} /> {t('directory.email')}</a>}
+                    {anggota.nohp && <a href={`https://wa.me/${nomorWa(anggota.nohp)}`} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Phone size={14} /> {t('directory.whatsapp')}</a>}
+                    {anggota.instagram && <a href={tautanInstagram(anggota.instagram)} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Instagram size={14} /> {t('directory.instagram')}</a>}
                 </div>
             </div>
         </div>
@@ -51,18 +71,21 @@ const AnggotaModal = ({ anggota, onClose }) => {
 };
 
 const GaleriLightbox = ({ url, onClose }) => {
+    const { t } = useI18n();
+    useModalBehavior(!!url, onClose);
     if (!url) return null;
     return (
         <div style={styles.modalOverlay} onClick={onClose}>
-            <div style={styles.lightboxContent} onClick={(e) => e.stopPropagation()}>
-                <button aria-label="Tutup" onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
-                <img loading="lazy" decoding="async" src={url} alt="Galeri organisasi" style={styles.lightboxImg} />
+            <div style={styles.lightboxContent} role="dialog" aria-modal="true" aria-label={t('directory.galleryAlt')} onClick={(e) => e.stopPropagation()}>
+                <button aria-label={t('directory.close')} onClick={onClose} style={styles.modalCloseBtn}><X size={20} /></button>
+                <img decoding="async" src={url} alt={t('directory.galleryAlt')} style={styles.lightboxImg} />
             </div>
         </div>
     );
 };
 
 const ProfilOrganisasi = () => {
+    const { t } = useI18n();
     const { orgId } = useParams();
     const [organisasi, setOrganisasi] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -121,8 +144,8 @@ const ProfilOrganisasi = () => {
         return divisiList.map(div => ({
             ...div,
             anggota: (div.anggota || []).map(ang => ({
-                jabatan: ang.jabatan || 'Anggota',
-                nama: ang.namaLegacy || 'Anggota',
+                jabatan: ang.jabatan || '', // teks cadangan ("Anggota") ditentukan saat tampil, mengikuti bahasa
+                nama: ang.namaLegacy || '',
                 prodi: ang.prodiLegacy || '',
                 foto: ang.fotoResmi || '',
                 email: ang.email || '',
@@ -142,24 +165,24 @@ const ProfilOrganisasi = () => {
     if (!organisasi) return (
         <div style={styles.centerPage}>
             <Building2 size={48} color="#94a3b8" />
-            <h2 style={{ color: '#0f172a', marginTop: 16 }}>Organisasi Tidak Ditemukan</h2>
-            <p style={{ color: '#64748b', marginBottom: 20 }}>Profil organisasi ini tidak tersedia atau sudah dihapus.</p>
-            <Link to="/direktori" style={styles.backLink}><ArrowLeft size={16} /> Kembali ke Direktori</Link>
+            <h2 style={{ color: '#0f172a', marginTop: 16 }}>{t('directory.notFoundTitle')}</h2>
+            <p style={{ color: '#64748b', marginBottom: 20 }}>{t('directory.notFoundDesc')}</p>
+            <Link to="/direktori" style={styles.backLink}><ArrowLeft size={16} /> {t('directory.backToDirectory')}</Link>
         </div>
     );
 
     return (
         <div style={styles.page}>
             <div style={styles.container}>
-                <Link to="/direktori" style={styles.backLink}><ArrowLeft size={16} /> Kembali ke Direktori</Link>
+                <Link to="/direktori" style={styles.backLink}><ArrowLeft size={16} /> {t('directory.backToDirectory')}</Link>
 
                 <div style={styles.headerCard}>
                     <img loading="lazy" decoding="async"
-                        src={organisasi.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(organisasi.nama)}&size=150&background=00092f&color=fff`}
+                        src={organisasi.logo || `https://ui-avatars.com/api/?name=${encodeURIComponent(organisasi.nama || 'BEM')}&size=150&background=00092f&color=fff`}
                         alt={organisasi.nama}
                         style={styles.headerLogo}
                     />
-                    {organisasi.kategori && <span style={styles.kategoriBadge}>{KATEGORI_LABEL[organisasi.kategori] || organisasi.kategori}</span>}
+                    {organisasi.kategori && <span style={styles.kategoriBadge}>{(() => { const key = `directory.category.${organisasi.kategori}`; const v = t(key); return v === key ? organisasi.kategori : v; })()}</span>}
                     <h1 style={styles.headerNama}>{organisasi.nama}</h1>
                     {organisasi.deskripsi && <p style={styles.headerDeskripsi}>{organisasi.deskripsi}</p>}
 
@@ -168,26 +191,26 @@ const ProfilOrganisasi = () => {
                             {organisasi.kontak && (
                                 organisasi.kontak.includes('@')
                                     ? <a href={`mailto:${organisasi.kontak}`} style={styles.kontakPill}><Mail size={14} /> {organisasi.kontak}</a>
-                                    : <a href={`https://wa.me/${organisasi.kontak.replace(/^0/, '62')}`} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Phone size={14} /> {organisasi.kontak}</a>
+                                    : <a href={`https://wa.me/${nomorWa(organisasi.kontak)}`} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Phone size={14} /> {organisasi.kontak}</a>
                             )}
-                            {organisasi.sosmed && <a href={safeHref(organisasi.sosmed)} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Instagram size={14} /> Instagram</a>}
+                            {organisasi.sosmed && <a href={safeHref(organisasi.sosmed)} target="_blank" rel="noopener noreferrer" style={styles.kontakPill}><Instagram size={14} /> {t('directory.instagram')}</a>}
                         </div>
                     )}
                 </div>
 
                 {/* --- STRUKTUR KEPENGURUSAN --- */}
                 <div style={styles.sectionCard}>
-                    <h2 style={styles.sectionTitle}><Network size={20} /> Struktur Kepengurusan</h2>
+                    <h2 style={styles.sectionTitle}><Network size={20} /> {t('directory.structure')}</h2>
                     {loadingStruktur ? (
                         <div style={styles.sectionLoading}><Loader2 className="animate-spin" size={28} color="#2563eb" /></div>
                     ) : mergedDivisi.length === 0 ? (
                         <div style={styles.emptyState}>
                             <Users size={36} color="#cbd5e1" />
-                            <p>Data struktur kepengurusan organisasi ini belum tersedia.</p>
+                            <p>{t('directory.structureEmpty')}</p>
                         </div>
                     ) : (
                         <>
-                            {activeKabinet && <p style={styles.periodeText}>{activeKabinet.namaKabinet} &middot; Periode {activeKabinet.tahunPeriode}</p>}
+                            {activeKabinet && <p style={styles.periodeText}>{t('directory.period', { kabinet: activeKabinet.namaKabinet, periode: activeKabinet.tahunPeriode })}</p>}
                             {mergedDivisi.map(divisi => (
                                 <div key={divisi.id} style={{ marginBottom: 24 }}>
                                     <h3 style={styles.divisiTitle}>{divisi.namaDivisi}</h3>
@@ -204,16 +227,16 @@ const ProfilOrganisasi = () => {
 
                 {/* --- GALERI KEGIATAN --- */}
                 <div style={styles.sectionCard}>
-                    <h2 style={styles.sectionTitle}><ImageIcon size={20} /> Galeri Kegiatan</h2>
+                    <h2 style={styles.sectionTitle}><ImageIcon size={20} /> {t('directory.gallery')}</h2>
                     {galeriFoto.length === 0 ? (
                         <div style={styles.emptyState}>
                             <ImageIcon size={36} color="#cbd5e1" />
-                            <p>Belum ada foto kegiatan yang diunggah untuk organisasi ini.</p>
+                            <p>{t('directory.galleryEmpty')}</p>
                         </div>
                     ) : (
                         <div style={styles.galeriGrid}>
                             {galeriFoto.map((url, idx) => (
-                                <img loading="lazy" decoding="async" key={idx} src={url} alt={`Kegiatan ${idx + 1}`} style={styles.galeriThumb} onClick={() => setLightboxUrl(url)} />
+                                <img loading="lazy" decoding="async" key={idx} src={url} alt={t('directory.activityAlt', { n: idx + 1 })} role="button" tabIndex={0} onKeyDown={keyActivate(() => setLightboxUrl(url))} style={styles.galeriThumb} onClick={() => setLightboxUrl(url)} />
                             ))}
                         </div>
                     )}

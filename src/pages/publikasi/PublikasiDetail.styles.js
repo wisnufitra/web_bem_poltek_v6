@@ -122,11 +122,24 @@ export const INLINE_CSS_3 = `
         .tech-meta .row:last-child { border: none; }
         .tech-meta span { font-weight: 600; }
 
+        .doc-title, .abstract-text, .rel-info h4, .p-name, .citation-box { overflow-wrap: anywhere; }
+        .pdf-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #e2e8f0; padding: 20px; text-align: center; }
+        .no-file-note { margin: 0 0 8px; color: var(--text-muted); font-size: 0.9rem; }
+        .btn-icon, .btn-outline-sm, .btn-mini-tag, .btn-download-lg { min-height: 44px; }
+        .btn-icon:focus-visible, .btn-outline-sm:focus-visible, .btn-mini-tag:focus-visible, .btn-download-lg:focus-visible, .detail-nav-back:focus-visible, .related-card:focus-visible, .btn-icon-pdf:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+        .detail-nav-content { flex-wrap: wrap; gap: 8px; }
+
         @media (max-width: 900px) {
            .doc-layout { grid-template-columns: 1fr; }
-           .sidebar-column { order: -1; }
            .sidebar-sticky { position: static; }
            .doc-title { font-size: 1.8rem; }
-           .pdf-viewer { height: 400px; }
+           .abstract-text { text-align: left; }
+           .pdf-viewer-wrapper { height: 420px; }
+           .meta-row { gap: 12px 16px; }
+        }
+        @media (max-width: 480px) {
+           .section-card { padding: 20px; }
+           .detail-container { padding: 0 14px; }
+           .doc-title { font-size: 1.5rem; }
         }
       `;

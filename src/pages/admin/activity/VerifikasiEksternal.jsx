@@ -41,6 +41,7 @@ import { reportSnapshotError } from '../../../utils/snapshotError';
 import InlineCss from '../../../components/common/InlineCss';
 import { INLINE_CSS_1, styles } from './VerifikasiEksternal.styles';
 import { Toast } from '../../../components/common/Toast';
+import { isFileSizeOk, MAX_UPLOAD_SIZE_BYTES } from '../../../utils/fileSizeLimit';
 import { BudgetAnalytics, ChatInterface, CommitteeInfo, DispositionCard, DocumentViewer, ExternalFeedbackBoard, LpjAuditWidget, QuickStats, RevisionHistoryWidget, TimelineItem, formatRp } from './VerifikasiEksternal.parts';
 
 // Tambahkan blok ini
@@ -50,6 +51,13 @@ const TARGET_OPTIONS = [
     { id: 'bem_keu', label: 'Kementerian Keuangan (BEM)' },
     { id: 'dpm_banggar', label: 'Badan Anggaran (DPM)' }
 ];
+
+const REQUIRED_ROLES = ['bem_dagri', 'bem_sekjen', 'bem_keu', 'dpm_banggar'];
+
+// Galat tulis: aturan basis data menolak (mis. reviewer DPM menulis ke activity_proposals) dijelaskan terus terang.
+const describeWriteError = (error, fallback) => (error?.code === 'permission-denied'
+    ? 'Akun Anda tidak berwenang menyimpan perubahan ini (ditolak aturan basis data). Hubungi admin pusat.'
+    : fallback);
 
 // --- MAIN COMPONENT ---
 const VerifikasiEksternal = () => {
@@ -92,6 +100,20 @@ const VerifikasiEksternal = () => {
 
     const showToast = (msg, type = 'success') => setToast({ msg, type });
 
+    // Esc menutup modal teratas yang sedang terbuka (kecuali saat sedang memproses)
+    useEffect(() => {
+        if (!isModalOpen && !isDispModalOpen && !isViewDispositionOpen && !isSuratModalOpen) return undefined;
+        const onKey = (e) => {
+            if (e.key !== 'Escape' || isProcessing) return;
+            if (isSuratModalOpen) { setIsSuratModalOpen(false); setSuratFeedbackFiles([]); }
+            else if (isDispModalOpen) setIsDispModalOpen(false);
+            else if (isViewDispositionOpen) setIsViewDispositionOpen(false);
+            else setIsModalOpen(false);
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [isModalOpen, isDispModalOpen, isViewDispositionOpen, isSuratModalOpen, isProcessing]);
+
     const handleFeedbackFileChange = (e) => {
         const files = Array.from(e.target.files);
         if (files.length === 0) return;
@@ -99,11 +121,11 @@ const VerifikasiEksternal = () => {
         const validFiles = [];
         for (let file of files) {
             if (file.type !== 'application/pdf') {
-                showToast(`File ${file.name} harus berformat PDF!`, "error");
+                showToast(`Berkas ${file.name} harus berformat PDF.`, 'error');
                 continue;
             }
             if (file.size > 5 * 1024 * 1024) {
-                showToast(`Ukuran ${file.name} melebihi 5MB!`, "error");
+                showToast(`Ukuran ${file.name} melebihi 5MB.`, 'error');
                 continue;
             }
             validFiles.push(file);
@@ -155,10 +177,12 @@ const VerifikasiEksternal = () => {
             list.sort((a, b) => new Date(b.lastUpdated || 0) - new Date(a.lastUpdated || 0));
             setProposals(list);
 
-            if(selectedItem && !isSuratModalOpen) {
-                const updated = list.find(i => i.id === selectedItem.id);
-                if(updated) setSelectedItem({...updated, taskType: (updated.status.includes('LPJ') || updated.status === 'DONE') ? 'LPJ' : 'PROPOSAL'});
-            }
+            // Sinkronkan item yang sedang dibuka tanpa memasang ulang listener (dulu tiap buka/tutup modal = berlangganan ulang dua koleksi).
+            setSelectedItem(prev => {
+                if (!prev) return prev;
+                const updated = list.find(i => i.id === prev.id);
+                return updated ? {...updated, taskType: ((updated.status || '').includes('LPJ') || updated.status === 'DONE') ? 'LPJ' : 'PROPOSAL'} : prev;
+            });
             setLoading(false);
         }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiEksternal'); setLoading(false); });
 
@@ -177,15 +201,13 @@ const VerifikasiEksternal = () => {
         }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiEksternal'); });
 
         return () => { unsubProposal(); unsubSurat(); };
-    // Sengaja hanya selectedItem?.id: efek ini memanggil setSelectedItem (lihat di atas) sehingga selectedItem utuh = langganan ulang tanpa henti
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [periodeAktif, selectedItem?.id, myRole]);
+    }, [periodeAktif, myRole]);
 
     // Handlers
     const handleOpenReview = (item, roleKey) => {
         setSelectedItem({ 
             ...item, 
-            taskType: (item.status.includes('LPJ') || item.status === 'DONE') ? 'LPJ' : 'PROPOSAL' 
+            taskType: ((item.status || '').includes('LPJ') || item.status === 'DONE') ? 'LPJ' : 'PROPOSAL' 
         });
         
         // Tetap set role (untuk view as), tapi nanti di render kita kunci
@@ -199,8 +221,8 @@ const VerifikasiEksternal = () => {
 
     const submitReviewAction = async (decision) => {
         const currentActingRole = reviewingRole; 
-        if (!currentActingRole) return showToast("Role tidak terdeteksi.", "error");
-        if (decision === 'REJECTED' && !reviewNote) return showToast("Wajib isi catatan penolakan!", "error");
+        if (!currentActingRole || !REQUIRED_ROLES.includes(currentActingRole)) return showToast('Pilih tahap yang akan dinilai lewat tombol Review pada kolom Dagri, Sekjen, Keuangan, atau Banggar.', 'error');
+        if (decision === 'REJECTED' && !reviewNote.trim()) return showToast('Wajib mengisi catatan penolakan.', 'error');
 
         setIsProcessing(true);
         try {
@@ -234,7 +256,7 @@ const VerifikasiEksternal = () => {
                 [currentActingRole]: { status: decision } 
             };
 
-            const requiredRoles = ['bem_dagri', 'bem_sekjen', 'bem_keu', 'dpm_banggar'];
+            const requiredRoles = REQUIRED_ROLES;
             const isAllApproved = requiredRoles.every(r => currentApprovals[r]?.status === 'APPROVED');
             const hasRejection = requiredRoles.some(r => currentApprovals[r]?.status === 'REJECTED');
             
@@ -298,9 +320,9 @@ const VerifikasiEksternal = () => {
             }
             // 👆 AKHIR BLOK KODE NOTIFIKASI WA 👆
 
-            showToast(`Keputusan disimpan.`);
+            showToast('Keputusan disimpan.');
             setIsModalOpen(false);
-        } catch (error) { console.error(error); showToast("Gagal menyimpan.", "error"); } 
+        } catch (error) { console.error(error); showToast(describeWriteError(error, 'Gagal menyimpan keputusan. Periksa koneksi lalu coba lagi.'), 'error'); } 
         finally { setIsProcessing(false); }
     };
 
@@ -330,13 +352,13 @@ const VerifikasiEksternal = () => {
                     note: newVal ? 'Mewajibkan pengumpulan LPJ' : 'Membebaskan kewajiban LPJ'
                 })
             });
-            showToast(newVal ? "LPJ Diwajibkan" : "LPJ Dibebaskan");
+            showToast(newVal ? 'LPJ diwajibkan.' : 'LPJ dibebaskan.');
             
             // Update state lokal agar UI berubah langsung
             setSelectedItem(prev => ({ ...prev, isLpjRequired: newVal }));
-        } catch (error) {
-            console.error(error);
-            showToast("Gagal update status LPJ", "error");
+        } catch (e0) {
+            console.error(e0);
+            showToast(describeWriteError(e0, 'Gagal mengubah status wajib LPJ.'), 'error');
         }
     };
 
@@ -346,18 +368,20 @@ const VerifikasiEksternal = () => {
             await updateDoc(doc(db, 'activity_proposals', selectedItem.id), { 
                 comments: arrayUnion({ id: Date.now().toString(), text, sender: profil.namaTampilan, role: reviewingRole?.toUpperCase(), timestamp: new Date().toISOString() }) 
             });
-        } catch (e) { showToast("Gagal kirim pesan", "error"); }
+        } catch (e) { showToast(describeWriteError(e, 'Gagal mengirim pesan.'), 'error'); }
     };
 
     const handleAddDispFile = (e) => {
         const file = e.target.files[0];
+        e.target.value = '';
         if(!file) return;
+        if (!isFileSizeOk(file)) { showToast(`Ukuran file maksimal ${MAX_UPLOAD_SIZE_BYTES / (1024*1024)}MB.`, 'error'); return; }
         setDispFiles(prev => [...prev, { file, name: file.name, note: tempDispNote }]);
         setTempDispNote('');
     };
 
     const submitDisposition = async () => {
-        if(dispFiles.length === 0) return showToast("Pilih file dulu!", "error");
+        if(dispFiles.length === 0) return showToast('Pilih minimal satu berkas SK/disposisi.', 'error');
         setIsProcessing(true);
         try {
             const folder = [periodeAktif, "Disposisi_Final", selectedItem.activityName];
@@ -374,7 +398,7 @@ const VerifikasiEksternal = () => {
             // 👇 TAMBAHKAN TRIGGER WA DISPOSISI 👇
             const payloadData = {
                 nama_org: selectedItem.orgName,
-                hal_surat: tempDispNote || "Dokumen Pengesahan / Disposisi Baru",
+                hal_surat: dispFiles[0]?.note || "Dokumen Pengesahan / Disposisi Baru",
                 link_portal: window.location.origin,
                 // TAMBAHKAN BARIS INI AGAR WA PJ TERBACA OLEH SISTEM
                 wa_pj_kegiatan: selectedItem.wa_pj_kegiatan || null 
@@ -382,10 +406,10 @@ const VerifikasiEksternal = () => {
             sendWaNotification('DISPOSISI', selectedItem.orgId, payloadData);
             // 👆 SELESAI 👇
 
-            showToast("Disposisi diupload!");
+            showToast('Disposisi berhasil diunggah.');
             setIsDispModalOpen(false);
             setDispFiles([]);
-        } catch(e) { showToast("Gagal upload.", "error"); }
+        } catch(e) { showToast(describeWriteError(e, 'Gagal mengunggah disposisi. Coba lagi.'), 'error'); }
         finally { setIsProcessing(false); }
     };
 
@@ -396,7 +420,8 @@ const VerifikasiEksternal = () => {
     };
 
     const submitSuratAction = async (decision) => {
-        if (decision === 'REJECTED' && !suratNote) return showToast("Wajib isi alasan penolakan!", "error");
+        if (selectedSurat?.status === 'DIBATALKAN') return showToast('Surat ini sudah dibatalkan pengirim, tidak dapat ditanggapi.', 'error');
+        if (decision === 'REJECTED' && !suratNote.trim()) return showToast('Wajib mengisi alasan penolakan.', 'error');
         setIsProcessing(true);
         try {
             // --- UPLOAD MULTI FILE ---
@@ -449,13 +474,13 @@ const VerifikasiEksternal = () => {
                 // Jika belum semua ACC, sistem tidak akan mengirim WA (Silent Approval)
             }
 
-            showToast(decision === 'APPROVED' ? 'Surat Disetujui' : 'Surat Ditolak');
+            showToast(decision === 'APPROVED' ? 'Surat disetujui.' : 'Surat ditolak.');
             setIsSuratModalOpen(false);
             setSelectedSurat(null);
             setSuratFeedbackFiles([]); // Kosongkan file
         } catch (e) {
             console.error(e);
-            showToast("Gagal memproses surat", "error");
+            showToast(describeWriteError(e, 'Gagal memproses surat. Coba lagi.'), 'error');
         } finally {
             setIsProcessing(false);
         }
@@ -522,7 +547,7 @@ const VerifikasiEksternal = () => {
                 ) : (
                     // Tampilkan Badge Statis jika user tidak punya hak atau sudah final
                     <div style={{...styles.badgeSmall, background:bg, color:color, justifyContent:'center', gap:4}}>
-                        {icon} {data?.status === 'APPROVED' ? 'OK' : (data?.status === 'REJECTED' ? 'NO' : 'Wait')}
+                        {icon} {data?.status === 'APPROVED' ? 'Setuju' : (data?.status === 'REJECTED' ? 'Tolak' : 'Menunggu')}
                     </div>
                 )}
             </div>
@@ -593,7 +618,7 @@ const VerifikasiEksternal = () => {
                 <div style={styles.searchBar}>
                     <Search size={16} color="#94A3B8"/>
                     <input maxLength={300} 
-                        placeholder="Cari nama kegiatan..." 
+                        aria-label="Cari" placeholder={activeTab === 'SURAT_IN' ? 'Cari perihal surat...' : 'Cari nama kegiatan...'} 
                         value={searchTerm} 
                         onChange={e=>setSearchTerm(e.target.value)} 
                         style={styles.searchInput}
@@ -602,6 +627,7 @@ const VerifikasiEksternal = () => {
             </div>
 
             <div style={styles.tableCard}>
+                <div style={{overflowX: 'auto'}}>
                 {activeTab === 'SURAT_IN' ? (
                     // --- TABEL SURAT BEBAS ---
                     <table className="modern-table">
@@ -709,14 +735,14 @@ const VerifikasiEksternal = () => {
                                         
                                         {/* Tombol Upload SK */}
                                         {(myRole === 'bem_sekjen' || myRole === 'master') && item.status === 'APPROVED' && (
-                                            <button onClick={()=>{setSelectedItem(item); setIsDispModalOpen(true)}} style={styles.btnUpload} title="Upload SK">
+                                            <button onClick={()=>{setSelectedItem(item); setIsDispModalOpen(true)}} style={styles.btnUpload} title="Unggah SK" aria-label="Unggah SK / disposisi">
                                                 <UploadCloud size={14}/>
                                             </button>
                                         )}
 
                                         {/* Tombol Lihat SK */}
                                         {(item.status === 'APPROVED' || item.status === 'DONE') && item.dispositionDocuments?.length > 0 && (
-                                            <button onClick={()=>{setSelectedItem(item); setIsViewDispositionOpen(true)}} style={styles.btnSuccess} title="Lihat SK">
+                                            <button onClick={()=>{setSelectedItem(item); setIsViewDispositionOpen(true)}} style={styles.btnSuccess} title="Lihat SK" aria-label="Lihat SK / disposisi">
                                                 <FileCheck size={14}/>
                                             </button>
                                         )}
@@ -725,7 +751,7 @@ const VerifikasiEksternal = () => {
                                         <button 
                                             onClick={() => handleOpenReview(item, myRole)} 
                                             style={styles.btnActionSmall} 
-                                            title="Lihat Detail"
+                                            title="Lihat detail" aria-label="Lihat detail pengajuan"
                                         >
                                             <Eye size={14}/>
                                         </button>
@@ -737,27 +763,28 @@ const VerifikasiEksternal = () => {
                         </tbody>
                     </table>
                 )}
+                </div>
             </div>
 
             {/* MODAL REVIEW */}
             {isModalOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
-                    <div style={styles.modalContent}>
+                    <div style={styles.modalContent} className="ve-modal" role="dialog" aria-modal="true" aria-label={selectedItem.activityName}>
                         <div style={styles.modalHeader}>
-                            <div><h2 style={styles.modalTitle}>{selectedItem.activityName}</h2><div style={{fontSize:'0.8rem', color:'#64748B'}}>Acting As: <strong>{reviewingRole?.toUpperCase().replace('_',' ')}</strong></div></div>
+                            <div><h2 style={styles.modalTitle}>{selectedItem.activityName}</h2><div style={{fontSize:'0.8rem', color:'#64748B'}}>Bertindak sebagai: <strong>{reviewingRole?.toUpperCase().replace('_',' ')}</strong></div></div>
                             <button aria-label="Tutup" onClick={()=>setIsModalOpen(false)} style={styles.closeBtn}><XCircle size={24}/></button>
                         </div>
 
-                        <div style={styles.tabContainer}>
+                        <div style={styles.tabContainer} className="ve-tabs">
                             <button onClick={()=>setModalTab('INFO')} style={modalTab === 'INFO' ? styles.tabActive : styles.tab}>Info & RAB</button>
                             <button onClick={()=>setModalTab('REVIEW')} style={modalTab === 'REVIEW' ? styles.tabActive : styles.tab}>Review & Putusan</button>
                             <button onClick={()=>setModalTab('DISKUSI')} style={modalTab === 'DISKUSI' ? styles.tabActive : styles.tab}>Diskusi</button>
-                            <button onClick={()=>setModalTab('HISTORY')} style={modalTab === 'HISTORY' ? styles.tabActive : styles.tab}>History</button>
+                            <button onClick={()=>setModalTab('HISTORY')} style={modalTab === 'HISTORY' ? styles.tabActive : styles.tab}>Riwayat</button>
                         </div>
 
-                        <div style={styles.modalBody}>
+                        <div style={styles.modalBody} className="ve-modal-body">
                             {modalTab === 'INFO' && (
-                                <div style={styles.splitLayout}>
+                                <div style={styles.splitLayout} className="ve-split">
                                     <div style={{flex:1}}>
                                         <h4 style={styles.sectionTitle}>Ringkasan Eksekutif</h4>
                                         
@@ -820,7 +847,7 @@ const VerifikasiEksternal = () => {
                             )}
 
                             {modalTab === 'REVIEW' && (
-                                <div style={styles.splitLayout}>
+                                <div style={styles.splitLayout} className="ve-split">
                                     <div style={{flex:1.2}}>
                                         <h4 style={styles.sectionTitle}>Dokumen</h4>
                                         <div style={styles.docList}>
@@ -860,7 +887,11 @@ const VerifikasiEksternal = () => {
                                         
                                         {/* --- [UPDATE] FORM KEPUTUSAN YANG ADAPTIF (PROPOSAL vs LPJ) --- */}
                                         
-                                        {!(selectedItem.status === 'APPROVED' || selectedItem.status === 'DONE' || selectedItem.status === 'SUBMITTED_TO_CAMPUS') ? (
+                                        {!REQUIRED_ROLES.includes(reviewingRole) && !(selectedItem.status === 'APPROVED' || selectedItem.status === 'DONE' || selectedItem.status === 'SUBMITTED_TO_CAMPUS') ? (
+                                            <div style={{padding: 16, background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 12, marginTop: 16, color: '#1E3A8A', fontSize: '0.9rem', lineHeight: 1.5}}>
+                                                <strong>Mode pantau.</strong> Untuk memberi keputusan, tutup jendela ini lalu klik tombol <em>Review</em> pada kolom tahap yang ingin dinilai (Dagri, Sekjen, Keuangan, atau Banggar).
+                                            </div>
+                                        ) : !(selectedItem.status === 'APPROVED' || selectedItem.status === 'DONE' || selectedItem.status === 'SUBMITTED_TO_CAMPUS') ? (
                                             <div style={{
                                                 ...styles.actionCard, 
                                                 // Pembeda Visual: Biru untuk Proposal, Pink/Ungu untuk LPJ
@@ -962,15 +993,20 @@ const VerifikasiEksternal = () => {
             {/* MODAL UPLOAD DISPOSISI */}
             {isDispModalOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
-                    <div style={styles.modalContentSmall}>
-                        <div style={styles.modalHeader}><h3>Upload SK / Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsDispModalOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
+                    <div style={styles.modalContentSmall} role="dialog" aria-modal="true" aria-label="Unggah SK atau disposisi">
+                        <div style={styles.modalHeader}><h3>Unggah SK / Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsDispModalOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
                         <div style={{padding:20}}>
-                            <input maxLength={300} placeholder="Nama Dokumen" value={tempDispNote} onChange={e=>setTempDispNote(e.target.value)} style={styles.input}/>
+                            <input maxLength={300} aria-label="Nama dokumen" placeholder="Nama dokumen (isi sebelum memilih berkas)" value={tempDispNote} onChange={e=>setTempDispNote(e.target.value)} style={styles.input}/>
                             <input type="file" onChange={handleAddDispFile} style={{marginTop:8}}/>
                             <div style={{marginTop:12}}>
-                                {dispFiles.map((f, i) => <div key={i} style={{fontSize:'0.8rem'}}>• {f.name}</div>)}
+                                {dispFiles.map((f, i) => (
+                                    <div key={i} style={{fontSize:'0.8rem', display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, padding:'4px 0'}}>
+                                        <span style={{overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap'}}>• {f.name}{f.note ? ` (${f.note})` : ''}</span>
+                                        <button type="button" aria-label={`Hapus berkas ${f.name}`} onClick={() => setDispFiles(prev => prev.filter((_, idx) => idx !== i))} style={{background:'none', border:'none', color:'#ef4444', cursor:'pointer', minWidth:32, minHeight:32}}><X size={14}/></button>
+                                    </div>
+                                ))}
                             </div>
-                            <button onClick={submitDisposition} disabled={isProcessing} style={{...styles.btnApprove, width:'100%', marginTop:16}}>Simpan</button>
+                            <button onClick={submitDisposition} disabled={isProcessing} style={{...styles.btnApprove, width:'100%', marginTop:16}}>{isProcessing ? 'Mengunggah...' : 'Simpan'}</button>
                         </div>
                     </div>
                 </div>
@@ -980,7 +1016,7 @@ const VerifikasiEksternal = () => {
             {isViewDispositionOpen && selectedItem && (
                 <div style={styles.modalOverlay}>
                     <div style={styles.modalContentSmall}>
-                        <div style={styles.modalHeader}><h3>File Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsViewDispositionOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
+                        <div style={styles.modalHeader}><h3>Berkas Disposisi</h3><button aria-label="Tutup" onClick={()=>setIsViewDispositionOpen(false)} style={styles.closeBtn}><XCircle/></button></div>
                         <div style={{padding:20, display:'flex', flexDirection:'column', gap:8}}>
                             {selectedItem.dispositionDocuments?.map((d, i) => (
                                 <DispositionCard key={i} doc={d} />
@@ -992,7 +1028,7 @@ const VerifikasiEksternal = () => {
 
             {isSuratModalOpen && selectedSurat && (
                 <div style={styles.modalOverlay}>
-                    <div style={{...styles.modalContentSmall, width: '500px'}}>
+                    <div style={{...styles.modalContentSmall, width: '500px'}} role="dialog" aria-modal="true" aria-label="Detail surat">
                         {/* HEADER */}
                         <div style={styles.modalHeader}>
                             <div>
@@ -1040,6 +1076,11 @@ const VerifikasiEksternal = () => {
                             <hr style={{border:0, borderTop:'1px dashed #E2E8F0', margin:'24px 0'}} />
 
                             {/* AREA KEPUTUSAN / BALASAN */}
+                            {selectedSurat.status === 'DIBATALKAN' && (
+                                <div style={{background:'#F1F5F9', color:'#475569', padding:'10px 12px', borderRadius:8, border:'1px solid #E2E8F0', fontSize:'0.85rem', fontWeight:600, marginBottom:16, display:'flex', alignItems:'center', gap:8}}>
+                                    <XCircle size={16}/> Surat ini sudah dibatalkan oleh pengirim, sehingga tidak dapat ditanggapi lagi.
+                                </div>
+                            )}
                             {myRole === 'master' ? (
                                 /* TAMPILAN JIKA LOGIN SEBAGAI MASTER (GLOBAL VIEW) */
                                 <div style={{background: '#F1F5F9', padding:16, borderRadius:12}}>
@@ -1083,7 +1124,7 @@ const VerifikasiEksternal = () => {
                                 </div>
                             ) : (
                                 /* TAMPILAN JIKA LOGIN SEBAGAI ADMIN KEMENTERIAN */
-                                (selectedSurat.responses?.[myRole]?.status || 'WAITING') === 'WAITING' ? (
+                                (selectedSurat.responses?.[myRole]?.status || 'WAITING') === 'WAITING' ? (selectedSurat.status === 'DIBATALKAN' ? null : (
                                     /* FORM RESPON */
                                     <div style={{background: '#FFF', border:'1px solid #E2E8F0', padding:20, borderRadius:16, boxShadow:'0 4px 6px -1px rgba(0,0,0,0.05)'}}>
                                         <h4 style={{margin:'0 0 16px', fontSize:'1rem', color:'#0F172A'}}>Berikan Tanggapan</h4>
@@ -1129,7 +1170,7 @@ const VerifikasiEksternal = () => {
                                                             type="button" 
                                                             onClick={(e) => { e.stopPropagation(); removeFeedbackFile(index); }} 
                                                             style={{ background: 'white', border: '1px solid #fecaca', color: '#ef4444', cursor: 'pointer', borderRadius: '50%', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                                            title="Hapus"
+                                                            title="Hapus" aria-label="Hapus berkas balasan"
                                                         >
                                                             <X size={14}/>
                                                         </button>
@@ -1147,8 +1188,7 @@ const VerifikasiEksternal = () => {
                                             </button>
                                         </div>
                                     </div>
-                                ) : (
-                                    /* SUDAH DIRESPON */
+                                )) : (
                                     /* SUDAH DIRESPON */
                                     <div style={{
                                         background: selectedSurat.responses[myRole].status === 'APPROVED' ? '#F0FDF4' : '#FEF2F2', 

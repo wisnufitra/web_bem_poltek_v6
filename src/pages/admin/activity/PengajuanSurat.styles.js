@@ -12,7 +12,7 @@ export const CSS_STYLES = `
     @media (max-width: 900px) { .grid-layout { flex-direction: column; } }
 
     /* CARD STYLES */
-    .form-card, .history-card { background: white; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02); min-width: 320px; }
+    .form-card, .history-card { background: white; border-radius: 20px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02); min-width: min(320px, 100%); box-sizing: border-box; }
     
     .card-header { padding: 20px 24px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; gap: 12px; background: #eff6ff; }
     .card-header.bg-gray { background: #f8fafc; }
@@ -60,6 +60,9 @@ export const CSS_STYLES = `
     /* Hover Row Effect */
     .gmail-row { display: flex; align-items: center; padding: 14px 20px; cursor: pointer; gap: 14px; transition: background 0.2s; }
     .gmail-row:hover { background: #f1f5f9; }
+    .gmail-row:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+    .upload-box:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+    .gmail-subject, .gmail-sender { min-width: 0; }
     
     .gmail-indicator { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; box-shadow: inset 0 1px 2px rgba(0,0,0,0.1); }
     
@@ -69,6 +72,7 @@ export const CSS_STYLES = `
     
     .gmail-meta { display: flex; align-items: center; gap: 12px; flex-shrink: 0; justify-content: flex-end; color: #64748b; }
     .gmail-date-col { display: flex; flex-direction: column; align-items: flex-end; font-size: 0.75rem; font-weight: 700; }
+    .btn-view-doc, .btn-view-doc-small { max-width: 100%; overflow-wrap: anywhere; }
     
     /* Expanded Details Area */
     .gmail-details { padding: 0 20px 24px 46px; animation: slideDown 0.2s ease-out; }

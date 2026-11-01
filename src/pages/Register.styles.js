@@ -39,7 +39,10 @@ export const CSS_STYLES = `
     .form-section { margin-bottom: 24px; }
     .section-label { display: block; font-size: 0.8rem; font-weight: 700; color: #475569; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px;}
     
-    .input-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    /* jarak antar-kolom diatur gap grid; margin bawah .field dimatikan di dalamnya supaya jarak NIM/Program studi tidak dobel (32px) di HP */
+    .input-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-bottom: 16px; }
+    .input-grid .field { margin-bottom: 0; }
+    input.has-toggle { padding-right: 40px; }
     .mb-16 { margin-bottom: 16px; }
 
     .input-group { position: relative; }
@@ -139,6 +142,10 @@ export const CSS_STYLES = `
     .pw-rules li { display: flex; align-items: center; gap: 5px; }
     .pw-rules li.ok { color: #047857; font-weight: 600; }
 
+    .alert-zone { outline: none; scroll-margin-top: 90px; }
+    .alert-zone:empty { display: none; }
+    .alert-box:focus-within, .alert-zone:focus-visible { outline: none; }
+
     /* Alert varian */
     .alert-box.warn { background-color: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
     .alert-box.info { background-color: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
@@ -146,7 +153,8 @@ export const CSS_STYLES = `
     .alert-box svg { flex-shrink: 0; }
     .alert-links { margin-top: 6px; font-size: 0.85rem; font-weight: 500; line-height: 1.5; }
     .alert-links a { color: #1d4ed8; font-weight: 700; margin-left: 0; }
-    .submit-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 0; font-size: 0.78rem; color: #64748b; text-align: center; }
+    .submit-note { display: flex; align-items: flex-start; justify-content: center; gap: 6px; margin: 12px 0 0; font-size: 0.78rem; color: #64748b; text-align: left; line-height: 1.45; }
+    .submit-note svg { flex-shrink: 0; margin-top: 2px; } /* ikon tidak boleh menciut jadi titik di layar sempit */
 
     .spin { animation: reg-spin 0.9s linear infinite; }
     @keyframes reg-spin { to { transform: rotate(360deg); } }
@@ -191,7 +199,7 @@ export const CSS_STYLES = `
     @media (max-width: 640px) {
         .register-page { padding: 16px; }
         .register-card { padding: 24px; border-radius: 16px; }
-        .input-grid { grid-template-columns: 1fr; gap: 16px; }
+        .input-grid { grid-template-columns: 1fr; gap: 16px 0; }
         .card-header h1 { font-size: 1.3rem; }
         .logo { height: 50px; }
         .strength-text { display: none; }

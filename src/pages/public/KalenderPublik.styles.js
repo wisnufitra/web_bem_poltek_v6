@@ -17,12 +17,13 @@ export const cssStyles = `
     .header-text p { margin: 0; font-size: 1.05rem; color: #94a3b8; line-height: 1.5; }
 
     .content-container { max-width: 1200px; margin: -30px auto 40px; padding: 0 20px; position: relative; z-index: 10; }
-    .toolbar { background: white; padding: 16px 24px; border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05); display: flex; justify-content: space-between; align-items: center; border: 1px solid #e2e8f0; margin-bottom: 24px; }
-    
-    .toolbar-left { display: flex; align-items: center; gap: 16px; transition: 0.3s; }
+    .toolbar { background: white; padding: 16px 24px; border-radius: 16px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05); display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; border: 1px solid #e2e8f0; margin-bottom: 24px; }
+
+    .toolbar-left { display: flex; align-items: center; gap: 16px; transition: 0.3s; min-width: 0; }
     .toolbar-left h2 { margin: 0; font-size: 1.3rem; min-width: 170px; text-align: center; color: #1e293b; }
     .nav-btn { background: #f1f5f9; border: none; width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #475569; transition: 0.2s; }
-    .nav-btn:hover { background: #e2e8f0; color: #0f172a; transform: scale(1.05); }
+    .nav-btn:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; transform: scale(1.05); }
+    .nav-btn:disabled, .today-btn:disabled { cursor: default; }
     .today-btn { background: #eff6ff; color: #2563eb; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 700; cursor: pointer; transition: 0.2s; }
     .today-btn:hover { background: #dbeafe; }
 
@@ -41,7 +42,9 @@ export const cssStyles = `
 
     /* CALENDAR GRID (DESKTOP) */
     .calendar-scroll-area { width: 100%; }
-    .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; background: transparent; }
+    /* minmax(0,1fr) + min-width:0: judul kegiatan yang panjang (nowrap) tidak boleh melebarkan kolom sampai halaman meluap */
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; background: transparent; }
+    .calendar-grid > * { min-width: 0; }
     .cal-header-day { text-align: center; padding: 12px 10px; font-weight: 800; color: #64748b; border-bottom: 2px solid #e2e8f0; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.5px; }
     .cal-header-day.weekend-text { color: #dc2626; }
     
@@ -149,8 +152,12 @@ export const cssStyles = `
         .content-container { margin-top: 16px; padding: 0 12px; }
 
         .toolbar { flex-direction: column; align-items: stretch; padding: 16px; gap: 16px; border-radius: 16px; }
-        .toolbar-left { justify-content: space-between; width: 100%; border-bottom: 1px dashed #e2e8f0; padding-bottom: 16px; }
-        .toolbar-left h2 { font-size: 1.1rem; }
+        /* Akar luapan di 320-360px: judul bulan (min-width 170px) + dua tombol + "Bulan Ini" dalam satu baris tanpa boleh patah.
+           Sekarang boleh patah: judul lentur, "Bulan Ini" turun ke baris sendiri bila tidak muat. */
+        .toolbar-left { justify-content: space-between; width: 100%; flex-wrap: wrap; gap: 10px 12px; border-bottom: 1px dashed #e2e8f0; padding-bottom: 16px; }
+        .toolbar-left h2 { font-size: 1.1rem; min-width: 0; flex: 1 1 120px; }
+        .today-btn { flex: 1 1 100%; order: 3; padding: 10px 16px; }
+        .cal-event-pill, .ev-title { max-width: 100%; }
         .toolbar-right { flex-direction: column; align-items: stretch; gap: 12px; }
         .search-input { width: 100%; box-sizing: border-box; font-size: 1rem; padding: 12px 16px 12px 42px; }
         .search-input:focus { width: 100%; }

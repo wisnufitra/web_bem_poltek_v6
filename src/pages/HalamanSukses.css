@@ -197,9 +197,16 @@
 .btn-nav.solid { background: #0f172a; color: white; border: none; }
 .btn-nav.solid:hover { background: #1e293b; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2); }
 
+.dt-val, .dt-group { min-width: 0; overflow-wrap: anywhere; }
+.dt-ticket-code { overflow-wrap: anywhere; text-align: center; }
+.control-btn:focus-visible, .btn-nav:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
 /* --- RESPONSIVE --- */
 @media (max-width: 640px) {
-    .sukses-card { padding: 50px 24px 32px; border-radius: 20px; }
+    .sukses-page-container { padding: 72px 16px 40px; }
+    .sukses-title { font-size: 1.6rem; }
+    .sukses-card { padding: 50px 20px 28px; border-radius: 20px; }
+    .dt-info { padding: 18px; }
     
     /* Layout tiket jadi atas bawah di HP */
     .dt-body { flex-direction: column; }

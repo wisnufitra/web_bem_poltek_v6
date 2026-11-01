@@ -63,16 +63,19 @@ Sudah diuji di emulator Firestore (75 skenario e-voting + 33 skenario Tahap 0, s
 tampil **sekali**. Password tidak bisa diganti dari browser → "reset" = cabut akun + buat akun baru.
 Aktifkan **Authentication → Sign-in method → Email/Password** di Firebase Console (sudah aktif jika dipakai login mahasiswa).
 
-**Setelah bilik dibuka**: panitia tidak bisa mereset suara, mengubah status memilih, atau mencabut hak pilih
-(hanya menambah pemilih baru). Ini disengaja.
+**Setelah bilik dibuka** (aturan `panitiaLiveEditOk`, diperketat 1 Nov 2026 sesudah audit; berlaku di produksi **setelah aturan itu ditayangkan**): panitia tidak bisa mereset suara, mengubah status memilih, mencabut hak pilih
+(`pemilihUids` hanya bisa bertambah), memundurkan `tanggalMulai`, memperpanjang `tanggalSelesai`, atau mengubah `status` selain menutup paksa (`selesai`). KPU tetap boleh menyalakan "Keterbukaan Publik" (`publishResults`) sebelumnya, tetapi hasil baru terbaca pemilih sesudah bilik tutup. `kandidat`, `slotAktif`, `allowAbstain`, dan `isOfflineMode` terkunci begitu **suara pertama** masuk (sebelumnya KPU masih boleh menyiapkannya walau jadwal sudah lewat). Hasil (`hasil/suara`) hanya terbaca Master dan panitia event; pemilih baru bisa membacanya sesudah diterbitkan **dan** bilik tutup. Selebihnya hanya Master. Anggota KPU yang namanya di DPT tetap bisa mencoblos seperti pemilih lain (jalur `isValidVote` tidak melihat peran). Ini disengaja.
 
 ## Batasan yang diterima (jujur)
 
 - **Anonimitas level aplikasi, bukan kriptografis.** Dokumen `hasil` tidak memuat identitas pemilih dan tidak
   terbaca pemilih biasa sebelum dipublikasikan, tetapi panitia/Master yang menonton `pemilihInfo` dan `hasil`
   *bersamaan secara real-time* secara teori bisa mengorelasikan. Anonimitas penuh butuh server (Blaze).
-- **DPT masih terbaca pemilih terdaftar mana pun** (array `pemilih` di dokumen event). Pemisahan ke subkoleksi
-  privat → Tahap 2.
+- **DPT masih terbaca oleh akun login non-anonim MANA PUN** (array `pemilih` di dokumen event: nama, email, NIM, prodi) --
+  bukan hanya pemilih terdaftar: pendaftaran akun terbuka dan rules tidak memeriksa `email_verified` maupun persetujuan admin.
+  Tidak diubah menjelang pemira 3 Nov 2026 karena semua halaman pemilih membaca seluruh koleksi event (rules tidak bisa
+  menyaring per dokumen) dan data produksi tidak bisa diverifikasi dari luar. Perbaikan yang benar: pindahkan DPT ke
+  subkoleksi privat (`pemilihan_events/{id}/dpt/{uid}`, hanya panitia/Master/petugas) → Tahap 2, sesudah pemilihan.
 - Maksimal **12 kandidat** per pemilihan (slot tetap, syarat agar rules bisa memvalidasi jumlah).
 - Kuota Spark: dasbor pemilih memakai polling 60 detik (bukan realtime) agar suara masuk tidak memicu bacaan
   massal. Layar Ringkasan panitia tetap realtime (jumlah pengguna sedikit).

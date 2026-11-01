@@ -102,9 +102,6 @@
     .main-image{height:400px}
     .asset-title{font-size:2.2rem}
     .details-grid{gap:24px 16px}
-    .detail-item.full-width-item {
-        grid-column: 1 / 2; /* Di layar kecil, kembali ke 1 kolom */
-    }
 }
 @media(max-width:768px){
     .details-grid{grid-template-columns:1fr}
@@ -114,3 +111,8 @@
     .asset-title{font-size:1.75rem}
     .asset-subtitle{margin-bottom:24px}
 }
+/* --- PERBAIKAN (1 Nov 2026) --- */
+.asset-title,.detail-item strong,.detail-item .content{overflow-wrap:anywhere;min-width:0}
+.thumbnail-grid img:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.public-page-content .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 24px;border-radius:10px;font-weight:700;text-decoration:none;background-color:#2563eb;color:#fff}
+@media(max-width:480px){.public-page-content{padding:0 16px 40px}.detail-card{padding:16px}.detail-item.detail-highlight,.detail-item.safe,.detail-item.warning{padding:10px 12px}}

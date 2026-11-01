@@ -72,7 +72,7 @@ export const UniversalPreviewModal = ({ url, title, onClose }) => {
                         <Eye size={20} color="#3b82f6"/> {title || "Pratinjau Dokumen"}
                     </h3>
                     <div className="head-actions">
-                        <a href={safeHref(url)} target="_blank" rel="noreferrer" className="btn-icon-head" title="Buka Asli / Download">
+                        <a href={safeHref(url)} target="_blank" rel="noreferrer" className="btn-icon-head" title="Buka Asli / Unduh" aria-label="Buka berkas asli di tab baru">
                             <Download size={20}/>
                         </a>
                         <button aria-label="Tutup" onClick={onClose} className="btn-close-modal"><X size={24}/></button>
@@ -85,7 +85,7 @@ export const UniversalPreviewModal = ({ url, title, onClose }) => {
                         // Gunakan getPreviewLink untuk SEMUA file Drive (PDF, Docx, apalagi Gambar)
                         <iframe 
                             src={getPreviewLink(url)} 
-                            title="Preview" 
+                            title="Pratinjau dokumen"
                             width="100%" 
                             height="100%" 
                             style={{border: 'none'}}
@@ -122,11 +122,11 @@ export const SendModal = ({ docData, onClose, onConfirm, isLoading }) => {
              <div className="preview-card">
                 <div className="preview-row">
                    <span className="label">Penerima:</span>
-                   <span className="val highlight">{docData.email_kontak}</span>
+                   <span className="val highlight">{docData.email_kontak || 'Belum ada email kontak'}</span>
                 </div>
                 <div className="preview-row">
                    <span className="label">Penulis:</span>
-                   <span className="val">{docData.penulis && docData.penulis[0]?.nama}</span>
+                   <span className="val">{(docData.penulis && docData.penulis[0]?.nama) || '-'}</span>
                 </div>
                 <div className="preview-row">
                    <span className="label">Judul:</span>
@@ -146,7 +146,7 @@ export const SendModal = ({ docData, onClose, onConfirm, isLoading }) => {
              </button>
              <button onClick={onConfirm} className="btn-confirm-send" disabled={isLoading}>
                 {isLoading ? (
-                   <>Wait...</> 
+                   <>Mengirim...</>
                 ) : (
                    <><Send size={16}/> Kirim Sekarang</>
                 )}

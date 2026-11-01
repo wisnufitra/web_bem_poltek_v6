@@ -42,6 +42,8 @@ export const CSS_STYLES = `
         .main-layout { grid-template-columns: minmax(0, 1fr); }
         .sidebar-wrapper { position: static; }
         .editor-area { min-width: 0; }
+        .struktur-page { padding: 16px; }
+        .editor-header, .editor-body, .pembina-container { padding: 16px; }
     }
 
     .card { background: white; border-radius: 16px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02); overflow: hidden; }
@@ -87,7 +89,7 @@ export const CSS_STYLES = `
     .btn-tambah-anggota { display: flex; align-items: center; gap: 6px; background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
     
     .pembina-container { padding: 24px; background: #f8fafc;}
-    .anggota-grid { padding: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .anggota-grid { padding: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
     .anggota-card { display: flex; align-items: center; gap: 16px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; position: relative;}
     .anggota-card.legacy-card { background: #fffbeb; border-color: #fde68a; } 
     

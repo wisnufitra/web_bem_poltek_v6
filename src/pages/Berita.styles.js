@@ -20,7 +20,7 @@ export const CSS_STYLES = `
     
     /* TOOLBAR (SEARCH & FILTER) */
     .br-toolbar { background: white; padding: 16px 20px; border-radius: 20px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05); display: flex; gap: 16px; align-items: center; margin-bottom: 40px; border: 1px solid #e2e8f0; flex-wrap: wrap;}
-    .br-search-box { position: relative; flex: 1; min-width: 250px; }
+    .br-search-box { position: relative; flex: 1; min-width: min(250px, 100%); }
     .br-search-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: #94a3b8; }
     .br-search-input { width: 100%; padding: 12px 16px 12px 44px; border-radius: 12px; border: 1px solid #cbd5e1; font-size: 0.95rem; font-family: inherit; outline: none; transition: 0.2s;}
     .br-search-input:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.1);}
@@ -57,7 +57,8 @@ export const CSS_STYLES = `
     .br-read-more { color: #60a5fa; font-weight: 700; font-size: 0.95rem; }
 
     /* GRID SECTION */
-    .br-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px; }
+    .br-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 24px; }
+    .br-card:focus-visible, .br-hero-section:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
     .br-card { background: white; border-radius: 20px; overflow: hidden; border: 1px solid #e2e8f0; cursor: pointer; transition: 0.3s; display: flex; flex-direction: column; }
     .br-card:hover { transform: translateY(-6px); box-shadow: 0 15px 25px -5px rgba(0,0,0,0.08); border-color: #bfdbfe; }
     .br-card-img-wrap { height: 200px; position: relative; overflow: hidden; background: #f1f5f9; }

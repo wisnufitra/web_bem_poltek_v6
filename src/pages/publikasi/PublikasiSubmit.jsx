@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getWIBDateString } from '../../utils/wibTime';
 import { safeHref } from '../../utils/safeUrl';
-import { db } from "../../firebase/firebaseConfig";
+import { db, auth } from "../../firebase/firebaseConfig";
+import { isSafeUrl } from '../../utils/isSafeUrl';
 import { collection, addDoc, serverTimestamp, doc, getDoc, updateDoc, query, where, getDocs } from "firebase/firestore";
 import { Link, useLocation } from "react-router-dom";
 import emailjs from '@emailjs/browser';
@@ -34,6 +35,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { notify, confirmAsync } from '../../utils/notify';
+import { useI18n } from '../../i18n/I18nProvider';
+import { rich } from '../../utils/richText';
 import InlineCss from '../../components/common/InlineCss';
 import { styleSheet } from './PublikasiSubmit.styles';
 
@@ -46,8 +49,41 @@ const fileToBase64 = (file) => new Promise((resolve, reject) => {
     reader.onerror = error => reject(error);
 });
 
+// MyMemory (API terjemahan gratis) menolak teks > 500 karakter dengan balasan HTTP 200 berisi PESAN GALAT di `translatedText`
+// ("QUERY LENGTH LIMIT EXCEEDED..."); dulu pesan itu ikut tersimpan sebagai abstrak bahasa Inggris. Sekarang teks dipecah per kalimat
+// (<= 450 karakter per permintaan) dan hanya balasan berstatus 200 yang dipakai.
+const translateIdToEn = async (text) => {
+    const potongan = [];
+    let buf = '';
+    // pemecahan per kalimat tanpa lookbehind (belum didukung Safari lama; satu regex tak didukung dapat menggagalkan seluruh bundel)
+    (String(text).match(/[^.!?]+[.!?]*\s*/g) || [String(text)]).forEach((kalimat) => {
+        let sisa = kalimat;
+        while (sisa.length > 450) { // kalimat tunggal yang kepanjangan: potong paksa
+            if (buf) { potongan.push(buf); buf = ''; }
+            potongan.push(sisa.slice(0, 450));
+            sisa = sisa.slice(450);
+        }
+        if ((buf + ' ' + sisa).trim().length > 450) { potongan.push(buf); buf = sisa; }
+        else buf = (buf + ' ' + sisa).trim();
+    });
+    if (buf) potongan.push(buf);
+
+    const hasil = [];
+    for (const bagian of potongan) {
+        const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(bagian)}&langpair=id|en`);
+        const data = await res.json();
+        const ok = data && data.responseData && data.responseData.translatedText && Number(data.responseStatus) === 200;
+        if (!ok || /QUERY LENGTH LIMIT|MYMEMORY WARNING/i.test(data.responseData.translatedText)) throw new Error('translate-failed');
+        hasil.push(data.responseData.translatedText);
+    }
+    return hasil.join(' ');
+};
+
 const PublikasiSubmit = () => {
-  const { profil } = useAdmin(); 
+  const { t } = useI18n();
+  const { profil } = useAdmin();
+  // Dokumen profil lama bisa tidak punya kolom `uid`; tanpa fallback ini `uploader_uid` menjadi undefined (ditolak Firestore).
+  const uid = profil?.uid || auth.currentUser?.uid;
   const location = useLocation(); 
   
   // Tangkap data dari halaman KaryaSaya (Jika ada)
@@ -118,7 +154,7 @@ const PublikasiSubmit = () => {
 
   // --- 2. AUTO-CITATION GENERATOR ---
   const autoCitation = useMemo(() => {
-      if(!penulis[0]?.nama) return "Penulis belum diisi...";
+      if(!penulis[0]?.nama) return t('karya.sub.citationNoAuthor');
       const authors = penulis.map(p => {
           const names = p.nama.trim().split(' ');
           const last = names.pop();
@@ -127,9 +163,9 @@ const PublikasiSubmit = () => {
       }).join('., & ');
       
       const year = formData.tanggal_publikasi.split('-')[0] || new Date().getFullYear();
-      const title = formData.judul || "Judul Publikasi Belum Diisi";
+      const title = formData.judul || t('karya.sub.citationNoTitle');
       return `${authors}. (${year}). ${title}. Repository BEM KM Poltek Nuklir.`;
-  }, [penulis, formData.tanggal_publikasi, formData.judul]);
+  }, [penulis, formData.tanggal_publikasi, formData.judul, t]);
 
   // --- 3. AUTO SAVE LOCALSTORAGE ---
   useEffect(() => {
@@ -163,8 +199,12 @@ const PublikasiSubmit = () => {
             // admin lewat AdminSettings.jsx) terdeteksi dengan benar saat "Lanjut Edit Form".
             const jenisKaryaListFresh = dbData.jenis_karya_list || optionLists.jenis_karya;
             const bidangListFresh = dbData.bidang_list || optionLists.bidang;
+            // `id` (ID dokumen dari KaryaSaya), created_at, views, downloads BUKAN isian formulir: bila ikut tersalin ke formData
+            // lalu dikirim lewat updateDoc, kolom baru `id` melanggar daftar kolom yang boleh diubah pemilik di firestore.rules
+            // sehingga "Lanjut Edit Form" selalu ditolak.
+            const { id: _idDok, created_at: _dibuat, views: _dilihat, downloads: _diunduh, ...editFormFields } = editData;
             setFormData(prev => ({
-                ...prev, ...editData,
+                ...prev, ...editFormFields,
                 jenis_karya: jenisKaryaListFresh.includes(editData.jenis_karya) ? editData.jenis_karya : "Lainnya",
                 jenis_karya_lainnya: !jenisKaryaListFresh.includes(editData.jenis_karya) ? editData.jenis_karya : "",
                 bidang: bidangListFresh.includes(editData.bidang) ? editData.bidang : "Lainnya",
@@ -224,40 +264,30 @@ const PublikasiSubmit = () => {
 
   // --- MESIN AI ASSISTANT ---
   const handleAITranslate = async () => {
-      if (!formData.abstrak) return notify("Silakan ketik Abstrak Utama (Bahasa Indonesia) terlebih dahulu!");
+      if (!formData.abstrak) return notify(t('karya.sub.needAbstractFirst'), 'warning');
       setIsGenerating(prev => ({ ...prev, translate: true }));
       try {
-          const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(formData.abstrak)}&langpair=id|en`);
-          const data = await res.json();
-          if (data && data.responseData && data.responseData.translatedText) {
-              setFormData(prev => ({ ...prev, abstrak_en: data.responseData.translatedText }));
-          } else { throw new Error("Gagal menerjemahkan."); }
-      } catch (err) { notify("Layanan penerjemah sedang sibuk."); } 
+          const translated = await translateIdToEn(formData.abstrak);
+          setFormData(prev => ({ ...prev, abstrak_en: translated }));
+      } catch (err) { notify(t('karya.sub.translatorBusy'), 'warning'); }
       finally { setIsGenerating(prev => ({ ...prev, translate: false })); }
   };
 
   const handleAITranslateJudul = async () => {
-      if (!formData.judul) return notify("Silakan isi Judul Publikasi (Bahasa Indonesia) terlebih dahulu!");
+      if (!formData.judul) return notify(t('karya.sub.needTitleFirst'), 'warning');
       setIsGenerating(prev => ({ ...prev, judul_en: true }));
       try {
-          const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(formData.judul)}&langpair=id|en`);
-          const data = await res.json();
-          if (data && data.responseData && data.responseData.translatedText) {
-              // Gunakan fungsi capitalize sederhana agar judul bahasa Inggris terlihat profesional
-              const translated = data.responseData.translatedText;
-              setFormData(prev => ({ ...prev, judul_en: translated }));
-          } else {
-              throw new Error("Gagal.");
-          }
+          const translated = await translateIdToEn(formData.judul);
+          setFormData(prev => ({ ...prev, judul_en: translated }));
       } catch (err) {
-          notify("Gagal menerjemahkan judul secara otomatis.");
+          notify(t('karya.sub.titleTranslateFail'), 'error');
       } finally {
           setIsGenerating(prev => ({ ...prev, judul_en: false }));
       }
   };
 
   const handleAIGenerateTags = () => {
-      if (!formData.judul && !formData.abstrak) return notify("Isi Judul dan Abstrak terlebih dahulu!");
+      if (!formData.judul && !formData.abstrak) return notify(t('karya.sub.needTitleAbstract'), 'warning');
       setIsGenerating(prev => ({ ...prev, tags: true }));
       setTimeout(() => {
           const text = (formData.judul + " " + formData.abstrak).toLowerCase();
@@ -274,7 +304,7 @@ const PublikasiSubmit = () => {
 
   // 3. AI PREDIKSI BIDANG ILMU (Auto-Categorization)
   const handleAIPredictBidang = () => {
-      if (!formData.abstrak && !formData.judul) return notify("Ketik Judul atau Abstrak terlebih dahulu!");
+      if (!formData.abstrak && !formData.judul) return notify(t('karya.sub.needTitleOrAbstract'), 'info');
       setIsGenerating(prev => ({ ...prev, bidang: true }));
 
       setTimeout(() => {
@@ -305,7 +335,7 @@ const PublikasiSubmit = () => {
           if (highestScore > 0) {
               setFormData(prev => ({ ...prev, bidang: bestMatch }));
           } else {
-              notify("AI tidak menemukan kata kunci spesifik di abstrak Anda. Silakan pilih manual.");
+              notify(t('karya.sub.fieldNotFound'), 'warning');
           }
           setIsGenerating(prev => ({ ...prev, bidang: false }));
       }, 800); // Simulasi proses AI (0.8 detik)
@@ -313,7 +343,7 @@ const PublikasiSubmit = () => {
 
   // 4. AI CITATION FIXER (Perapih Daftar Pustaka)
   const handleAICitationFix = () => {
-      if (!formData.referensi) return notify("Masukkan daftar pustaka yang masih berantakan terlebih dahulu!");
+      if (!formData.referensi) return notify(t('karya.sub.needReferences'), 'info');
       setIsGenerating(prev => ({ ...prev, citation: true }));
 
       setTimeout(() => {
@@ -355,24 +385,30 @@ const PublikasiSubmit = () => {
   const handleFileChange = (type, e) => {
       const file = e.target.files[0];
       if(!file) return;
-      if (type === 'coverImage' && !file.type.startsWith('image/')) return notify("Cover harus berupa gambar (JPG/PNG)");
-      if ((type === 'mainPdf' || type === 'plagiasiPdf') && file.type !== 'application/pdf') return notify("Harus berformat PDF");
-      if (file.size > 10 * 1024 * 1024) return notify("Maksimal ukuran file 10MB");
+      if (type === 'coverImage' && !file.type.startsWith('image/')) return notify(t('karya.sub.coverMustBeImage'), 'warning');
+      if ((type === 'mainPdf' || type === 'plagiasiPdf') && file.type !== 'application/pdf') return notify(t('karya.sub.mustBePdf'), 'warning');
+      if (file.size > 10 * 1024 * 1024) return notify(t('karya.sub.maxFileSize'), 'warning');
       setFiles(prev => ({...prev, [type]: file}));
   };
 
   // --- NAVIGATION WIZARD ---
   const nextStep = () => {
       if (step === 1) {
-          if (!formData.judul || !formData.jenis_karya || !formData.bidang) return notify("Judul, Jenis Publikasi, dan Bidang wajib diisi.");
-          if (formData.jenis_karya === 'Lainnya' && !formData.jenis_karya_lainnya) return notify("Harap ketikkan spesifikasi Jenis Publikasi Lainnya.");
-          if (formData.bidang === 'Lainnya' && !formData.bidang_lainnya) return notify("Harap ketikkan spesifikasi Bidang Keilmuan Lainnya.");
+          if (!formData.judul || !formData.jenis_karya || !formData.bidang) return notify(t('karya.sub.step1Required'), 'warning');
+          if (formData.jenis_karya === 'Lainnya' && !formData.jenis_karya_lainnya) return notify(t('karya.sub.typeOtherRequired'), 'warning');
+          if (formData.bidang === 'Lainnya' && !formData.bidang_lainnya) return notify(t('karya.sub.fieldOtherRequired'), 'warning');
+          if (formData.doi && !isSafeUrl(formData.doi)) return notify(t('karya.sub.doiInvalid'), 'warning');
       }
-      if (step === 2 && (!formData.abstrak || tags.length === 0)) return notify("Abstrak dan minimal 1 Kata Kunci wajib diisi.");
+      if (step === 2 && (!formData.abstrak || tags.length === 0)) return notify(t('karya.sub.step2Required'), 'warning');
       if (step === 3) {
-          if (penulis.some(p => !p.nama || !p.nim)) return notify("Nama dan NIM penulis utama/anggota wajib dilengkapi.");
-          if (!formData.email_kontak || !formData.no_wa) return notify("Email dan Nomor WhatsApp wajib diisi untuk keperluan pengiriman LoA/Notifikasi Admin.");
+          if (penulis.some(p => !p.nama || !p.nim)) return notify(t('karya.sub.authorRequired'), 'warning');
+          if (!formData.email_kontak || !formData.no_wa) return notify(t('karya.sub.contactRequired'), 'warning');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email_kontak.trim())) return notify(t('karya.sub.emailInvalid'), 'error');
+          const digitWa = String(formData.no_wa).replace(/\D/g, '');
+          if (digitWa.length < 9 || digitWa.length > 15) return notify(t('karya.sub.waInvalid'), 'error');
+          if (penulis.some(p => p.linkedin && !isSafeUrl(p.linkedin))) return notify(t('karya.sub.linkedinInvalid'), 'warning');
       }
+      if (step === 4 && formData.dataset_link && !isSafeUrl(formData.dataset_link)) return notify(t('karya.sub.datasetInvalid'), 'warning');
       setStep(step + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -393,9 +429,11 @@ const PublikasiSubmit = () => {
   const handleSubmit = async (isDraft = false) => {
     // Validasi: Wajib ada file PDF BARU *ATAU* File PDF LAMA dari server
     if (!isDraft && !files.mainPdf && !existingFiles.file_view_url) {
-        return notify("File Naskah Utama (PDF) Wajib Diupload!");
+        return notify(t('karya.sub.mainPdfRequired'), 'warning');
     }
-    if (!isDraft && !agreement) return notify("Anda harus menyetujui pernyataan integritas dan lisensi.");
+    if (!isDraft && !agreement) return notify(t('karya.sub.agreementRequired'), 'warning');
+    if (formData.dataset_link && !isSafeUrl(formData.dataset_link)) return notify(t('karya.sub.datasetInvalid'), 'warning');
+    if (!uid) return notify(t('karya.sub.sessionLost'), 'warning');
 
     // PERBAIKAN (audit menyeluruh 2026-07-30): sebelum submit final, cek apakah mahasiswa
     // ini SENDIRI sudah punya naskah lain berjudul sangat mirip/sama (warn, bukan block,
@@ -403,8 +441,8 @@ const PublikasiSubmit = () => {
     if (!isDraft) {
         try {
             const currentTitle = (formData.judul || "").trim().toLowerCase();
-            if (currentTitle && profil?.uid) {
-                const dupQ = query(collection(db, "repository"), where("uploader_uid", "==", profil.uid));
+            if (currentTitle && uid) {
+                const dupQ = query(collection(db, "repository"), where("uploader_uid", "==", uid));
                 const dupSnap = await getDocs(dupQ);
                 const dupDoc = dupSnap.docs.find(d => {
                     if (d.id === docId) return false; // jangan bandingkan dengan dirinya sendiri saat edit draft
@@ -413,7 +451,10 @@ const PublikasiSubmit = () => {
                 });
                 if (dupDoc) {
                     const dd = dupDoc.data();
-                    const lanjutkan = await confirmAsync(`Anda sudah memiliki naskah serupa berjudul "${dd.judul}" berstatus ${dd.status} — lanjutkan tetap submit?`);
+                    // `danger` dinyatakan eksplisit (dulu dideteksi dari kata Indonesia pada teks, yang bisa ikut terpicu oleh judul naskah).
+                    const lanjutkan = await confirmAsync(t('karya.sub.duplicateConfirm', { title: dd.judul ?? '', status: dd.status ?? '' }), {
+                        danger: false, title: t('karya.common.confirmTitle'), confirmLabel: t('karya.common.yes'), cancelLabel: t('karya.common.cancel'),
+                    });
                     if (!lanjutkan) return;
                 }
             }
@@ -430,11 +471,12 @@ const PublikasiSubmit = () => {
 
       let mainPdfUrls = null; let coverUrls = null; let plagiasiUrls = null;
 
-      if (files.mainPdf) { setLoadingMsg("Mengunggah Naskah Utama..."); mainPdfUrls = await uploadToGAS(files.mainPdf, 'NASKAH', submissionID); }
-      if (files.coverImage) { setLoadingMsg("Mengunggah Cover Image..."); coverUrls = await uploadToGAS(files.coverImage, 'COVER', submissionID); }
-      if (files.plagiasiPdf) { setLoadingMsg("Mengunggah Hasil Plagiasi..."); plagiasiUrls = await uploadToGAS(files.plagiasiPdf, 'PLAGIASI', submissionID); }
+      // `loadingMsg` menyimpan KUNCI kamus (diterjemahkan saat render), supaya ganti bahasa saat mengunggah ikut mengganti teksnya.
+      if (files.mainPdf) { setLoadingMsg("karya.sub.loadingMain"); mainPdfUrls = await uploadToGAS(files.mainPdf, 'NASKAH', submissionID); }
+      if (files.coverImage) { setLoadingMsg("karya.sub.loadingCover"); coverUrls = await uploadToGAS(files.coverImage, 'COVER', submissionID); }
+      if (files.plagiasiPdf) { setLoadingMsg("karya.sub.loadingPlagiasi"); plagiasiUrls = await uploadToGAS(files.plagiasiPdf, 'PLAGIASI', submissionID); }
 
-      setLoadingMsg("Menyimpan Data ke Database...");
+      setLoadingMsg("karya.sub.loadingSaving");
 
       const finalJenisKarya = formData.jenis_karya === 'Lainnya' ? formData.jenis_karya_lainnya : formData.jenis_karya;
       const finalBidang = formData.bidang === 'Lainnya' ? formData.bidang_lainnya : formData.bidang;
@@ -458,7 +500,7 @@ const PublikasiSubmit = () => {
         cover_url: coverUrls?.fileUrl || existingFiles.cover_url || null,
         plagiasi_url: plagiasiUrls?.fileUrl || existingFiles.plagiasi_url || null,
 
-        uploader_uid: profil.uid, 
+        uploader_uid: uid,
         status: isDraft ? "draft" : "pending", 
         submission_strength: strength,
         updated_at: serverTimestamp(),
@@ -474,7 +516,7 @@ const PublikasiSubmit = () => {
       }
 
       if (!isDraft && !editData) { // Kirim email hanya jika ini submission beneran baru (bukan sekadar edit/tarik draft)
-          setLoadingMsg("Mengirim Email Tanda Terima...");
+          setLoadingMsg("karya.sub.loadingEmail");
           const linkBukti = `${window.location.origin}/publikasi/${encodeURIComponent(submissionID)}`;
           const emailParams = { to_name: penulis[0].nama, to_email: formData.email_kontak, judul_karya: formData.judul, submission_id: submissionID, tanggal: new Date().toLocaleDateString('id-ID'), link_bukti: linkBukti };
           // PERBAIKAN (audit menyeluruh 2026-07-30): sebelumnya fire-and-forget (tanpa
@@ -493,7 +535,7 @@ const PublikasiSubmit = () => {
       localStorage.removeItem(draftStorageKey);
       setStep(5);
       
-    } catch (err) { notify("Gagal upload: " + err.message); } 
+    } catch (err) { notify(t('karya.sub.uploadFail', { msg: err.message ?? '' }), 'error'); }
     finally { setLoadingMsg(null); }
   };
 
@@ -507,37 +549,37 @@ const PublikasiSubmit = () => {
                <div className={`success-icon-wrap ${isDraft ? 'draft' : 'success'}`}>
                    {isDraft ? <Save size={40} /> : <CheckCircle2 size={48} />}
                </div>
-               <h2 className="success-title">{isDraft ? 'Draft Berhasil Disimpan!' : 'Submission Berhasil!'}</h2>
+               <h2 className="success-title">{isDraft ? t('karya.sub.doneDraftTitle') : t('karya.sub.doneTitle')}</h2>
                <p className="success-subtitle">
                    {isDraft
-                       ? 'Karya Anda telah tersimpan dengan aman sebagai draft. Anda dapat melanjutkan pengisian form kapan saja melalui menu "Karya Tulis Saya".'
-                       : 'Luar biasa! Karya ilmiah Anda telah berhasil diunggah dan masuk ke dalam antrean sistem untuk proses verifikasi oleh Admin.'}
+                       ? t('karya.sub.doneDraftSubtitle')
+                       : t('karya.sub.doneSubtitle')}
                </p>
                {/* PERBAIKAN (audit menyeluruh 2026-07-30): catatan halus jika email tanda terima gagal terkirim */}
                {!isDraft && emailSendFailed && (
-                   <p className="email-fail-note"><AlertTriangle size={14}/> Konfirmasi email mungkin tertunda (gagal terkirim). Data Anda tetap tersimpan dengan aman.</p>
+                   <p className="email-fail-note"><AlertTriangle size={14}/> {t('karya.sub.emailFailNote')}</p>
                )}
            </div>
            <div className="success-details-grid">
                <div className="card info-box">
-                   <h3 className="info-head">Detail Dokumen</h3>
-                   <div className="info-row"><span className="lbl">ID Submission</span><span className="val code">{submissionReceipt.submission_id}</span></div>
-                   <div className="info-row"><span className="lbl">Judul Karya</span><span className="val title-trunc">{submissionReceipt.judul}</span></div>
-                   <div className="info-row"><span className="lbl">Status Saat Ini</span><span className={`val badge ${isDraft ? 'draft' : 'pending'}`}>{isDraft ? 'DRAFT' : 'MENUNGGU VERIFIKASI'}</span></div>
+                   <h3 className="info-head">{t('karya.sub.docDetails')}</h3>
+                   <div className="info-row"><span className="lbl">{t('karya.sub.lblSubmissionId')}</span><span className="val code">{submissionReceipt.submission_id}</span></div>
+                   <div className="info-row"><span className="lbl">{t('karya.sub.lblWorkTitle')}</span><span className="val title-trunc">{submissionReceipt.judul}</span></div>
+                   <div className="info-row"><span className="lbl">{t('karya.sub.lblStatus')}</span><span className={`val badge ${isDraft ? 'draft' : 'pending'}`}>{isDraft ? t('karya.sub.badgeDraft') : t('karya.sub.badgePending')}</span></div>
                </div>
                <div className="card next-steps-box">
-                   <h3 className="info-head">Langkah Selanjutnya</h3>
+                   <h3 className="info-head">{t('karya.sub.nextSteps')}</h3>
                    <ul className="steps-list">
                        {isDraft ? (
-                           <><li>Buka menu <strong>"Karya Tulis Saya"</strong>.</li><li>Temukan dokumen ini dan klik <strong>"Lanjut Edit Form"</strong>.</li><li>Lengkapi data dan upload file PDF untuk mengajukan verifikasi.</li></>
+                           <><li>{rich(t('karya.sub.draftStep1'), { b: <strong /> })}</li><li>{rich(t('karya.sub.draftStep2'), { b: <strong /> })}</li><li>{t('karya.sub.draftStep3')}</li></>
                        ) : (
-                           <><li>Admin BEM akan meninjau kelengkapan dokumen Anda.</li><li>Anda dapat mencetak <strong>Tanda Terima</strong> di menu "Karya Tulis Saya".</li><li>Pemberitahuan hasil verifikasi akan dikirim via Email.</li></>
+                           <><li>{t('karya.sub.pendingStep1')}</li><li>{rich(t('karya.sub.pendingStep2'), { b: <strong /> })}</li><li>{t('karya.sub.pendingStep3')}</li></>
                        )}
                    </ul>
                </div>
            </div>
            <div className="success-actions">
-               <Link to="/admin/publikasi/riwayat" className="btn-pri-large"><BookOpen size={20}/> Buka Portofolio Karya Saya</Link>
+               <Link to="/admin/publikasi/riwayat" className="btn-pri-large"><BookOpen size={20}/> {t('karya.sub.openPortfolio')}</Link>
            </div>
          </div>
          <InlineCss css={styleSheet} />
@@ -552,18 +594,18 @@ const PublikasiSubmit = () => {
         <div className="loading-overlay">
            <div className="loading-box">
               <Loader2 className="spinner-lg" />
-              <h3 style={{fontSize:'1.2rem'}}>Memproses Data</h3>
-              <p>{loadingMsg}</p>
+              <h3 style={{fontSize:'1.2rem'}}>{t('karya.sub.loadingTitle')}</h3>
+              <p>{t(loadingMsg)}</p>
            </div>
         </div>
       )}
 
       <header className="dash-header">
           <div>
-              <h1 className="dash-title">{editData ? 'Edit Naskah Publikasi' : 'Upload Publikasi Ilmiah'}</h1>
-              <div style={{display:'flex', alignItems:'center', gap:10, marginTop:6}}>
-                 <p className="dash-subtitle" style={{margin:0}}>Membangun ekosistem riset yang terbuka dan terintegrasi.</p>
-                 {lastSaved && !editData && <span className="auto-save-badge"><Check size={12}/> Tersimpan {lastSaved}</span>}
+              <h1 className="dash-title">{editData ? t('karya.sub.pageTitleEdit') : t('karya.sub.pageTitleNew')}</h1>
+              <div style={{display:'flex', alignItems:'center', gap:10, marginTop:6, flexWrap:'wrap'}}>
+                 <p className="dash-subtitle" style={{margin:0}}>{t('karya.sub.pageSubtitle')}</p>
+                 {lastSaved && !editData && <span className="auto-save-badge"><Check size={12}/> {t('karya.sub.savedAt', { time: lastSaved })}</span>}
               </div>
           </div>
       </header>
@@ -583,154 +625,155 @@ const PublikasiSubmit = () => {
                 
                 {step === 1 && (
                   <div className="wizard-step animate-fade">
-                      <h3 className="section-title"><ImageIcon size={20}/> Identitas & Visual</h3>
-                      
+                      <h3 className="section-title"><ImageIcon size={20}/> {t('karya.sub.step1Title')}</h3>
+
                       <div className="form-group mb-4">
-                          <label>Cover Jurnal / Ilustrasi (Opsional)</label>
+                          <label>{t('karya.sub.coverLabel')}</label>
                           <div className="cover-upload-box">
                               <input type="file" id="coverUpload" accept="image/jpeg, image/png" onChange={(e) => handleFileChange('coverImage', e)} hidden />
                               <label htmlFor="coverUpload" className="cover-label">
                                   {files.coverImage ? (
-                                      <div className="cover-selected"><CheckCircle2 size={24} color="#10b981"/> <span>{files.coverImage.name} terpilih</span></div>
+                                      <div className="cover-selected"><CheckCircle2 size={24} color="#10b981"/> <span>{t('karya.sub.coverSelected', { name: files.coverImage.name })}</span></div>
                                   ) : (
-                                      <div className="cover-placeholder"><UploadCloud size={24}/> Upload Gambar Cover (JPG/PNG)</div>
+                                      <div className="cover-placeholder"><UploadCloud size={24}/> {t('karya.sub.coverUpload')}</div>
                                   )}
                               </label>
                           </div>
                           {/* LINK FILE LAMA JIKA ADA */}
                           {existingFiles.cover_url && !files.coverImage && (
                               <div className="existing-file-alert">
-                                  <ImageIcon size={14}/> File cover lama sudah tersimpan di server. 
-                                  <a href={safeHref(existingFiles.cover_url)} target="_blank" rel="noreferrer">Lihat Cover</a>
+                                  <ImageIcon size={14}/> {t('karya.sub.coverExisting')}
+                                  <a href={safeHref(existingFiles.cover_url)} target="_blank" rel="noreferrer">{t('karya.sub.coverView')}</a>
                               </div>
                           )}
                       </div>
 
                       <div className="form-group mb-4">
-                        <label>Judul Publikasi <span className="req">*</span></label>
-                        <textarea name="judul" rows="2" className="input" placeholder="Masukkan judul lengkap..." value={formData.judul} onChange={handleInputChange}></textarea>
+                        <label>{t('karya.sub.fTitle')} <span className="req">*</span></label>
+                        <textarea name="judul" rows="2" className="input" placeholder={t('karya.sub.phTitle')} value={formData.judul} onChange={handleInputChange}></textarea>
                       </div>
 
                       <div className="form-group mb-4">
                         <div className="label-with-ai">
-                           <label>Judul Terjemahan (Bahasa Inggris) - Opsional</label>
+                           <label>{t('karya.sub.fTitleEn')}</label>
                            <button type="button" onClick={handleAITranslateJudul} disabled={isGenerating.judul_en} className="btn-ai-magic" style={{padding: '4px 8px', fontSize: '0.7rem'}}>
                                {isGenerating.judul_en ? <Loader2 size={12} className="spin"/> : <Sparkles size={12}/>} 
-                               {isGenerating.judul_en ? 'Menerjemahkan...' : 'Translate Judul (AI)'}
+                               {isGenerating.judul_en ? t('karya.sub.translating') : t('karya.sub.aiTranslateTitle')}
                            </button>
                         </div>
-                        <textarea name="judul_en" rows="2" className="input" placeholder="Title in English..." value={formData.judul_en} onChange={handleInputChange}></textarea>
+                        <textarea name="judul_en" rows="2" className="input" placeholder={t('karya.sub.phTitleEn')} value={formData.judul_en} onChange={handleInputChange}></textarea>
                       </div>
 
                       <div className="form-grid">
                         <div className="form-group">
-                          <label>Jenis Publikasi <span className="req">*</span></label>
+                          <label>{t('karya.sub.fType')} <span className="req">*</span></label>
                           <select name="jenis_karya" className="input" onChange={handleInputChange} value={formData.jenis_karya}>
-                            {optionLists.jenis_karya.map((item, idx) => (<option key={idx} value={item}>{item}</option>))}
-                            {!optionLists.jenis_karya.includes("Lainnya") && <option value="Lainnya">Lainnya</option>}
+                            {/* Nilai opsi yang disimpan tetap persis; hanya label sentinel "Lainnya" yang diterjemahkan (daftar lain berasal dari basis data). */}
+                            {optionLists.jenis_karya.map((item, idx) => (<option key={idx} value={item}>{item === 'Lainnya' ? t('karya.sub.other') : item}</option>))}
+                            {!optionLists.jenis_karya.includes("Lainnya") && <option value="Lainnya">{t('karya.sub.other')}</option>}
                           </select>
-                          {formData.jenis_karya === 'Lainnya' && (<input maxLength={300} type="text" name="jenis_karya_lainnya" className="input" style={{marginTop: 8}} placeholder="Ketik jenis publikasi spesifik..." value={formData.jenis_karya_lainnya} onChange={handleInputChange} />)}
+                          {formData.jenis_karya === 'Lainnya' && (<input maxLength={300} type="text" name="jenis_karya_lainnya" className="input" style={{marginTop: 8}} placeholder={t('karya.sub.phTypeOther')} value={formData.jenis_karya_lainnya} onChange={handleInputChange} />)}
                         </div>
                         <div className="form-group">
                            <div className="label-with-ai">
-                               <label>Bidang Keilmuan <span className="req">*</span></label>
+                               <label>{t('karya.sub.fField')} <span className="req">*</span></label>
                                {/* PERBAIKAN (audit menyeluruh 2026-07-30): handleAIPredictBidang sudah lengkap
                                    sejak lama tapi belum pernah disambungkan ke tombol apapun di UI. */}
                                <button type="button" onClick={handleAIPredictBidang} disabled={isGenerating.bidang} className="btn-ai-magic" style={{padding: '4px 8px', fontSize: '0.7rem'}}>
                                    {isGenerating.bidang ? <Loader2 size={12} className="spin"/> : <Sparkles size={12}/>}
-                                   {isGenerating.bidang ? 'Menganalisis...' : 'Prediksi Bidang (AI)'}
+                                   {isGenerating.bidang ? t('karya.sub.analyzing') : t('karya.sub.aiPredictField')}
                                </button>
                            </div>
                            <select name="bidang" className="input" onChange={handleInputChange} value={formData.bidang}>
-                             {optionLists.bidang.map((item, idx) => (<option key={idx} value={item}>{item}</option>))}
-                             {!optionLists.bidang.includes("Lainnya") && <option value="Lainnya">Lainnya</option>}
+                             {optionLists.bidang.map((item, idx) => (<option key={idx} value={item}>{item === 'Lainnya' ? t('karya.sub.other') : item}</option>))}
+                             {!optionLists.bidang.includes("Lainnya") && <option value="Lainnya">{t('karya.sub.other')}</option>}
                            </select>
-                           {formData.bidang === 'Lainnya' && (<input maxLength={300} type="text" name="bidang_lainnya" className="input" style={{marginTop: 8}} placeholder="Ketik bidang ilmu spesifik..." value={formData.bidang_lainnya} onChange={handleInputChange} />)}
+                           {formData.bidang === 'Lainnya' && (<input maxLength={300} type="text" name="bidang_lainnya" className="input" style={{marginTop: 8}} placeholder={t('karya.sub.phFieldOther')} value={formData.bidang_lainnya} onChange={handleInputChange} />)}
                         </div>
                         <div className="form-group">
-                           <label>Bahasa Naskah Utama</label>
+                           <label>{t('karya.sub.fLanguage')}</label>
                            <select name="bahasa" className="input" onChange={handleInputChange} value={formData.bahasa}>
                              {optionLists.bahasa.map((item, idx) => (<option key={idx} value={item}>{item}</option>))}
                            </select>
                         </div>
                         <div className="form-group">
-                          <label>Tgl. Publikasi Asli</label>
+                          <label>{t('karya.sub.fPubDate')}</label>
                           <input type="date" name="tanggal_publikasi" className="input" value={formData.tanggal_publikasi} onChange={handleInputChange}/>
                         </div>
                       </div>
                       
                       <div className="form-group mt-4">
-                         <label>Tautan Publikasi Asli / DOI (Jika sudah pernah terbit di luar)</label>
-                         <div className="input-with-icon"><LinkIcon size={16}/><input maxLength={500} type="url" name="doi" className="input" placeholder="https://doi.org/10.xxxx atau Link Sinta" value={formData.doi} onChange={handleInputChange}/></div>
+                         <label>{t('karya.sub.fDoi')}</label>
+                         <div className="input-with-icon"><LinkIcon size={16}/><input maxLength={500} type="url" name="doi" className="input" placeholder={t('karya.sub.phDoi')} value={formData.doi} onChange={handleInputChange}/></div>
                       </div>
                   </div>
                 )}
 
                 {step === 2 && (
                   <div className="wizard-step animate-fade">
-                    <h3 className="section-title"><BookOpen size={20}/> Substansi Akademik</h3>
-                    
+                    <h3 className="section-title"><BookOpen size={20}/> {t('karya.sub.step2Title')}</h3>
+
                     <div className="form-group mb-4">
-                       <label>Abstrak Utama (Bahasa Indonesia) <span className="req">*</span></label>
-                       <textarea name="abstrak" rows="6" className="input textarea" placeholder="Ringkasan isi penelitian..." value={formData.abstrak} onChange={handleInputChange}></textarea>
+                       <label>{t('karya.sub.fAbstract')} <span className="req">*</span></label>
+                       <textarea name="abstrak" rows="6" className="input textarea" placeholder={t('karya.sub.phAbstract')} value={formData.abstrak} onChange={handleInputChange}></textarea>
                     </div>
 
                     <div className="form-group mb-4">
                        <div className="label-with-ai">
-                           <label>Abstrak Tambahan (Bahasa Inggris) - Opsional</label>
+                           <label>{t('karya.sub.fAbstractEn')}</label>
                            <button type="button" onClick={handleAITranslate} disabled={isGenerating.translate} className="btn-ai-magic">
                                {isGenerating.translate ? <Loader2 size={14} className="spin"/> : <Sparkles size={14}/>} 
-                               {isGenerating.translate ? 'Menerjemahkan...' : 'Auto-Translate (AI)'}
+                               {isGenerating.translate ? t('karya.sub.translating') : t('karya.sub.aiAutoTranslate')}
                            </button>
                        </div>
-                       <textarea name="abstrak_en" rows="5" className="input textarea" placeholder="English Abstract..." value={formData.abstrak_en} onChange={handleInputChange}></textarea>
+                       <textarea name="abstrak_en" rows="5" className="input textarea" placeholder={t('karya.sub.phAbstractEn')} value={formData.abstrak_en} onChange={handleInputChange}></textarea>
                     </div>
 
                     <div className="form-group mb-4">
                        <div className="label-with-ai">
-                           <label>Kata Kunci (Keywords) <span className="req">*</span></label>
+                           <label>{t('karya.sub.fKeywords')} <span className="req">*</span></label>
                            <button type="button" onClick={handleAIGenerateTags} disabled={isGenerating.tags} className="btn-ai-magic">
                                {isGenerating.tags ? <Loader2 size={14} className="spin"/> : <Sparkles size={14}/>} 
-                               {isGenerating.tags ? 'Menganalisis...' : 'Generate Keywords (AI)'}
+                               {isGenerating.tags ? t('karya.sub.analyzing') : t('karya.sub.aiKeywords')}
                            </button>
                        </div>
                        <div className="tags-input-container">
                            <div className="tags-wrapper">
                                {tags.map((tag, idx) => (<span key={idx} className="tag-chip">{tag} <X size={12} className="tag-close" onClick={() => removeTag(idx)}/></span>))}
-                               <input maxLength={300} type="text" className="tag-input" placeholder="Ketik kata kunci lalu tekan Enter..." value={tagInput} onChange={e => setTagInput(e.target.value)} onKeyDown={handleTagKeyDown}/>
+                               <input maxLength={300} type="text" className="tag-input" placeholder={t('karya.sub.phKeyword')} value={tagInput} onChange={e => setTagInput(e.target.value)} onKeyDown={handleTagKeyDown}/>
                            </div>
                        </div>
-                       <small className="hint-text">Gunakan Enter atau Koma (,) untuk memisahkan.</small>
+                       <small className="hint-text">{t('karya.sub.keywordHint')}</small>
                     </div>
 
                     <div className="form-group mb-4">
                        <div className="label-with-ai">
-                           <label>Daftar Pustaka (Referensi Utama)</label>
+                           <label>{t('karya.sub.fReferences')}</label>
                            <button type="button" onClick={handleAICitationFix} disabled={isGenerating.citation} className="btn-ai-magic">
                                {isGenerating.citation ? <Loader2 size={14} className="spin"/> : <Sparkles size={14}/>} 
-                               {isGenerating.citation ? 'Merapihkan...' : 'Rapihkan Format APA (AI)'}
+                               {isGenerating.citation ? t('karya.sub.tidying') : t('karya.sub.aiTidyRefs')}
                            </button>
                        </div>
-                       <textarea name="referensi" rows="4" className="input textarea" placeholder="Format APA disarankan. Ketik secara acak, AI akan merapihkannya..." value={formData.referensi} onChange={handleInputChange}></textarea>
+                       <textarea name="referensi" rows="4" className="input textarea" placeholder={t('karya.sub.phReferences')} value={formData.referensi} onChange={handleInputChange}></textarea>
                     </div>
 
                     <div className="form-group">
-                       <label>Sumber Pendanaan / Sponsor (Opsional)</label>
-                       <input maxLength={300} type="text" name="pendanaan" className="input" placeholder="Misal: DIPA Poltek Nuklir Tahun 2025" value={formData.pendanaan} onChange={handleInputChange}/>
+                       <label>{t('karya.sub.fFunding')}</label>
+                       <input maxLength={300} type="text" name="pendanaan" className="input" placeholder={t('karya.sub.phFunding')} value={formData.pendanaan} onChange={handleInputChange}/>
                     </div>
                   </div>
                 )}
 
                 {step === 3 && (
                   <div className="wizard-step animate-fade">
-                    <h3 className="section-title"><Users size={20}/> Tim Penulis</h3>
-                    
+                    <h3 className="section-title"><Users size={20}/> {t('karya.sub.step3Title')}</h3>
+
                     <div className="author-card primary">
-                       <div className="author-header"><span>Penulis Utama (Sesuai Akun)</span><CheckCircle2 size={16}/></div>
+                       <div className="author-header"><span>{t('karya.sub.primaryAuthor')}</span><CheckCircle2 size={16}/></div>
                        <div className="author-grid">
-                           <input maxLength={300} type="text" className="input" placeholder="Nama Lengkap *" value={penulis[0].nama} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'nama', e.target.value)} />
-                           <input maxLength={300} type="text" className="input" placeholder="NIM *" value={penulis[0].nim} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'nim', e.target.value)} />
-                           <input maxLength={500} type="url" className="input" placeholder="URL LinkedIn / ORCID (Opsional)" value={penulis[0].linkedin} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'linkedin', e.target.value)} />
+                           <input maxLength={300} type="text" className="input" placeholder={t('karya.sub.phFullName')} value={penulis[0].nama} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'nama', e.target.value)} />
+                           <input maxLength={300} type="text" className="input" placeholder={t('karya.sub.phNim')} value={penulis[0].nim} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'nim', e.target.value)} />
+                           <input maxLength={500} type="url" className="input" placeholder={t('karya.sub.phLinkedin')} value={penulis[0].linkedin} onChange={(e) => handleArrayChange(setPenulis, penulis, 0, 'linkedin', e.target.value)} />
                        </div>
                     </div>
 
@@ -738,44 +781,44 @@ const PublikasiSubmit = () => {
                       const realIndex = idx + 1;
                       return (
                       <div key={realIndex} className="author-card">
-                         <div className="author-header"><span>Anggota Tim {realIndex}</span><button type="button" onClick={() => removeArrayItem(setPenulis, penulis, realIndex)} className="btn-del-mini"><X size={14}/> Hapus</button></div>
+                         <div className="author-header"><span>{t('karya.sub.teamMember', { n: realIndex })}</span><button type="button" onClick={() => removeArrayItem(setPenulis, penulis, realIndex)} className="btn-del-mini"><X size={14}/> {t('karya.common.delete')}</button></div>
                          <div className="author-grid">
-                             <input maxLength={300} type="text" className="input" placeholder="Nama Lengkap *" value={p.nama} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'nama', e.target.value)} />
-                             <input maxLength={300} type="text" className="input" placeholder="NIM / Afiliasi *" value={p.nim} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'nim', e.target.value)} />
-                             <input maxLength={500} type="url" className="input full-row" placeholder="URL LinkedIn / ORCID (Opsional)" value={p.linkedin} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'linkedin', e.target.value)} />
+                             <input maxLength={300} type="text" className="input" placeholder={t('karya.sub.phFullName')} value={p.nama} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'nama', e.target.value)} />
+                             <input maxLength={300} type="text" className="input" placeholder={t('karya.sub.phNimAffiliation')} value={p.nim} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'nim', e.target.value)} />
+                             <input maxLength={500} type="url" className="input full-row" placeholder={t('karya.sub.phLinkedin')} value={p.linkedin} onChange={(e) => handleArrayChange(setPenulis, penulis, realIndex, 'linkedin', e.target.value)} />
                          </div>
                       </div>
                     )})}
-                    <button type="button" onClick={() => addArrayItem(setPenulis, penulis, {nama:'', nim:'', peran:'Anggota', linkedin:''})} className="btn-add-dashed"><Plus size={16}/> Tambah Anggota (Co-Author)</button>
+                    <button type="button" onClick={() => addArrayItem(setPenulis, penulis, {nama:'', nim:'', peran:'Anggota', linkedin:''})} className="btn-add-dashed"><Plus size={16}/> {t('karya.sub.addMember')}</button>
 
-                    <h3 className="section-title" style={{marginTop:40}}><GraduationCap size={20}/> Dosen Pembimbing</h3>
+                    <h3 className="section-title" style={{marginTop:40}}><GraduationCap size={20}/> {t('karya.sub.supervisorsTitle')}</h3>
                     {kontributor.map((k, idx) => (
                       <div key={idx} className="author-card">
-                         <div className="author-header"><span>Pembimbing {idx+1}</span><button type="button" onClick={() => removeArrayItem(setKontributor, kontributor, idx)} className="btn-del-mini"><X size={14}/> Hapus</button></div>
+                         <div className="author-header"><span>{t('karya.sub.supervisorN', { n: idx + 1 })}</span><button type="button" onClick={() => removeArrayItem(setKontributor, kontributor, idx)} className="btn-del-mini"><X size={14}/> {t('karya.common.delete')}</button></div>
                          <div className="author-grid">
-                             <input maxLength={300} type="text" className="input full-row" placeholder="Nama Dosen beserta Gelar *" value={k.nama} onChange={(e) => handleArrayChange(setKontributor, kontributor, idx, 'nama', e.target.value)} />
+                             <input maxLength={300} type="text" className="input full-row" placeholder={t('karya.sub.phSupervisorName')} value={k.nama} onChange={(e) => handleArrayChange(setKontributor, kontributor, idx, 'nama', e.target.value)} />
                          </div>
                       </div>
                     ))}
-                    <button type="button" onClick={() => addArrayItem(setKontributor, kontributor, {nama:'', peran:'Pembimbing'})} className="btn-add-dashed"><Plus size={16}/> Tambah Dosen Pembimbing</button>
-                    <h3 className="section-title" style={{marginTop:40}}><Phone size={20}/> Kontak Uploader (Internal)</h3>
+                    <button type="button" onClick={() => addArrayItem(setKontributor, kontributor, {nama:'', peran:'Pembimbing'})} className="btn-add-dashed"><Plus size={16}/> {t('karya.sub.addSupervisor')}</button>
+                    <h3 className="section-title" style={{marginTop:40}}><Phone size={20}/> {t('karya.sub.contactTitle')}</h3>
                     <div className="author-card" style={{ background: '#fffbeb', borderColor: '#fde68a' }}>
                         <p style={{fontSize: '0.85rem', color: '#b45309', marginBottom: '16px', lineHeight: '1.5'}}>
-                            Email dan No. WhatsApp ini <strong>tidak akan dipublikasikan</strong> secara umum. Hanya digunakan oleh Admin BEM untuk mengirimkan status verifikasi, catatan revisi, dan file <i>Letter of Acceptance (LoA)</i>.
+                            {rich(t('karya.sub.contactNote'), { b: <strong />, i: <i /> })}
                         </p>
                         <div className="form-grid">
                             <div className="form-group mb-0">
-                                <label>Email Aktif <span className="req">*</span></label>
+                                <label>{t('karya.sub.fEmail')} <span className="req">*</span></label>
                                 <div className="input-with-icon">
                                     <Mail size={16}/>
-                                    <input maxLength={254} type="email" name="email_kontak" className="input" placeholder="contoh@gmail.com" value={formData.email_kontak} onChange={handleInputChange} />
+                                    <input maxLength={254} type="email" name="email_kontak" className="input" placeholder={t('karya.sub.phEmail')} value={formData.email_kontak} onChange={handleInputChange} />
                                 </div>
                             </div>
                             <div className="form-group mb-0">
-                                <label>No. WhatsApp <span className="req">*</span></label>
+                                <label>{t('karya.sub.fWhatsapp')} <span className="req">*</span></label>
                                 <div className="input-with-icon">
                                     <Phone size={16}/>
-                                    <input maxLength={300} type="text" name="no_wa" className="input" placeholder="08123456xxxx" value={formData.no_wa} onChange={handleInputChange} />
+                                    <input maxLength={300} type="text" name="no_wa" className="input" placeholder={t('karya.sub.phWhatsapp')} value={formData.no_wa} onChange={handleInputChange} />
                                 </div>
                             </div>
                         </div>
@@ -785,56 +828,56 @@ const PublikasiSubmit = () => {
 
                 {step === 4 && (
                   <div className="wizard-step animate-fade">
-                    <h3 className="section-title"><FileCheck size={20}/> Kelengkapan Berkas & Hak Akses</h3>
-                    
+                    <h3 className="section-title"><FileCheck size={20}/> {t('karya.sub.step4Title')}</h3>
+
                     <div className="file-upload-group">
-                        <label>1. Naskah Utama / Full Text (PDF) <span className="req">*</span></label>
+                        <label>{t('karya.sub.fMainPdf')} <span className="req">*</span></label>
                         <input type="file" id="mainPdf" accept=".pdf" onChange={(e) => handleFileChange('mainPdf', e)} hidden />
                         <label htmlFor="mainPdf" className={`upload-zone ${files.mainPdf ? 'filled' : ''}`}>
                             <FileText size={32}/>
                             <div className="zone-text">
-                                {files.mainPdf ? <strong>{files.mainPdf.name} ({(files.mainPdf.size/1024/1024).toFixed(2)}MB)</strong> : <span>Klik untuk upload PDF Karya (Max 10MB)</span>}
+                                {files.mainPdf ? <strong>{files.mainPdf.name} ({(files.mainPdf.size/1024/1024).toFixed(2)}MB)</strong> : <span>{t('karya.sub.clickUploadPdf')}</span>}
                             </div>
                         </label>
                         {/* LINK FILE LAMA JIKA ADA */}
                         {existingFiles.file_view_url && !files.mainPdf && (
                             <div className="existing-file-alert">
-                                <CheckCircle2 size={14} color="#16a34a"/> Naskah utama lama sudah tersimpan di server. Anda tidak perlu upload ulang jika tidak ada revisi file. 
-                                <br/><a href={safeHref(existingFiles.file_view_url)} target="_blank" rel="noreferrer" style={{marginLeft:'18px'}}>📄 Lihat PDF Saat Ini</a>
+                                <CheckCircle2 size={14} color="#16a34a"/> {t('karya.sub.mainExisting')}
+                                <br/><a href={safeHref(existingFiles.file_view_url)} target="_blank" rel="noreferrer" style={{marginLeft:'18px'}}>{t('karya.sub.viewCurrentPdf')}</a>
                             </div>
                         )}
                     </div>
 
                     <div className="file-upload-group">
-                        <label>2. Hasil Cek Plagiasi / Turnitin (PDF) - Opsional</label>
+                        <label>{t('karya.sub.fPlagiasi')}</label>
                         <input type="file" id="plagiasiPdf" accept=".pdf" onChange={(e) => handleFileChange('plagiasiPdf', e)} hidden />
                         <label htmlFor="plagiasiPdf" className={`upload-zone ${files.plagiasiPdf ? 'filled' : ''}`}>
                             <ShieldCheck size={32}/>
                             <div className="zone-text">
-                                {files.plagiasiPdf ? <strong>{files.plagiasiPdf.name}</strong> : <span>Lampirkan bukti similarity (Meningkatkan kekuatan publikasi)</span>}
+                                {files.plagiasiPdf ? <strong>{files.plagiasiPdf.name}</strong> : <span>{t('karya.sub.plagiasiHint')}</span>}
                             </div>
                         </label>
                         {/* LINK FILE LAMA JIKA ADA */}
                         {existingFiles.plagiasi_url && !files.plagiasiPdf && (
                             <div className="existing-file-alert">
-                                <ShieldCheck size={14}/> Bukti plagiasi lama sudah tersimpan di server. 
-                                <a href={safeHref(existingFiles.plagiasi_url)} target="_blank" rel="noreferrer">Lihat File</a>
+                                <ShieldCheck size={14}/> {t('karya.sub.plagiasiExisting')}
+                                <a href={safeHref(existingFiles.plagiasi_url)} target="_blank" rel="noreferrer">{t('karya.sub.viewFile')}</a>
                             </div>
                         )}
                     </div>
 
                     <div className="form-group mb-4">
-                       <label>3. Tautan Dataset / Source Code Eksternal (Opsional)</label>
-                       <div className="input-with-icon"><Globe size={16}/><input maxLength={500} type="url" name="dataset_link" className="input" placeholder="Misal: Link GitHub, Google Drive, Mendeley Data..." value={formData.dataset_link} onChange={handleInputChange}/></div>
-                       <small className="hint-text">Mendukung gerakan Open Science agar riset Anda bisa direplikasi.</small>
+                       <label>{t('karya.sub.fDataset')}</label>
+                       <div className="input-with-icon"><Globe size={16}/><input maxLength={500} type="url" name="dataset_link" className="input" placeholder={t('karya.sub.phDataset')} value={formData.dataset_link} onChange={handleInputChange}/></div>
+                       <small className="hint-text">{t('karya.sub.datasetHint')}</small>
                     </div>
 
                     <div className="form-group mb-4">
-                       <label>4. Visibilitas Hak Akses Publik <span className="req">*</span></label>
+                       <label>{t('karya.sub.fVisibility')} <span className="req">*</span></label>
                        <select name="visibilitas" className="input" onChange={handleInputChange} value={formData.visibilitas}>
-                           <option value="Open Access">🔓 Open Access (PDF bisa diunduh publik)</option>
-                           <option value="Internal Campus">🔒 Internal Campus (PDF hanya untuk mahasiswa login)</option>
-                           <option value="Embargoed">⏳ Embargo (PDF dikunci sementara untuk paten/HAKI)</option>
+                           <option value="Open Access">{t('karya.sub.visOpen')}</option>
+                           <option value="Internal Campus">{t('karya.sub.visInternal')}</option>
+                           <option value="Embargoed">{t('karya.sub.visEmbargo')}</option>
                        </select>
                     </div>
 
@@ -843,8 +886,8 @@ const PublikasiSubmit = () => {
                         <input type="checkbox" checked={agreement} onChange={(e) => setAgreement(e.target.checked)} />
                         <span className="checkmark-modern"></span>
                         <div className="agreement-text">
-                          <strong>Pernyataan Integritas Akademik</strong>
-                          <p>Saya menyatakan dengan sadar bahwa karya ini adalah asli, bukan hasil plagiarisme, tidak melanggar hak cipta pihak ketiga, dan saya menyetujui lisensi distribusi kepada sistem Repository ini.</p>
+                          <strong>{t('karya.sub.agreementTitle')}</strong>
+                          <p>{t('karya.sub.agreementText')}</p>
                         </div>
                       </label>
                     </div>
@@ -852,15 +895,15 @@ const PublikasiSubmit = () => {
                 )}
 
                 <div className="wizard-actions">
-                    {step > 1 ? (<button type="button" onClick={prevStep} className="btn-sec"><ChevronLeft size={16}/> Kembali</button>) : <div/>}
-                    
+                    {step > 1 ? (<button type="button" onClick={prevStep} className="btn-sec"><ChevronLeft size={16}/> {t('karya.sub.back')}</button>) : <div/>}
+
                     {step < 4 ? (
-                        <button type="button" onClick={nextStep} className="btn-pri">Lanjut <ChevronRight size={16}/></button>
+                        <button type="button" onClick={nextStep} className="btn-pri">{t('karya.sub.next')} <ChevronRight size={16}/></button>
                     ) : (
-                        <div style={{display:'flex', gap:10}}>
-                            <button type="button" onClick={() => handleSubmit(true)} className="btn-sec"><Save size={16}/> Simpan Draft</button>
+                        <div className="wizard-actions-end">
+                            <button type="button" onClick={() => handleSubmit(true)} className="btn-sec"><Save size={16}/> {t('karya.sub.saveDraft')}</button>
                             <button type="button" onClick={() => handleSubmit(false)} className="btn-pri final" disabled={!agreement || (!files.mainPdf && !existingFiles.file_view_url)}>
-                                <UploadCloud size={16}/> Ajukan Verifikasi
+                                <UploadCloud size={16}/> {t('karya.sub.submitVerification')}
                             </button>
                         </div>
                     )}
@@ -873,35 +916,35 @@ const PublikasiSubmit = () => {
                 
                 <div className="card meter-card">
                     <div className="meter-head">
-                        <Award size={18} color="#f59e0b"/> <strong>Kekuatan Publikasi</strong>
+                        <Award size={18} color="#f59e0b"/> <strong>{t('karya.sub.meterTitle')}</strong>
                         <span className="meter-score">{strength}%</span>
                     </div>
                     <div className="meter-bar-bg">
                         <div className="meter-bar-fill" style={{width: `${strength}%`, background: strength >= 80 ? '#10b981' : strength >= 50 ? '#3b82f6' : '#f59e0b'}}></div>
                     </div>
                     <p className="meter-desc">
-                        {strength === 100 ? "🌟 Sempurna! Karya Anda memiliki metadata sangat lengkap." : "Lengkapi Abstrak EN, Cover, Plagiasi, atau ORCID untuk skor 100%."}
+                        {strength === 100 ? t('karya.sub.meterPerfect') : t('karya.sub.meterHint')}
                     </p>
                 </div>
 
                 <div className="card live-preview-card">
-                    <div className="preview-label"><Eye size={14}/> Simulasi Tampilan Publik</div>
+                    <div className="preview-label"><Eye size={14}/> {t('karya.sub.previewLabel')}</div>
                     
                     <div className="preview-content">
                         <div className="preview-cover" style={{background: files.coverImage ? `url(${URL.createObjectURL(files.coverImage)}) center/cover` : existingFiles.cover_url ? `url(${existingFiles.cover_url}) center/cover` : '#f1f5f9'}}>
                             {!files.coverImage && !existingFiles.cover_url && <ImageIcon size={32} color="#cbd5e1"/>}
                         </div>
                         
-                        <div className="preview-type">{(formData.jenis_karya === 'Lainnya' ? formData.jenis_karya_lainnya : formData.jenis_karya) || "Jenis Publikasi"}</div>
-                        <div className="preview-title">{formData.judul || "Judul Publikasi Akan Tampil Di Sini..."}</div>
-                        
-                        <div className="preview-authors">{penulis[0]?.nama || "Nama Penulis"} {penulis.length > 1 && <span> et al.</span>}</div>
-                        
-                        <div className="preview-abstract">{formData.abstrak ? (formData.abstrak.length > 120 ? formData.abstrak.substring(0, 120) + '...' : formData.abstrak) : "Abstrak belum diisi. Pembaca akan melihat cuplikan abstrak di area ini untuk memahami konteks karya Anda."}</div>
+                        <div className="preview-type">{(formData.jenis_karya === 'Lainnya' ? formData.jenis_karya_lainnya : formData.jenis_karya) || t('karya.sub.previewType')}</div>
+                        <div className="preview-title">{formData.judul || t('karya.sub.previewTitle')}</div>
+
+                        <div className="preview-authors">{penulis[0]?.nama || t('karya.sub.previewAuthor')} {penulis.length > 1 && <span> et al.</span>}</div>
+
+                        <div className="preview-abstract">{formData.abstrak ? (formData.abstrak.length > 120 ? formData.abstrak.substring(0, 120) + '...' : formData.abstrak) : t('karya.sub.previewAbstract')}</div>
 
                         {tags.length > 0 && (
                             <div className="preview-tags">
-                                {tags.slice(0,3).map((t,i) => <span key={i}>{t}</span>)}
+                                {tags.slice(0,3).map((tg,i) => <span key={i}>{tg}</span>)}
                                 {tags.length > 3 && <span>+{tags.length - 3}</span>}
                             </div>
                         )}
@@ -909,7 +952,7 @@ const PublikasiSubmit = () => {
                 </div>
 
                 <div className="card citation-preview">
-                    <div className="preview-label"><Quote size={14}/> Auto-Citation (APA Format)</div>
+                    <div className="preview-label"><Quote size={14}/> {t('karya.sub.citationLabel')}</div>
                     <p>{autoCitation}</p>
                 </div>
 

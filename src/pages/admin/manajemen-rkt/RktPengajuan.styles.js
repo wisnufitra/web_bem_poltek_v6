@@ -165,8 +165,17 @@ export const globalCss = `
         /* Tombol Wrap Teks Mobile */
         .pulse-btn { height: auto !important; white-space: normal !important; line-height: 1.4 !important; font-size: 0.9rem !important; padding: 12px !important; }
 
-        div[style*="max-height: 400px"], div[style*="maxHeight: 400px"] { 
-            padding: 0 12px 24px 12px !important; 
+        div[style*="max-height: 400px"], div[style*="maxHeight: 400px"] {
+            padding: 0 12px 24px 12px !important;
         }
+
+        /* Formulir unggah & judul agar tidak sesak di layar kecil */
+        .rkt-title { font-size: 1.5rem !important; letter-spacing: -0.5px !important; overflow-wrap: anywhere; }
+        .rkt-upload-header { padding: 24px 16px !important; }
+        .rkt-form-body { padding: 20px 16px !important; }
+        .rkt-dropzone { padding: 24px 12px !important; }
+        .rkt-form-actions { flex-direction: column-reverse !important; gap: 12px !important; }
+        .rkt-form-actions button { width: 100% !important; }
+        .rkt-page .reject-note { max-width: 100% !important; }
     }
 `;

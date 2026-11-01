@@ -77,6 +77,7 @@ const KelolaTentang = () => {
                 }
             } catch (error) {
                 console.error("Gagal mengambil data:", error);
+                showToast('Gagal memuat data. Muat ulang halaman sebelum menyimpan agar isi yang tersimpan tidak tertimpa nilai bawaan.', 'error');
             } finally {
                 setLoading(false);
             }
@@ -308,9 +309,9 @@ const KelolaTentang = () => {
                                             <div className="misi-number">{index + 1}</div>
                                             <textarea className="sb-textarea no-resize" rows="2" value={m} onChange={(e) => handleMisiChange(index, e.target.value)} placeholder="Tuliskan rumusan misi..."></textarea>
                                             <div className="misi-controls">
-                                                <button type="button" onClick={() => moveMisi(index, 'up')} disabled={index === 0} className="btn-misi-ctrl" title="Naikkan"><ArrowUp size={16}/></button>
-                                                <button type="button" onClick={() => moveMisi(index, 'down')} disabled={index === formData.misi.length - 1} className="btn-misi-ctrl" title="Turunkan"><ArrowDown size={16}/></button>
-                                                <button type="button" onClick={() => removeMisi(index)} className="btn-misi-ctrl danger" title="Hapus"><Trash2 size={16}/></button>
+                                                <button aria-label="Naikkan" type="button" onClick={() => moveMisi(index, 'up')} disabled={index === 0} className="btn-misi-ctrl" title="Naikkan"><ArrowUp size={16}/></button>
+                                                <button aria-label="Turunkan" type="button" onClick={() => moveMisi(index, 'down')} disabled={index === formData.misi.length - 1} className="btn-misi-ctrl" title="Turunkan"><ArrowDown size={16}/></button>
+                                                <button aria-label="Hapus" type="button" onClick={() => removeMisi(index)} className="btn-misi-ctrl danger" title="Hapus"><Trash2 size={16}/></button>
                                             </div>
                                         </div>
                                     ))}

@@ -178,7 +178,8 @@ const events = async () => (await admin.collection('pemilihan_events').get()).do
     });
     if (ok) {
       await step('C2 sidebar menampilkan Panel KPU & halaman Ringkasan memuat', async () => {
-        await page.getByText('Panel KPU / Panitia').waitFor();
+        // Tombol grup di sidebar (nama yang sama kini juga tampil sebagai remah roti di header, jadi getByText saja ambigu).
+        await page.getByRole('button', { name: 'Panel KPU / Panitia' }).waitFor();
         await page.getByText(/Ringkasan/).first().waitFor();
       });
       await step('C3 Pengaturan: banner v2 TIDAK muncul (event baru sudah v2)', async () => {
@@ -346,7 +347,11 @@ const events = async () => (await admin.collection('pemilihan_events').get()).do
     await step('F1 KPU aktifkan mode TPS & buat petugas registrasi + bilik', async () => {
       await login(page, 'kpu');
       await page.goto(`${BASE}/admin/evoting/${state.eventId}/pengaturan`);
-      await page.locator('label.switch:has(#offlineToggle)').click();
+      // Sesudah suara pertama masuk, mode TPS hanya boleh diubah Master (firestore.rules panitiaLiveEditOk): di sini Master yang menyalakannya lewat DB,
+      // lalu KPU membuat akun petugas lewat antarmuka.
+      await withDb((db) => db.doc(`pemilihan_events/${state.eventId}`).update({ isOfflineMode: true }));
+      await page.reload();
+      if (!(await page.locator('#offlineToggle').isChecked())) await page.locator('label.switch:has(#offlineToggle)').click();
       await page.getByText('Pembuatan Akun Petugas TPS').waitFor();
       const create = async (role, nama) => {
         await page.fill('input[placeholder*="Nama/ID petugas"]', nama);

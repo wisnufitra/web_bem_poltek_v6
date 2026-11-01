@@ -27,12 +27,23 @@ export const styleSheet = `
     .mobile-menu-scroll{overflow-y:auto;padding:100px 30px 30px}
     .mobile-link{color:#e2e8f0;text-decoration:none;font-size:1.1rem;font-weight:500;padding:10px 0;display:block}.mobile-link.sub-link{padding-left:16px;font-size:1rem;color:#cbd5e0}.mobile-link.active{color:#3b82f6;font-weight:600}.mobile-link.logout{color:#ef4444}.mobile-menu-heading{color:#94a3b8;font-size:.9rem;text-transform:uppercase;margin-top:16px;margin-bottom:4px}.mobile-menu-container hr{width:100%;border:none;border-top:1px solid #334155}
     
-    @media(min-width:1025px){
+    .nav-link,.nav-dropdown-toggle{white-space:nowrap}
+    /* Menu tertutup tidak boleh bisa difokus keyboard / dibaca pembaca layar (dulu hanya digeser keluar layar) */
+    .mobile-menu-container{visibility:hidden;transition:transform .3s ease-in-out,visibility 0s linear .3s}
+    .mobile-menu-container.open{visibility:visible;transition:transform .3s ease-in-out,visibility 0s}
+    button.mobile-link{background:0 0;border:none;width:100%;text-align:left;font-family:inherit;cursor:pointer}
+    .mobile-user{color:#94a3b8;font-size:.85rem;padding:4px 0 8px;overflow-wrap:anywhere}
+    .mobile-bell{display:flex;align-items:center;margin-left:auto;margin-right:4px;color:#fff}
+    .mobile-hamburger{min-width:44px;min-height:44px}
+    .mobile-menu-scroll{max-height:100%;-webkit-overflow-scrolling:touch}
+    /* Titik pindah ke menu geser: 8 tautan + pemilih bahasa + lonceng + avatar butuh sekitar 1180px; di bawah itu menu desktop
+       memadat/patah baris. Dulu 1024px (tablet landscape pas, tetapi jendela 1025-1180px berdesakan). */
+    @media(min-width:1280px){
         .desktop-menu{display:flex}
-        .mobile-hamburger{display:none}
+        .mobile-hamburger,.mobile-bell{display:none}
         .mobile-menu-container, .mobile-menu-overlay {display: none !important;}
     }
-    @media(max-width:1024px){
+    @media(max-width:1279px){
         .desktop-menu{display:none}
     }
 `;

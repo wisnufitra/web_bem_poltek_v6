@@ -254,7 +254,7 @@ export const styleSheet = `
     justify-content: center; z-index: 3000; animation: fadeIn 0.3s ease;
   }
   .claim-modal-card {
-    background: white; width: 450px; border-radius: 24px; position: relative;
+    background: white; width: 450px; max-width: calc(100vw - 32px); max-height: 92vh; overflow-y: auto; border-radius: 24px; position: relative;
     overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
     animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -328,7 +328,7 @@ export const styleSheet = `
     justify-content: center; z-index: 4000; animation: fadeIn 0.2s ease;
   }
   .confirm-modal-card {
-    background: white; width: 400px; border-radius: 20px; padding: 32px;
+    background: white; width: 400px; max-width: calc(100vw - 32px); border-radius: 20px; padding: 32px;
     text-align: center; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2);
     animation: slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
@@ -359,8 +359,26 @@ export const styleSheet = `
   .btn-confirm-exec.retract { background: #d97706; }
   .btn-confirm-exec.retract:hover { background: #b45309; transform: scale(1.02); }
 
+  .input-w-nim { width: 100px; flex-shrink: 0; }
+  .input-w-role { width: 130px; flex-shrink: 0; }
+  .qr-wrap svg { width: 120px; height: 120px; margin-bottom: 5px; }
+  .doc-title, .doc-id { overflow-wrap: anywhere; }
+  .tab-btn { min-height: 44px; }
+
+  /* Teks bahasa Inggris lebih panjang: tombol boleh membungkus baris, ikon tidak ikut menyusut, kolom aksi dibatasi lebarnya. */
+  .btn-action, .btn-upload-new, .btn-pri, .btn-sec { text-align: center; }
+  .btn-action svg, .btn-upload-new svg, .btn-pri svg, .btn-sec svg, .btn-claim-now svg, .gelar-badge svg { flex-shrink: 0; }
+  .doc-actions { max-width: 240px; }
+  .stat-lbl, .claim-modal-body h2, .confirm-content h3 { overflow-wrap: anywhere; }
+  .modal-footer-edit { flex-wrap: wrap; }
+
   /* RESPONSIVE */
   @media (max-width: 768px) {
+    .doc-actions { max-width: none; }
+    .dynamic-row-edit { flex-wrap: wrap; }
+    .dynamic-row-edit .input-text { flex: 1 1 120px; min-width: 0; }
+    .input-w-nim, .input-w-role { width: auto; flex: 1 1 100px; }
+    .modal-panel-edit { max-width: calc(100vw - 24px); }
     .karya-header { flex-direction: column; align-items: flex-start; gap: 16px; }
     .control-bar { flex-direction: column; align-items: stretch; }
     .search-box { width: 100%; }

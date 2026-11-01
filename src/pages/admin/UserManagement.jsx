@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { db, auth } from '../../firebase/firebaseConfig';
 import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, where, orderBy, limit, writeBatch } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
@@ -36,19 +36,35 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { confirmAsync } from '../../utils/notify';
 import { createStyleElement } from '../../utils/cspSafeStyle';
 import { cssStyles } from './UserManagement.styles';
-import { reconcileUserDirectory } from '../../utils/userDirectory';
+import { reconcileUserDirectory, writeDirectoryEntry } from '../../utils/userDirectory';
 import { UNVERIFIED_RETENTION_DAYS } from '../../utils/emailVerification';
+import { isProtectedRole, isKpuAssignment, roleAfterRemoval } from '../../utils/roleSafety';
+import { cleanName, cleanNim, validateField } from '../../utils/registerValidation';
 
 const ITEMS_PER_PAGE = 10;
 
 // umur pendaftaran dalam hari (0 bila tanggal tidak tercatat)
 const ageDays = (u) => (u.createdAt && u.createdAt.seconds ? (Date.now() / 1000 - u.createdAt.seconds) / 86400 : 0);
 
+// Label peran untuk manusia. Dulu semua yang bukan master/admin tertulis "Mahasiswa", termasuk akun KPU (role_global 'panitia').
+const ROLE_LABELS = { master: 'Master Admin', admin: 'Administrator', panitia: 'KPU (Panitia)', mahasiswa: 'Mahasiswa', peserta_poster: 'Peserta Poster' };
+const roleLabel = (role) => ROLE_LABELS[role] || role || 'Tanpa peran';
+
+// Menutup panel/modal dengan tombol Esc
+const useEscape = (active, onEscape) => {
+    useEffect(() => {
+        if (!active) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') onEscape(); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [active, onEscape]);
+};
+
 // --- HELPER: DATE PARSER ---
 const parseDate = (dateVal) => {
     if (!dateVal) return '-';
-    if (dateVal.seconds) return new Date(dateVal.seconds * 1000).toLocaleDateString('id-ID');
-    return new Date(dateVal).toLocaleDateString('id-ID');
+    const d = dateVal.seconds ? new Date(dateVal.seconds * 1000) : new Date(dateVal);
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID');
 };
 
 const parseDateTime = (dateVal) => {
@@ -61,13 +77,78 @@ const parseDateTime = (dateVal) => {
     });
 };
 
+// Menu aksi "...": bisa dibuka dengan arahkan tetikus, klik/ketuk, dan keyboard. Dulu hanya CSS :hover, sehingga tidak bisa dipakai di HP.
+// Dibuka lewat hover menutup lagi saat tetikus pergi; dibuka lewat klik/ketuk/keyboard tetap terbuka sampai ditutup.
+const ActionMenu = ({ label, children }) => {
+    const [open, setOpen] = useState(false);
+    const [pinned, setPinned] = useState(false);
+    const rootRef = useRef(null);
+    const buttonRef = useRef(null);
+    const menuRef = useRef(null);
+    const focusOnOpen = useRef(false);
+
+    const close = useCallback(() => { setOpen(false); setPinned(false); }, []);
+    const closeAndRefocus = useCallback(() => { close(); if (buttonRef.current) buttonRef.current.focus(); }, [close]);
+    useEscape(open, closeAndRefocus);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const onOutside = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) close(); };
+        document.addEventListener('pointerdown', onOutside);
+        if (focusOnOpen.current && menuRef.current) {
+            const first = menuRef.current.querySelector('button');
+            if (first) first.focus();
+        }
+        focusOnOpen.current = false;
+        return () => document.removeEventListener('pointerdown', onOutside);
+    }, [open, close]);
+
+    const openPinned = (viaKeyboard) => { focusOnOpen.current = viaKeyboard; setOpen(true); setPinned(true); };
+
+    const onMenuKeyDown = (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const items = Array.from(menuRef.current.querySelectorAll('button'));
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    };
+
+    return (
+        <div
+            className={`dropdown-action${open ? ' open' : ''}`}
+            ref={rootRef}
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !pinned) setOpen(false); }}
+        >
+            <button
+                type="button"
+                ref={buttonRef}
+                aria-label={label}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className="btn-icon"
+                onClick={(e) => { if (pinned) close(); else openPinned(e.detail === 0); }}
+                onKeyDown={(e) => { if (e.key === 'ArrowDown' && !pinned) { e.preventDefault(); openPinned(true); } }}
+            >
+                <MoreHorizontal size={16}/>
+            </button>
+            {open && (
+                <div className="dropdown-menu" role="menu" ref={menuRef} onKeyDown={onMenuKeyDown} onClick={close}>
+                    {children}
+                </div>
+            )}
+        </div>
+    );
+};
+
 // --- 2. COMPONENT: SIDE DRAWER (DETAIL & LOGS) ---
-const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
+const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
+    useEscape(!!user, onClose);
     if (!user) return null;
     return (
         <>
             <div className="drawer-overlay" onClick={onClose} />
-            <div className="drawer-panel">
+            <div className="drawer-panel" role="dialog" aria-modal="true" aria-label="Detail pengguna">
                 <div className="drawer-header">
                     <h3>Detail Pengguna</h3>
                     <button aria-label="Tutup" onClick={onClose} className="close-btn"><X size={20}/></button>
@@ -87,11 +168,9 @@ const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
                             <h4>{user.namaTampilan}</h4>
                             <p>{user.email}</p>
                             <div className="badge-container">
-                                <span className={`status-pill ${user.role_global}`}>
-                                    {user.role_global === 'master' ? 'Master Admin' : (user.role_global === 'admin' ? 'Administrator' : 'Mahasiswa')}
-                                </span>
+                                <span className={`status-pill ${user.role_global}`}>{roleLabel(user.role_global)}</span>
                                 {user.isVerifiedStudent ? (
-                                    <span className="status-pill verified"><ShieldCheck size={12}/> Verified</span>
+                                    <span className="status-pill verified"><ShieldCheck size={12}/> Disetujui</span>
                                 ) : (
                                     <span className="status-pill pending" title="Belum disetujui admin/KPU sebagai mahasiswa"><ShieldAlert size={12}/> Belum disetujui</span>
                                 )}
@@ -145,7 +224,7 @@ const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
                         ) : (
                             <div className="empty-box">
                                 <Users size={24} style={{opacity:0.5, marginBottom:8}}/>
-                                <p>User belum ditugaskan dalam struktur organisasi manapun.</p>
+                                <p>Pengguna belum ditugaskan dalam struktur organisasi mana pun.</p>
                             </div>
                         )}
                     </div>
@@ -165,7 +244,7 @@ const UserDetailDrawer = ({ user, onClose, auditLogs }) => {
                                 </div>
                             )) : (
                                 <div className="empty-box" style={{padding: '16px'}}>
-                                    <p>Belum ada rekaman aktivitas.</p>
+                                    <p>{logsError ? 'Log aktivitas gagal dimuat. Coba buka lagi.' : 'Belum ada rekaman aktivitas.'}</p>
                                 </div>
                             )}
                         </div>
@@ -193,6 +272,9 @@ const UserManagement = () => {
     const [selectedIds, setSelectedIds] = useState(new Set()); 
     const [detailUser, setDetailUser] = useState(null); 
     const [userAuditLogs, setUserAuditLogs] = useState([]);
+    const [auditLogsError, setAuditLogsError] = useState(false);
+    // Target modal jabatan terpisah dari detailUser: dulu berbagi state, sehingga menutup modal jabatan tiba-tiba membuka panel detail.
+    const [assignTarget, setAssignTarget] = useState(null);
 
     const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -220,7 +302,7 @@ const UserManagement = () => {
                 
                 const userList = usersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 setUsers(userList.filter(u => u.role_global !== 'master')); 
-                if (masterSnap.exists()) setMasterOrg(masterSnap.data().entities);
+                if (masterSnap.exists()) setMasterOrg(masterSnap.data().entities || {});
                 // Direktori nama (untuk fitur pilih-anggota): samakan dengan daftar akun, termasuk akun lama yang belum pernah login ulang
                 reconcileUserDirectory(usersSnap.docs)
                     .then((n) => { if (n) showToast(`Direktori nama disinkronkan (${n} akun)`); })
@@ -233,20 +315,31 @@ const UserManagement = () => {
         fetchData();
     }, []);
 
+    const detailUserId = detailUser ? detailUser.id : null;
+    const detailUserEmail = detailUser ? detailUser.email : null;
     useEffect(() => {
-        if (detailUser) {
-            const fetchLogs = async () => {
-                try {
-                    const q = query(collection(db, 'histori'), where('email', '==', detailUser.email), orderBy('timestamp', 'desc'), limit(5));
-                    const snap = await getDocs(q);
-                    setUserAuditLogs(snap.docs.map(d => d.data()));
-                } catch (e) { console.error(e); }
-            };
-            fetchLogs();
-        }
-    }, [detailUser]);
+        if (!detailUserId) return undefined;
+        let batal = false;
+        setUserAuditLogs([]);
+        setAuditLogsError(false);
+        const fetchLogs = async () => {
+            try {
+                const q = query(collection(db, 'histori'), where('email', '==', detailUserEmail || ''), orderBy('timestamp', 'desc'), limit(5));
+                const snap = await getDocs(q);
+                if (!batal) setUserAuditLogs(snap.docs.map(d => d.data()));
+            } catch (e) { console.error(e); if (!batal) setAuditLogsError(true); }
+        };
+        fetchLogs();
+        return () => { batal = true; };
+    }, [detailUserId, detailUserEmail]);
 
     const showToast = (msg, type = 'success') => setToast({ msg, type });
+
+    const closeDetail = useCallback(() => setDetailUser(null), []);
+    const closeEditModal = useCallback(() => setIsEditModalOpen(false), []);
+    const closeAssignModal = useCallback(() => setIsAssignModalOpen(false), []);
+    useEscape(isEditModalOpen && !isSaving, closeEditModal);
+    useEscape(isAssignModalOpen && !isSaving, closeAssignModal);
 
     // BACKFILL SATU KALI (2026-07-30, audit menyeluruh): field baru `assignedEntityIds`
     // (dipakai firestore.rules lewat isAdminOfEntity() untuk scoping "admin organisasi MANA")
@@ -302,12 +395,12 @@ const UserManagement = () => {
         else if (activeTab === 'Admin') result = result.filter(u => u.role_global === 'admin');
         else if (activeTab !== 'Semua') result = result.filter(u => u.assignments?.some(a => a.type === activeTab.toLowerCase()));
 
-        if (searchTerm) {
-            const lower = searchTerm.toLowerCase();
+        if (searchTerm.trim()) {
+            const lower = searchTerm.trim().toLowerCase();
             result = result.filter(u => 
                 (u.namaTampilan || '').toLowerCase().includes(lower) || 
                 (u.email || '').toLowerCase().includes(lower) || 
-                (u.nim || '').includes(lower)
+                String(u.nim || '').toLowerCase().includes(lower)
             );
         }
 
@@ -346,68 +439,74 @@ const UserManagement = () => {
     const handleOpenEdit = (user) => {
         setEditForm({ 
             id: user.id, 
-            namaTampilan: user.namaTampilan, 
+            namaTampilan: user.namaTampilan || '', 
             nim: user.nim || '', 
-            email: user.email,
+            email: user.email || '',
             prodi: user.prodi || '' // <-- TAMBAHKAN INI
         });
         setIsEditModalOpen(true);
     };
 
-    const handleSaveProfile = async () => {
-        if (!editForm.namaTampilan) return showToast("Nama tidak boleh kosong", "error");
+    const handleSaveProfile = async (e) => {
+        if (e) e.preventDefault();
+        if (isSaving) return;
+        // Bersihkan isian dulu: dulu nama berisi spasi saja lolos, dan spasi di awal/akhir ikut tersimpan.
+        const namaTampilan = cleanName(editForm.namaTampilan);
+        const nim = cleanNim(editForm.nim);
+        const prodi = cleanName(editForm.prodi);
+        if (!namaTampilan) return showToast("Nama tidak boleh kosong", "error");
+        const asal = users.find(u => u.id === editForm.id);
+        // NIM lama yang tidak diubah tidak divalidasi ulang, supaya data lama tetap bisa diperbaiki namanya. Kosong = akun non-mahasiswa.
+        if (nim && nim !== String((asal && asal.nim) || '')) {
+            const nimError = validateField('nim', { nim });
+            if (nimError) return showToast(nimError, "error");
+        }
         setIsSaving(true);
         try {
             const userRef = doc(db, 'users', editForm.id);
-            
-            // 1. Tambahkan prodi di updateDoc (Firestore)
-            await updateDoc(userRef, { 
-                namaTampilan: editForm.namaTampilan, 
-                nim: editForm.nim,
-                prodi: editForm.prodi 
-            });
-            
-            // 2. Tambahkan prodi di state lokal (agar tabel langsung berubah tanpa refresh)
-            setUsers(prev => prev.map(u => u.id === editForm.id ? { 
-                ...u, 
-                namaTampilan: editForm.namaTampilan, 
-                nim: editForm.nim,
-                prodi: editForm.prodi 
-            } : u));
-            
+            await updateDoc(userRef, { namaTampilan, nim, prodi });
+            // Direktori nama (pilih anggota) ikut berubah; fungsi ini tidak pernah melempar.
+            if (!asal || asal.namaTampilan !== namaTampilan) await writeDirectoryEntry(editForm.id, namaTampilan);
+            setUsers(prev => prev.map(u => u.id === editForm.id ? { ...u, namaTampilan, nim, prodi } : u));
             showToast("Profil berhasil diperbarui");
             setIsEditModalOpen(false);
-        } catch (error) { 
-            showToast("Gagal update profil", "error"); 
-        } finally { 
-            setIsSaving(false); 
+        } catch (error) {
+            console.error(error);
+            showToast("Gagal memperbarui profil", "error");
+        } finally {
+            setIsSaving(false);
         }
     };
 
     const handleOpenAssign = (mode, user = null) => {
         setAssignMode(mode);
-        if (mode === 'single') setDetailUser(user);
+        setAssignTarget(mode === 'single' ? user : null);
         setAssignForm({ orgId: '', division: '', position: '', period: '2025/2026' });
         setIsAssignModalOpen(true);
     };
 
     const handleSaveRole = async () => {
-        if (!assignForm.orgId || !assignForm.division || !assignForm.position) return showToast("Data tidak lengkap", "error");
+        const period = (assignForm.period || '').trim();
+        if (!assignForm.orgId || !assignForm.division || !assignForm.position || !period) return showToast("Lengkapi periode, organisasi, divisi, dan jabatan", "error");
         
         setIsSaving(true);
         try {
             const orgData = masterOrg[assignForm.orgId];
             const newRole = {
                 entity_id: assignForm.orgId, entity_name: orgData.name, type: orgData.type,
-                division: assignForm.division, position: assignForm.position, period: assignForm.period, assignedAt: new Date().toISOString()
+                division: assignForm.division, position: assignForm.position, period, assignedAt: new Date().toISOString()
             };
 
             const batch = writeBatch(db);
-            const targetIds = assignMode === 'single' ? [detailUser.id] : Array.from(selectedIds);
+            const targetIds = assignMode === 'single' ? [assignTarget.id] : Array.from(selectedIds);
             const updatedUserMaps = [];
+            const skippedProtected = [];
 
             targetIds.forEach(uid => {
                 const u = users.find(x => x.id === uid);
+                if (!u) return;   // sudah dihapus sementara masih terpilih
+                // Master/KPU: peran sistemnya tidak boleh tertimpa role_global:'admin' (lihat utils/roleSafety.ts).
+                if (isProtectedRole(u.role_global)) { skippedProtected.push(u.namaTampilan || u.email || uid); return; }
                 const currentAssignments = u.assignments || [];
                 const isDuplicate = currentAssignments.some(a => 
                     a.entity_id === newRole.entity_id && a.division === newRole.division && a.position === newRole.position
@@ -433,24 +532,38 @@ const UserManagement = () => {
                 }
             });
 
-            await batch.commit();
+            if (updatedUserMaps.length === 0 && skippedProtected.length === 0) {
+                return showToast("Pengguna terpilih sudah memegang jabatan ini.", "error");
+            }
+            if (updatedUserMaps.length > 0) await batch.commit();
             setUsers(prev => prev.map(u => {
                 const update = updatedUserMaps.find(up => up.id === u.id);
                 return update ? { ...u, role_global: 'admin', isVerifiedStudent: true, assignments: update.assignments, assignedEntityIds: update.assignedEntityIds } : u;
             }));
-            showToast("Jabatan berhasil diberikan!");
+            if (skippedProtected.length > 0) {
+                showToast(`${updatedUserMaps.length > 0 ? 'Sebagian diberikan. ' : ''}Dilewati karena Master/KPU (perannya tidak boleh ditimpa): ${skippedProtected.join(', ')}`, updatedUserMaps.length > 0 ? 'success' : 'error');
+            } else {
+                showToast("Jabatan berhasil diberikan!");
+            }
             setIsAssignModalOpen(false);
             setSelectedIds(new Set());
         } catch (error) { console.error(error); showToast("Gagal menyimpan", "error"); } finally { setIsSaving(false); }
     };
 
     const handleRemoveRole = async (userId, idx) => {
-        if(!await confirmAsync("Cabut jabatan ini?")) return;
+        const namaJabatan = users.find(u => u.id === userId)?.assignments?.[idx]?.position;
+        if(!await confirmAsync(`Cabut jabatan${namaJabatan ? ` "${namaJabatan}"` : ' ini'}?`, { danger: true, confirmLabel: 'Ya, Cabut' })) return;
         try {
             const target = users.find(u => u.id === userId);
+            // Jabatan KPU (panitia_voting) disinkronkan ke panitiaVotingEventIds oleh Master E-Voting; mencabutnya dari sini akan
+            // meninggalkan delegasi yang tidak sinkron. Arahkan ke menu yang benar, jangan ubah apa pun.
+            if (isKpuAssignment(target.assignments[idx])) {
+                return showToast("Jabatan KPU dicabut lewat menu Master E-Voting, bukan di sini.", "error");
+            }
             const newAssigns = [...target.assignments];
             newAssigns.splice(idx, 1);
-            const newRoleGlobal = newAssigns.length === 0 ? 'mahasiswa' : 'admin';
+            // Master/KPU: peran sistemnya dipertahankan; hanya daftar jabatan yang berubah.
+            const newRoleGlobal = roleAfterRemoval(target.role_global, newAssigns.length);
             // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): recompute `assignedEntityIds`
             // dari assignments yang TERSISA -- kalau org yang dicabut ini masih punya assignment
             // lain (mis. jabatan lain di organisasi sama), entity_id itu tetap dipertahankan;
@@ -459,22 +572,26 @@ const UserManagement = () => {
             await updateDoc(doc(db, 'users', userId), { assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds });
             setUsers(prev => prev.map(u => u.id === userId ? { ...u, assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds } : u));
             showToast("Jabatan dicabut");
-        } catch (e) { showToast("Gagal hapus", "error"); }
+        } catch (e) { console.error(e); showToast("Gagal mencabut jabatan", "error"); }
     };
 
     const handleDeleteUser = async () => {
+        if (isSaving) return;
+        setIsSaving(true);
         try {
             await deleteDoc(doc(db, 'users', confirmModal.userId));
             try { await deleteDoc(doc(db, 'users_directory', confirmModal.userId)); } catch (dirError) { /* direktori nama: bukan jalur kritis */ }
             setUsers(prev => prev.filter(u => u.id !== confirmModal.userId));
+            setSelectedIds(prev => { const next = new Set(prev); next.delete(confirmModal.userId); return next; });
+            setDetailUser(prev => (prev && prev.id === confirmModal.userId ? null : prev));
             showToast("Profil dihapus (akun login tetap ada di Authentication)");
             setConfirmModal(null);
-        } catch (e) { showToast("Gagal hapus user", "error"); }
+        } catch (e) { console.error(e); showToast("Gagal menghapus pengguna", "error"); } finally { setIsSaving(false); }
     };
 
     const handleResetPass = async (email) => {
         try { await sendPasswordResetEmail(auth, email); showToast(`Link reset terkirim ke ${email}`); } 
-        catch (e) { showToast("Gagal kirim link", "error"); }
+        catch (e) { console.error(e); showToast("Gagal mengirim tautan reset", "error"); }
     };
 
     const handleManualVerify = async (user) => {
@@ -482,13 +599,15 @@ const UserManagement = () => {
         try {
             await updateDoc(doc(db, 'users', user.id), { isVerifiedStudent: true });
             setUsers(prev => prev.map(u => u.id === user.id ? { ...u, isVerifiedStudent: true } : u));
-            showToast("User berhasil diverifikasi.");
-        } catch (error) { showToast("Gagal memverifikasi", "error"); }
+            showToast("Mahasiswa berhasil disetujui.");
+        } catch (error) { console.error(error); showToast("Gagal menyetujui pengguna", "error"); }
     };
 
+    // Hanya baris di halaman ini yang berubah; pilihan di halaman lain tidak boleh ikut hilang.
     const toggleSelectAll = (e) => {
-        if (e.target.checked) setSelectedIds(new Set(paginatedUsers.map(u => u.id)));
-        else setSelectedIds(new Set());
+        const next = new Set(selectedIds);
+        paginatedUsers.forEach(u => { if (e.target.checked) next.add(u.id); else next.delete(u.id); });
+        setSelectedIds(next);
     };
     const toggleSelectUser = (id) => {
         const newSet = new Set(selectedIds);
@@ -496,14 +615,17 @@ const UserManagement = () => {
         setSelectedIds(newSet);
     };
 
+    const detailUserLive = detailUser ? (users.find(u => u.id === detailUser.id) || detailUser) : null;
+    const assignBlocked = assignMode === 'single' && assignTarget && isProtectedRole(assignTarget.role_global);
+
     // --- RENDER ---
     return (
         <div className="user-mgmt-container">
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
             
             {/* DRAWER */}
-            {detailUser && !isAssignModalOpen && (
-                <UserDetailDrawer user={detailUser} auditLogs={userAuditLogs} onClose={() => setDetailUser(null)} />
+            {detailUserLive && (
+                <UserDetailDrawer user={detailUserLive} auditLogs={userAuditLogs} logsError={auditLogsError} onClose={closeDetail} />
             )}
 
             <div className="page-header">
@@ -511,14 +633,6 @@ const UserManagement = () => {
                     <h1 className="page-title">Manajemen Pengguna</h1>
                     <p className="page-subtitle">Kelola akses, verifikasi mahasiswa, dan struktur organisasi.</p>
                 </div>
-                <button
-                    onClick={handleBackfillAssignedEntityIds}
-                    disabled={isBackfillingEntityIds}
-                    title="Khusus Master -- sinkronkan field assignedEntityIds dari assignments yang sudah ada. Wajib dijalankan sebelum rules keamanan terbaru (audit 2026-07-30) di-deploy."
-                    style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#334155', fontSize: '0.85rem', fontWeight: 600, cursor: isBackfillingEntityIds ? 'not-allowed' : 'pointer', opacity: isBackfillingEntityIds ? 0.7 : 1 }}
-                >
-                    {isBackfillingEntityIds ? 'Menyinkronkan...' : 'Backfill assignedEntityIds (Master)'}
-                </button>
             </div>
 
             {/* CONTROL BAR */}
@@ -526,7 +640,7 @@ const UserManagement = () => {
                 <div className="control-row">
                     <div className="search-wrapper">
                         <Search size={18} className="search-icon"/>
-                        <input maxLength={300} placeholder="Cari berdasarkan Nama, Email, atau NIM..." value={searchTerm} onChange={(e) => {setSearchTerm(e.target.value); setCurrentPage(1);}} />
+                        <input maxLength={300} aria-label="Cari pengguna" placeholder="Cari berdasarkan Nama, Email, atau NIM..." value={searchTerm} onChange={(e) => {setSearchTerm(e.target.value); setCurrentPage(1);}} />
                     </div>
                     <div className="tabs-wrapper">
                         {['Semua', 'Pending', 'Admin', 'Eksekutif', 'Legislatif', 'Yudikatif', 'UKM', 'HIMA'].map(tab => (
@@ -554,6 +668,7 @@ const UserManagement = () => {
                 <div className="bulk-bar">
                     <div className="bulk-count"><CheckCircle size={18}/> {selectedIds.size} Data Terpilih</div>
                     <div className="bulk-btns">
+                        <button className="btn-bulk ghost" onClick={() => setSelectedIds(new Set())}>Batalkan</button>
                         <button className="btn-bulk primary" onClick={() => handleOpenAssign('bulk')}><UserCog size={16}/> Tetapkan Jabatan Massal</button>
                     </div>
                 </div>
@@ -565,9 +680,9 @@ const UserManagement = () => {
                     <table className="modern-table">
                         <thead>
                             <tr>
-                                <th style={{width: 48}}><input type="checkbox" className="custom-checkbox" onChange={toggleSelectAll} checked={paginatedUsers.length > 0 && paginatedUsers.every(u => selectedIds.has(u.id))}/></th>
-                                <th onClick={() => setSortConfig({key: 'namaTampilan', direction: sortConfig.direction === 'asc' ? 'desc' : 'asc'})} style={{cursor: 'pointer', width: '35%'}}>
-                                    <div className="th-content">Identitas Pengguna <ChevronsUpDown size={14}/></div>
+                                <th style={{width: 48}}><input type="checkbox" className="custom-checkbox" aria-label="Pilih semua pengguna di halaman ini" onChange={toggleSelectAll} checked={paginatedUsers.length > 0 && paginatedUsers.every(u => selectedIds.has(u.id))}/></th>
+                                <th style={{width: '35%'}} aria-sort={sortConfig.key === 'namaTampilan' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                                    <button type="button" className="th-content th-sort" onClick={() => setSortConfig({key: 'namaTampilan', direction: sortConfig.key === 'namaTampilan' && sortConfig.direction === 'asc' ? 'desc' : 'asc'})}>Identitas Pengguna <ChevronsUpDown size={14}/></button>
                                 </th>
                                 <th style={{width: '20%'}}>Status Akses</th>
                                 <th style={{width: '25%'}}>Penugasan (Role)</th>
@@ -577,11 +692,11 @@ const UserManagement = () => {
                         <tbody>
                             {paginatedUsers.length > 0 ? paginatedUsers.map(user => (
                                 <tr key={user.id} className={selectedIds.has(user.id) ? 'selected' : ''}>
-                                    <td><input type="checkbox" className="custom-checkbox" checked={selectedIds.has(user.id)} onChange={() => toggleSelectUser(user.id)}/></td>
+                                    <td><input type="checkbox" className="custom-checkbox" aria-label={`Pilih ${user.namaTampilan || user.email || 'pengguna'}`} checked={selectedIds.has(user.id)} onChange={() => toggleSelectUser(user.id)}/></td>
                                     <td>
-                                        <div className="user-cell" onClick={() => setDetailUser(user)}>
+                                        <div className="user-cell" role="button" tabIndex={0} aria-label={`Lihat detail ${user.namaTampilan || user.email || 'pengguna'}`} onClick={() => setDetailUser(user)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDetailUser(user); } }}>
                                             <div className="avatar">
-                                                {user.foto ? <img loading="lazy" decoding="async" src={user.foto} alt="Ava"/> : user.namaTampilan?.charAt(0).toUpperCase()}
+                                                {user.foto ? <img loading="lazy" decoding="async" src={user.foto} alt=""/> : user.namaTampilan?.charAt(0).toUpperCase()}
                                             </div>
                                             <div className="user-info-group">
                                                 <div className="name">{user.namaTampilan}</div>
@@ -591,7 +706,7 @@ const UserManagement = () => {
                                     </td>
                                     <td>
                                         <div className="status-cell">
-                                            <span className={`badge ${user.role_global}`}>{user.role_global}</span>
+                                            <span className={`badge ${user.role_global}`}>{roleLabel(user.role_global)}</span>
                                             
                                             {!user.isVerifiedStudent && user.role_global === 'mahasiswa' && (
                                                 <span className="badge-warning" title="Belum disetujui admin/KPU sebagai mahasiswa (terpisah dari verifikasi email)"><ShieldAlert size={10}/> Belum disetujui</span>
@@ -615,7 +730,7 @@ const UserManagement = () => {
                                             {user.assignments?.length > 0 ? user.assignments.map((role, idx) => (
                                                 <span key={idx} className="role-tag">
                                                     <span className="truncate" title={`${role.entity_name} - ${role.position}`}>{role.entity_name} ({role.position})</span>
-                                                    <button onClick={() => handleRemoveRole(user.id, idx)} title="Cabut Jabatan"><X size={10}/></button>
+                                                    <button onClick={() => handleRemoveRole(user.id, idx)} title="Cabut Jabatan" aria-label={`Cabut jabatan ${role.position || ''} ${role.entity_name || ''}`.trim()}><X size={12}/></button>
                                                 </span>
                                             )) : <span style={{color:'#94a3b8', fontSize:'0.8rem', fontStyle:'italic'}}>-</span>}
                                         </div>
@@ -623,20 +738,17 @@ const UserManagement = () => {
                                     <td>
                                         <div className="action-cell">
                                             {(!user.isVerifiedStudent && user.role_global === 'mahasiswa') && (
-                                                <button className="btn-icon success" title="Verifikasi Akun Secara Manual" onClick={() => handleManualVerify(user)}>
+                                                <button className="btn-icon success" title="Setujui sebagai mahasiswa" aria-label={`Setujui ${user.namaTampilan || 'pengguna'} sebagai mahasiswa`} onClick={() => handleManualVerify(user)}>
                                                     <CheckCircle size={16}/>
                                                 </button>
                                             )}
-                                            <button className="btn-icon primary-light" title="Atur Jabatan" onClick={() => handleOpenAssign('single', user)}><Shield size={16}/></button>
-                                            <button className="btn-icon" title="Edit Profil" onClick={() => handleOpenEdit(user)}><Pencil size={16}/></button>
+                                            <button className="btn-icon primary-light" title="Atur Jabatan" aria-label={`Atur jabatan ${user.namaTampilan || 'pengguna'}`} onClick={() => handleOpenAssign('single', user)}><Shield size={16}/></button>
+                                            <button className="btn-icon" title="Edit Profil" aria-label={`Edit profil ${user.namaTampilan || 'pengguna'}`} onClick={() => handleOpenEdit(user)}><Pencil size={16}/></button>
                                             
-                                            <div className="dropdown-action">
-                                                <button aria-label="Opsi lainnya" className="btn-icon"><MoreHorizontal size={16}/></button>
-                                                <div className="dropdown-menu">
-                                                    <button onClick={() => handleResetPass(user.email)}><KeyRound size={14}/> Kirim Reset Password</button>
-                                                    <button className="danger" onClick={() => setConfirmModal({userId: user.id, name: user.namaTampilan})}><Trash2 size={14}/> Hapus Pengguna</button>
-                                                </div>
-                                            </div>
+                                            <ActionMenu label={`Opsi lainnya untuk ${user.namaTampilan || 'pengguna'}`}>
+                                                <button role="menuitem" onClick={() => handleResetPass(user.email)}><KeyRound size={14}/> Kirim Reset Password</button>
+                                                <button role="menuitem" className="danger" onClick={() => setConfirmModal({userId: user.id, name: user.namaTampilan})}><Trash2 size={14}/> Hapus Pengguna</button>
+                                            </ActionMenu>
                                         </div>
                                     </td>
                                 </tr>
@@ -657,10 +769,21 @@ const UserManagement = () => {
                 </div>
             )}
 
+            {/* Alat pemeliharaan: jarang dipakai, jadi tidak ditaruh sebagai tombol utama di kepala halaman. */}
+            {!loading && (
+                <details className="maint-tools">
+                    <summary>Alat pemeliharaan (Master)</summary>
+                    <p>Hitung ulang field <code>assignedEntityIds</code> semua pengguna dari jabatan yang sudah ada. Hanya perlu bila akses admin suatu organisasi tidak sesuai dengan jabatannya. Aman dijalankan berkali-kali.</p>
+                    <button type="button" className="btn-maint" onClick={handleBackfillAssignedEntityIds} disabled={isBackfillingEntityIds}>
+                        {isBackfillingEntityIds ? 'Menyinkronkan...' : 'Sinkronkan ulang akses organisasi'}
+                    </button>
+                </details>
+            )}
+
             {/* --- MODAL EDIT PROFILE (MODERN) --- */}
             {isEditModalOpen && (
                 <div className="modal-overlay">
-                    <div className="modal-content">
+                    <div className="modal-content" role="dialog" aria-modal="true" aria-label="Edit profil pengguna">
                         <div className="modal-header">
                             <div>
                                 <h3>Edit Profil Pengguna</h3>
@@ -668,44 +791,44 @@ const UserManagement = () => {
                             </div>
                             <button aria-label="Tutup" className="btn-close-modal" onClick={() => setIsEditModalOpen(false)}><X size={20}/></button>
                         </div>
-                        <div className="modal-body">
+                        <form id="um-edit-form" className="modal-body" onSubmit={handleSaveProfile} noValidate>
                             <div className="input-group-modern">
-                                <label>Nama Lengkap</label>
+                                <label htmlFor="um-edit-nama">Nama Lengkap</label>
                                 <div className="input-with-icon">
                                     <User size={18} className="icon"/>
-                                    <input maxLength={300} value={editForm.namaTampilan} onChange={(e) => setEditForm({...editForm, namaTampilan: e.target.value})} placeholder="Nama Sesuai KTP/KTM" />
+                                    <input id="um-edit-nama" maxLength={120} value={editForm.namaTampilan} onChange={(e) => setEditForm({...editForm, namaTampilan: e.target.value})} placeholder="Nama Sesuai KTP/KTM" />
                                 </div>
                             </div>
                             <div className="input-group-modern">
-                                <label>Nomor Induk Mahasiswa (NIM)</label>
+                                <label htmlFor="um-edit-nim">Nomor Induk Mahasiswa (NIM)</label>
                                 <div className="input-with-icon">
                                     <Hash size={18} className="icon"/>
-                                    <input maxLength={300} value={editForm.nim} onChange={(e) => setEditForm({...editForm, nim: e.target.value})} placeholder="Contoh: 01200..." />
+                                    <input id="um-edit-nim" maxLength={30} value={editForm.nim} onChange={(e) => setEditForm({...editForm, nim: e.target.value})} placeholder="Contoh: 01200..." />
                                 </div>
                             </div>
                             <div className="input-group-modern">
-                                <label>Program Studi</label>
+                                <label htmlFor="um-edit-prodi">Program Studi</label>
                                 <div className="input-with-icon">
                                     <GraduationCap size={18} className="icon"/>
                                     <input maxLength={300} 
-                                        value={editForm.prodi} 
+                                        id="um-edit-prodi" value={editForm.prodi} 
                                         onChange={(e) => setEditForm({...editForm, prodi: e.target.value})} 
                                         placeholder="Contoh: Elektronika Instrumentasi" 
                                     />
                                 </div>
                             </div>
                             <div className="input-group-modern disabled">
-                                <label>Email Terdaftar</label>
+                                <label htmlFor="um-edit-email">Email Terdaftar</label>
                                 <div className="input-with-icon">
                                     <Mail size={18} className="icon"/>
-                                    <input maxLength={300} value={editForm.email} disabled />
+                                    <input id="um-edit-email" maxLength={300} value={editForm.email} disabled />
                                 </div>
                                 <span className="helper-text">Email digunakan untuk login dan tidak dapat diubah di sini.</span>
                             </div>
-                        </div>
+                        </form>
                         <div className="modal-footer">
-                            <button className="btn-sec" onClick={() => setIsEditModalOpen(false)}>Batal</button>
-                            <button className="btn-pri" onClick={handleSaveProfile} disabled={isSaving}>
+                            <button type="button" className="btn-sec" onClick={() => setIsEditModalOpen(false)}>Batal</button>
+                            <button type="submit" form="um-edit-form" className="btn-pri" disabled={isSaving}>
                                 {isSaving ? <><Loader2 className="spin" size={16}/> Menyimpan...</> : <><Save size={16}/> Simpan Perubahan</>}
                             </button>
                         </div>
@@ -716,7 +839,7 @@ const UserManagement = () => {
             {/* --- MODAL ASSIGN ROLE (MODERN) --- */}
             {isAssignModalOpen && (
                 <div className="modal-overlay">
-                    <div className="modal-content">
+                    <div className="modal-content" role="dialog" aria-modal="true" aria-label="Tetapkan jabatan">
                         <div className="modal-header">
                             <div>
                                 <h3>{assignMode === 'bulk' ? `Penugasan Massal` : 'Tetapkan Jabatan'}</h3>
@@ -725,36 +848,39 @@ const UserManagement = () => {
                             <button aria-label="Tutup" className="btn-close-modal" onClick={() => setIsAssignModalOpen(false)}><X size={20}/></button>
                         </div>
                         <div className="modal-body">
-                            {assignMode === 'single' && detailUser && (
+                            {assignMode === 'single' && assignTarget && (
                                 <div className="user-summ-box">
                                     <div className="user-summ-header">
                                         <div className="user-summ-avatar">
-                                            {detailUser.namaTampilan.charAt(0)}
+                                            {(assignTarget.namaTampilan || '?').charAt(0).toUpperCase()}
                                         </div>
                                         <div className="user-summ-info">
-                                            <strong>{detailUser.namaTampilan}</strong>
-                                            <span>{detailUser.email}</span>
+                                            <strong>{assignTarget.namaTampilan}</strong>
+                                            <span>{assignTarget.email}</span>
                                         </div>
                                     </div>
-                                    {detailUser.registration_note && (
-                                        <div className="user-note"><MessageSquare size={14}/> <span><strong>Request:</strong> {detailUser.registration_note}</span></div>
+                                    {assignTarget.registration_note && (
+                                        <div className="user-note"><MessageSquare size={14}/> <span><strong>Request:</strong> {assignTarget.registration_note}</span></div>
+                                    )}
+                                    {assignBlocked && (
+                                        <div className="user-note"><ShieldAlert size={14}/> <span>Akun ini berperan {roleLabel(assignTarget.role_global)}. Jabatan organisasi tidak dapat ditetapkan di sini agar perannya tidak tertimpa; delegasi KPU diatur lewat menu Master E-Voting.</span></div>
                                     )}
                                 </div>
                             )}
 
                             <div className="form-grid-2">
                                 <div className="input-group-modern">
-                                    <label>Periode Jabatan</label>
+                                    <label htmlFor="um-assign-period">Periode Jabatan</label>
                                     <div className="input-with-icon">
                                         <Calendar size={18} className="icon"/>
-                                        <input maxLength={300} value={assignForm.period} onChange={(e) => setAssignForm({...assignForm, period: e.target.value})} placeholder="Contoh: 2025/2026"/>
+                                        <input id="um-assign-period" maxLength={30} value={assignForm.period} onChange={(e) => setAssignForm({...assignForm, period: e.target.value})} placeholder="Contoh: 2025/2026"/>
                                     </div>
                                 </div>
                                 <div className="input-group-modern">
-                                    <label>Pilih Entitas Organisasi</label>
+                                    <label htmlFor="um-assign-org">Pilih Entitas Organisasi</label>
                                     <div className="input-with-icon">
                                         <Building2 size={18} className="icon"/>
-                                        <select value={assignForm.orgId} onChange={(e) => setAssignForm({...assignForm, orgId: e.target.value, division: '', position: ''})}>
+                                        <select id="um-assign-org" value={assignForm.orgId} onChange={(e) => setAssignForm({...assignForm, orgId: e.target.value, division: '', position: ''})}>
                                             <option value="">-- Pilih Organisasi --</option>
                                             {Object.values(masterOrg).map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
                                         </select>
@@ -762,23 +888,23 @@ const UserManagement = () => {
                                     </div>
                                 </div>
                                 <div className="input-group-modern">
-                                    <label>Pilih Divisi / Kementerian</label>
+                                    <label htmlFor="um-assign-div">Pilih Divisi / Kementerian</label>
                                     <div className="input-with-icon">
                                         <Users size={18} className="icon"/>
-                                        <select value={assignForm.division} onChange={(e) => setAssignForm({...assignForm, division: e.target.value})} disabled={!assignForm.orgId}>
+                                        <select id="um-assign-div" value={assignForm.division} onChange={(e) => setAssignForm({...assignForm, division: e.target.value})} disabled={!assignForm.orgId}>
                                             <option value="">-- Pilih Divisi --</option>
-                                            {assignForm.orgId && masterOrg[assignForm.orgId]?.divisions.map((d, i) => <option key={i} value={d}>{d}</option>)}
+                                            {assignForm.orgId && masterOrg[assignForm.orgId]?.divisions?.map((d, i) => <option key={i} value={d}>{d}</option>)}
                                         </select>
                                         <ChevronDown size={16} className="select-arrow"/>
                                     </div>
                                 </div>
                                 <div className="input-group-modern">
-                                    <label>Pilih Tingkat Jabatan</label>
+                                    <label htmlFor="um-assign-pos">Pilih Tingkat Jabatan</label>
                                     <div className="input-with-icon">
                                         <Briefcase size={18} className="icon"/>
-                                        <select value={assignForm.position} onChange={(e) => setAssignForm({...assignForm, position: e.target.value})} disabled={!assignForm.orgId}>
+                                        <select id="um-assign-pos" value={assignForm.position} onChange={(e) => setAssignForm({...assignForm, position: e.target.value})} disabled={!assignForm.orgId}>
                                             <option value="">-- Pilih Jabatan --</option>
-                                            {assignForm.orgId && masterOrg[assignForm.orgId]?.positions.map((p, i) => <option key={i} value={p}>{p}</option>)}
+                                            {assignForm.orgId && masterOrg[assignForm.orgId]?.positions?.map((p, i) => <option key={i} value={p}>{p}</option>)}
                                         </select>
                                         <ChevronDown size={16} className="select-arrow"/>
                                     </div>
@@ -787,7 +913,7 @@ const UserManagement = () => {
                         </div>
                         <div className="modal-footer">
                             <button className="btn-sec" onClick={() => setIsAssignModalOpen(false)}>Batal</button>
-                            <button className="btn-pri" onClick={handleSaveRole} disabled={isSaving}>
+                            <button className="btn-pri" onClick={handleSaveRole} disabled={isSaving || assignBlocked}>
                                 {isSaving ? <><Loader2 className="spin" size={16}/> Memproses...</> : <><UserCog size={16}/> Tetapkan Jabatan</>}
                             </button>
                         </div>
@@ -807,6 +933,7 @@ const UserManagement = () => {
                 confirmLabel="Ya, Hapus Sekarang"
                 cancelLabel="Batalkan"
                 danger
+                isProcessing={isSaving}
                 onCancel={() => setConfirmModal(null)}
                 onConfirm={handleDeleteUser}
             />

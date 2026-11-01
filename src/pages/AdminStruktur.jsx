@@ -233,7 +233,7 @@ const AdminStruktur = () => {
             setShowAddForm(false);
             setNewPeriode({ namaKabinet: '', tahunPeriode: '', orgId: Object.keys(metadataMaster)[0] || '' });
             showToast("Periode baru berhasil dibuat!");
-        } catch (error) { notify("Gagal membuat periode."); }
+        } catch (error) { console.error(error); notify("Gagal membuat periode.", "error"); }
     };
 
     const handleTambahDivisiKustom = async (e) => {
@@ -245,7 +245,7 @@ const AdminStruktur = () => {
             });
             setNewDivisiName(''); setShowAddDivisi(false);
             showToast("Divisi khusus berhasil ditambahkan!");
-        } catch (error) { notify("Gagal menambah divisi."); }
+        } catch (error) { console.error(error); notify("Gagal menambah divisi.", "error"); }
     };
 
     const hapusDivisiKustom = async (divisiId, namaDivisi) => {
@@ -253,7 +253,7 @@ const AdminStruktur = () => {
         try {
             await deleteDoc(doc(db, "kabinet", selectedKabinet.id, "divisi", divisiId));
             showToast("Divisi berhasil dibubarkan.");
-        } catch (error) { notify("Gagal menghapus divisi."); }
+        } catch (error) { console.error(error); notify("Gagal menghapus divisi.", "error"); }
     };
 
     const toggleStatusPublik = async (kabinetId, statusSekarang) => {
@@ -267,7 +267,7 @@ const AdminStruktur = () => {
             });
             await batch.commit();
             showToast("Status publikasi diperbarui.");
-        } catch (error) { notify("Gagal mengubah status."); }
+        } catch (error) { console.error(error); notify("Gagal mengubah status.", "error"); }
     };
 
     // ==========================================
@@ -545,9 +545,11 @@ const AdminStruktur = () => {
     };
     
     const hapusPembina = async (id) => {
-        if(!await confirmAsync("Yakin hapus pembina ini?")) return;
-        await deleteDoc(doc(db, "pembina", id));
-        showToast("Pembina dihapus.");
+        if(!await confirmAsync("Yakin hapus pembina ini?", { danger: true, confirmLabel: 'Ya, Hapus' })) return;
+        try {
+            await deleteDoc(doc(db, "pembina", id));
+            showToast("Pembina dihapus.");
+        } catch (error) { console.error(error); notify("Gagal menghapus pembina.", "error"); }
     };
 
     const filteredUsersSearch = usersMaster.filter(u => 
@@ -627,7 +629,7 @@ const AdminStruktur = () => {
                             <div className="card">
                                 <div className="card-header-flex">
                                     <h3 className="card-title"><History size={18}/> Riwayat Kabinet</h3>
-                                    <button onClick={() => setShowAddForm(!showAddForm)} className="btn-icon-primary" title="Tambah Periode"><PlusCircle size={20}/></button>
+                                    <button aria-label="Tambah Periode" onClick={() => setShowAddForm(!showAddForm)} className="btn-icon-primary" title="Tambah Periode"><PlusCircle size={20}/></button>
                                 </div>
                                 
                                 {showAddForm && (
@@ -751,8 +753,8 @@ const AdminStruktur = () => {
                                                         <h3><Building2 size={18} color="#3b82f6"/> {divisi.namaDivisi}</h3>
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                                             <div className="order-actions" style={{ flexDirection: 'row', background: '#f8fafc', padding: '2px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                                                                <button onClick={() => ubahUrutanDivisi(divIdx, 'UP')} disabled={divIdx === 0 || searchTermAnggota !== ''} title="Geser Divisi ke Atas"><ChevronUp size={16}/></button>
-                                                                <button onClick={() => ubahUrutanDivisi(divIdx, 'DOWN')} disabled={divIdx === filteredDivisiList.length - 1 || searchTermAnggota !== ''} title="Geser Divisi ke Bawah"><ChevronDown size={16}/></button>
+                                                                <button aria-label="Geser Divisi ke Atas" onClick={() => ubahUrutanDivisi(divIdx, 'UP')} disabled={divIdx === 0 || searchTermAnggota !== ''} title="Geser Divisi ke Atas"><ChevronUp size={16}/></button>
+                                                                <button aria-label="Geser Divisi ke Bawah" onClick={() => ubahUrutanDivisi(divIdx, 'DOWN')} disabled={divIdx === filteredDivisiList.length - 1 || searchTermAnggota !== ''} title="Geser Divisi ke Bawah"><ChevronDown size={16}/></button>
                                                             </div>
                                                             <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                                 <Building2 size={18} color="#3b82f6"/> {divisi.namaDivisi}
@@ -761,7 +763,7 @@ const AdminStruktur = () => {
                                                         <div style={{display:'flex', gap:'8px'}}>
                                                             {/* Tombol Hapus Divisi (Hanya untuk divisi yg tidak ada di metadata) */}
                                                             {!(metadataMaster[selectedKabinet.orgId]?.divisions || []).includes(divisi.namaDivisi) && (
-                                                                <button onClick={() => hapusDivisiKustom(divisi.id, divisi.namaDivisi)} className="btn-icon-danger" title="Bubarkan Divisi Ini"><Trash2 size={16}/></button>
+                                                                <button aria-label="Bubarkan Divisi Ini" onClick={() => hapusDivisiKustom(divisi.id, divisi.namaDivisi)} className="btn-icon-danger" title="Bubarkan Divisi Ini"><Trash2 size={16}/></button>
                                                             )}
                                                             <button onClick={() => openModal('ADD', divisi.id)} className="btn-tambah-anggota"><UserPlus size={16}/> Tambah Anggota</button>
                                                         </div>
@@ -795,9 +797,9 @@ const AdminStruktur = () => {
                                                                             <button aria-label="Buka/tutup" onClick={() => ubahUrutan(divisi.id, idx, 'DOWN')} disabled={idx === divisi.anggota.length - 1 || searchTermAnggota !== ''}><ChevronDown size={14}/></button>
                                                                         </div>
                                                                         <div className="main-actions">
-                                                                            {!isLinked && <button onClick={() => openModal('LINK', divisi.id, idx, ang)} className="btn-act btn-link" title="Tautkan Akun"><LinkIcon size={14}/></button>}
-                                                                            <button onClick={() => openModal('EDIT', divisi.id, idx, ang)} className="btn-act" title="Edit/Mutasi"><Edit2 size={14}/></button>
-                                                                            <button onClick={() => hapusAnggota(divisi.id, idx)} className="btn-act btn-del" title="Hapus"><Trash2 size={14}/></button>
+                                                                            {!isLinked && <button aria-label="Tautkan Akun" onClick={() => openModal('LINK', divisi.id, idx, ang)} className="btn-act btn-link" title="Tautkan Akun"><LinkIcon size={14}/></button>}
+                                                                            <button aria-label="Edit/Mutasi" onClick={() => openModal('EDIT', divisi.id, idx, ang)} className="btn-act" title="Edit/Mutasi"><Edit2 size={14}/></button>
+                                                                            <button aria-label="Hapus" onClick={() => hapusAnggota(divisi.id, idx)} className="btn-act btn-del" title="Hapus"><Trash2 size={14}/></button>
                                                                         </div>
                                                                     </div>
                                                                 </div>

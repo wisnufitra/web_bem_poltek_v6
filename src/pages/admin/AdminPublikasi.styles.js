@@ -419,4 +419,44 @@ export const INLINE_CSS_1 = `
             gap: 6px;
             }
             .btn-check-dup.outline:hover { background: #dbeafe; }
+
+            .btn-clear-search { min-width: 28px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; }
+            .list-title { overflow-wrap: anywhere; }
+            .file-actions-row { flex-wrap: wrap; }
+
+            /* --- RESPONSIF: tablet & HP --- */
+            @media (max-width: 768px) {
+              .page-header { flex-direction: column; align-items: flex-start; gap: 12px; }
+              .header-stats { flex-wrap: wrap; }
+              .search-wrap { width: 100%; box-sizing: border-box; }
+              .filter-bar { flex-direction: column; align-items: stretch; }
+              .tabs { overflow-x: auto; }
+              .tab-btn { white-space: nowrap; min-height: 40px; }
+              .alert-duplicate { flex-direction: column; align-items: stretch; gap: 12px; }
+              .alert-duplicate .btn-check-dup { width: 100%; justify-content: center; min-height: 40px; }
+              .admin-list-item { flex-wrap: wrap; }
+              .list-content { min-width: 0; flex-basis: calc(100% - 5px); }
+              .list-header { flex-direction: column; gap: 6px; align-items: flex-start; }
+              .list-meta { white-space: normal; }
+              .list-actions { flex-basis: 100%; padding: 10px 16px; border-left: none; border-top: 1px solid #f1f5f9; justify-content: flex-end; }
+              .btn-mini { min-height: 40px; }
+              .pagination-container { flex-direction: column; gap: 12px; align-items: flex-start; }
+              .pagination-buttons { flex-wrap: wrap; }
+
+              .modal-panel { max-width: 100%; max-height: 100vh; height: 100%; border-radius: 0; }
+              .modal-head { flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-radius: 0; }
+              .head-left { min-width: 0; flex: 1; }
+              .trunc-title { max-width: 45vw; }
+              .modal-scroll { padding: 16px; }
+              .view-grid { grid-template-columns: 1fr; padding: 14px; }
+              .view-box.full { grid-column: span 1; }
+              .form-row { grid-template-columns: 1fr; gap: 0; }
+              .dynamic-row { flex-wrap: wrap; }
+              .dynamic-row .grow { flex-basis: 100%; }
+              .w-sm, .w-md { flex: 1 1 120px; width: auto; }
+              .modal-footer, .modal-footer-edit { flex-wrap: wrap; padding: 14px 16px; border-radius: 0; }
+              .modal-footer .btn-act { flex: 1 1 140px; justify-content: center; min-height: 44px; }
+              .abstract-view { text-align: left; }
+              .pdf-panel { width: 100%; height: 100%; }
+            }
       `;

@@ -28,9 +28,12 @@ import { Link } from 'react-router-dom';
 import { reportSnapshotError } from '../utils/snapshotError';
 import InlineCss from '../components/common/InlineCss';
 import { cssStyles } from './Admin.styles';
+import { useI18n } from '../i18n/I18nProvider';
+import { rich } from '../utils/richText';
 
 const Admin = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
+    const { t, formatDate } = useI18n();
     
     // State Data
     const [stats, setStats] = useState({
@@ -43,6 +46,15 @@ const Admin = () => {
     
     const [greeting, setGreeting] = useState("");
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
+    const [reloadTick, setReloadTick] = useState(0);
+    // Jaring pengaman: bila konfigurasi sistem tak kunjung datang (dokumen belum ada / jaringan lambat), dasbor tetap
+    // dimuat dengan periode bawaan setelah 4 detik, bukan menunggu selamanya di "Memuat Dashboard...".
+    const [configWaited, setConfigWaited] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setConfigWaited(true), 4000);
+        return () => clearTimeout(timer);
+    }, []);
 
     // --- STATE WIDGET KALENDER & MODAL ---
     const [publicEvents, setPublicEvents] = useState([]);
@@ -53,10 +65,11 @@ const Admin = () => {
 
     useEffect(() => {
         const hour = new Date().getHours();
-        if (hour < 11) setGreeting("Selamat Pagi");
-        else if (hour < 15) setGreeting("Selamat Siang");
-        else if (hour < 18) setGreeting("Selamat Sore");
-        else setGreeting("Selamat Malam");
+        // disimpan sebagai kunci kamus; diterjemahkan saat render (ikut berganti bila bahasa diganti)
+        if (hour < 11) setGreeting("panel.ov.greetMorning");
+        else if (hour < 15) setGreeting("panel.ov.greetNoon");
+        else if (hour < 18) setGreeting("panel.ov.greetAfternoon");
+        else setGreeting("panel.ov.greetEvening");
     }, []);
 
     // --- LOGIC DETEKSI TIPE USER ---
@@ -77,13 +90,15 @@ const Admin = () => {
 
     // --- FETCH DATA (STATS & KALENDER) ---
     useEffect(() => {
-        if (!sysConfig) return;
-        
+        if (!sysConfig && !configWaited) return undefined;
+        let cancelled = false;
+
         // Fetch Master Organisasi
         const fetchMasterOrgs = async () => {
             try {
                 const docRef = doc(db, 'master_metadata', 'organization_structure');
                 const snap = await getDoc(docRef);
+                if (cancelled) return;
                 if (snap.exists() && snap.data().entities) {
                     const entities = snap.data().entities;
                     setMasterOrgs(entities);
@@ -98,9 +113,11 @@ const Admin = () => {
         // Fetch Data Dashboard
         const loadDashboard = async () => {
             setLoading(true);
+            setLoadError(false);
             try {
                 if (userType === 'MASTER') {
                     const snapUser = await getCountFromServer(collection(db, 'users'));
+                    if (cancelled) return;
                     setStats(prev => ({ ...prev, totalUsers: snapUser.data().count }));
                 }
                 else if (userType === 'ORMAWA' && activeRole) {
@@ -116,6 +133,7 @@ const Admin = () => {
                     const propQ = query(collection(db, 'activity_proposals'), where('orgId', '==', activeRole.entity_id), where('status', 'in', ['REVISION_INTERNAL', 'REVISION_KM']));
                     const propCount = (await getCountFromServer(propQ)).data().count; // hitung saja: 1 baca per 1000 dokumen, bukan baca semua
 
+                    if (cancelled) return;
                     setStats(prev => ({ ...prev, budgetTotal: limit, budgetUsed: used, proposalNeedRevision: propCount, rktStatus: rktSts }));
                 }
                 else if (userType === 'REVIEWER' && activeRole) {
@@ -123,9 +141,14 @@ const Admin = () => {
                     const waitCount = (await getCountFromServer(waitQ)).data().count;
                     const rktPendingQ = query(collection(db, 'rkt_submissions'), where('status', '==', 'PENDING_REVIEW'), where('periode', '==', periodeAktif));
                     const rktPendingCount = (await getCountFromServer(rktPendingQ)).data().count;
+                    if (cancelled) return;
                     setStats(prev => ({ ...prev, proposalPending: waitCount, rktPending: rktPendingCount }));
                 }
-            } catch (error) { console.error("Dashboard error:", error); } finally { setLoading(false); }
+            } catch (error) {
+                console.error("Dashboard error:", error);
+                // angka 0 dari kueri yang gagal tampak seperti data sungguhan: beri tahu pengguna
+                if (!cancelled) setLoadError(true);
+            } finally { if (!cancelled) setLoading(false); }
         };
         loadDashboard();
 
@@ -187,14 +210,14 @@ const Admin = () => {
             setPublicEvents(sortedList);
         }, (error) => { reportSnapshotError(error, 'pages/Admin'); });
 
-        return () => { unsub(); actionUnsubs.forEach((fn) => fn()); };
-    }, [activeRole, userType, sysConfig, periodeAktif]);
+        return () => { cancelled = true; unsub(); actionUnsubs.forEach((fn) => fn()); };
+    }, [activeRole, userType, sysConfig, periodeAktif, configWaited, reloadTick]);
 
     const formatRp = (num) => "Rp " + new Intl.NumberFormat('id-ID').format(num);
 
     const getNamaOrganisasi = (req) => {
         if (req.orgId && masterOrgs[req.orgId]) return masterOrgs[req.orgId].name;
-        return 'Organisasi Internal';
+        return t('panel.ov.internalOrg');
     };
 
     // Helper H-X
@@ -210,19 +233,22 @@ const Admin = () => {
         const target = new Date(startDate); target.setHours(0,0,0,0);
         const diffDays = Math.ceil((target - today) / (1000 * 60 * 60 * 24));
 
-        if (diffDays > 0) return { text: `H-${diffDays}`, cls: 'badge-blue' };
-        if (diffDays === 0) return { text: `Hari Ini!`, cls: 'badge-red' };
-        return { text: `Selesai`, cls: 'badge-gray' };
+        if (diffDays > 0) return { text: t('panel.ov.countdownDays', { n: diffDays }), cls: 'badge-blue' };
+        if (diffDays === 0) return { text: t('panel.ov.today'), cls: 'badge-red' };
+        return { text: t('panel.ov.finished'), cls: 'badge-gray' };
     };
 
     // --- COMPONENT KHUSUS MAHASISWA (SUDAH DINAMIS) ---
     const StudentProfileCard = ({ user }) => {
         // 1. Ambil data prodi dari database (sesuaikan nama fieldnya jika berbeda)
-        const prodiName = user?.prodi || user?.programStudi || 'Belum Diatur';
+        const prodiName = user?.prodi || user?.programStudi || t('panel.ov.notSetCap');
         
         // 2. Logika Status Akun (Misalnya akun di-suspend atau belum di-approve)
         // Kita asumsikan defaultnya Aktif, kecuali database secara tegas menulis false/suspended
         const isAccountActive = user?.isActive !== false && user?.status !== 'SUSPENDED';
+        // "Verifikasi" hanya berlaku untuk akun mahasiswa; Master/admin/panitia tidak melewati persetujuan itu.
+        const isStudent = user?.role_global === 'mahasiswa';
+        const ROLE_LABEL = { master: 'Super Admin', admin: 'Admin', panitia: t('panel.ov.roleCommittee') };
 
         return (
             <div className="student-card">
@@ -231,33 +257,33 @@ const Admin = () => {
                     <div className="student-avatar">
                         <img loading="lazy" decoding="async" 
                             src={user?.foto || `https://ui-avatars.com/api/?name=${user?.namaTampilan?.replace(/\s/g, '+') || 'User'}&background=3b82f6&color=fff&size=128`} 
-                            alt="Profil" 
+                            alt={t('panel.ov.profileAlt')}
                         />
                     </div>
                     <div className="student-info">
-                        <h2>{user?.namaTampilan || 'Nama Pengguna'}</h2>
-                        <p className="student-nim">{user?.nim || 'NIM Tidak Terdata'}</p>
-                        
-                        {/* Jika belum verifikasi, tambahkan class 'unverified' agar warnanya kuning/kemerahan */}
-                        <div className={`verified-badge ${user?.isVerifiedStudent ? '' : 'unverified'}`}>
-                            <UserCheck size={14}/> {user?.isVerifiedStudent ? 'Mahasiswa Terverifikasi' : 'Belum Verifikasi'}
+                        <h2>{user?.namaTampilan || t('panel.ov.userName')}</h2>
+                        <p className="student-nim">{user?.nim || (isStudent ? t('panel.ov.nimMissing') : (user?.email || '-'))}</p>
+
+                        {/* Jika belum disetujui, tambahkan class 'unverified' agar warnanya kuning */}
+                        <div className={`verified-badge ${!isStudent || user?.isVerifiedStudent ? '' : 'unverified'}`}>
+                            <UserCheck size={14}/> {isStudent ? (user?.isVerifiedStudent ? t('panel.ov.verifiedStudent') : t('panel.ov.awaitingApproval')) : (ROLE_LABEL[user?.role_global] || t('panel.ov.activeAccount'))}
                         </div>
                     </div>
                     <div className="student-meta">
                         <div className="meta-item">
-                            <span className="label">Prodi</span>
+                            <span className="label">{t('panel.ov.prodi')}</span>
                             {/* Jika namanya panjang (Misal: Elektronika Instrumentasi), teks akan menyesuaikan ruang */}
                             <span className="val dynamic-text">{prodiName}</span>
                         </div>
                         <div className="meta-item">
-                            <span className="label">Status Akun</span>
+                            <span className="label">{t('panel.ov.accountStatus')}</span>
                             {/* Warna teks akan merah jika Nonaktif, hijau jika Aktif */}
                             <span className={`val ${isAccountActive ? 'active' : 'inactive'}`}>
-                                {isAccountActive ? 'Aktif' : 'Nonaktif'}
+                                {isAccountActive ? t('panel.ov.active') : t('panel.ov.inactive')}
                             </span>
                         </div>
                     </div>
-                    <Link to="/admin/profil" className="btn-edit-profile">Edit Profil Saya</Link>
+                    <Link to="/admin/profil" className="btn-edit-profile">{t('panel.ov.editProfile')}</Link>
                 </div>
             </div>
         );
@@ -287,20 +313,20 @@ const Admin = () => {
     const AgendaWidget = () => (
         <div className="agenda-widget">
             <div className="agenda-header">
-                <h3><CalendarIcon size={20} color="#2563eb"/> Agenda KM Terdekat</h3>
-                <p>Jadwal kegiatan mahasiswa KM Poltek Nuklir.</p>
+                <h3><CalendarIcon size={20} color="#2563eb"/> {t('panel.ov.agendaTitle')}</h3>
+                <p>{t('panel.ov.agendaDesc')}</p>
             </div>
             <div className="agenda-list">
                 {publicEvents.length === 0 ? (
                     <div className="empty-agenda">
                         <CheckCircle2 size={32} color="#94a3b8" style={{marginBottom:10}}/>
-                        <p>Belum ada jadwal kegiatan dalam waktu dekat.</p>
+                        <p>{t('panel.ov.agendaEmpty')}</p>
                     </div>
                 ) : (
                     publicEvents.slice(0, 5).map(ev => { // Tampilkan max 5 agar dashboard tidak kepanjangan
                         const countdown = getCountdown(ev);
                         return (
-                            <div key={ev.id} className="agenda-item" onClick={() => setSelectedEvent(ev)}>
+                            <div key={ev.id} className="agenda-item" role="button" tabIndex={0} aria-label={t('panel.ov.agendaOpen', { name: ev.namaKegiatan || '' })} onClick={() => setSelectedEvent(ev)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedEvent(ev); } }}>
                                 <div className="ag-date-box">
                                     <div className="ag-month">{ev.dateDisplay ? ev.dateDisplay.split(' ')[1] : '-'}</div>
                                     <div className="ag-day">{ev.dateDisplay ? ev.dateDisplay.split(' ')[0] : '-'}</div>
@@ -312,7 +338,7 @@ const Admin = () => {
                                     </div>
                                     <div className="ag-meta">
                                         <span><Users size={12}/> {getNamaOrganisasi(ev)}</span>
-                                        <span><MapPin size={12}/> {ev.lokasi || 'Belum diatur'}</span>
+                                        <span><MapPin size={12}/> {ev.lokasi || t('panel.ov.notSet')}</span>
                                     </div>
                                 </div>
                             </div>
@@ -322,14 +348,14 @@ const Admin = () => {
             </div>
             {publicEvents.length > 5 && (
                 <div className="agenda-footer">
-                    <Link to="/kalender" className="btn-view-all">Lihat Semua Kalender</Link>
+                    <Link to="/kalender" className="btn-view-all">{t('panel.ov.viewAllCalendar')}</Link>
                 </div>
             )}
         </div>
     );
 
     // --- RENDER SCREEN ---
-    if (loading) return <div style={{padding:40, textAlign:'center'}}>Memuat Dashboard...</div>;
+    if (loading) return <div role="status" aria-live="polite" style={{padding:40, textAlign:'center'}}>{t('panel.ov.loading')}</div>;
 
     return (
         <div className="dashboard-container">
@@ -337,16 +363,16 @@ const Admin = () => {
 
             <div className="welcome-banner">
                 <div className="welcome-text">
-                    <h1>{greeting}, {profil?.namaTampilan?.split(' ')[0]}! 👋</h1>
+                    <h1>{greeting ? t(greeting) : ''}, {profil?.namaTampilan?.split(' ')[0]}! 👋</h1>
                     <p>
-                        {userType === 'MASTER' ? 'Anda login sebagai Super Admin System.' : 
-                         userType === 'MAHASISWA' ? 'Selamat datang di Portal Layanan Kemahasiswaan.' :
-                         <>Anda sedang aktif sebagai <span className="role-badge">{activeRole?.position}</span> di <strong>{activeRole?.entity_name}</strong>.</>
+                        {userType === 'MASTER' ? t('panel.ov.welcomeMaster') :
+                         userType === 'MAHASISWA' ? t('panel.ov.welcomeStudent') :
+                         <>{rich(t('panel.ov.activeAs'), { role: <span className="role-badge">{activeRole?.position}</span>, org: <strong>{activeRole?.entity_name}</strong> })}</>
                         }
                     </p>
                 </div>
                 <div className="date-display">
-                    <Clock size={16} /><span>{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                    <Clock size={16} /><span>{formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
                 </div>
             </div>
 
@@ -355,18 +381,25 @@ const Admin = () => {
                 
                 {/* KOLOM KIRI (KONTEN DASHBOARD UTAMA SESUAI TIPE) */}
                 <div className="main-col">
-                    
+                    {loadError && (
+                        <div className="load-error" role="alert">
+                            <AlertCircle size={20} />
+                            <span>{t('panel.ov.loadError')}</span>
+                            <button type="button" onClick={() => setReloadTick((n) => n + 1)}>{t('common.retry')}</button>
+                        </div>
+                    )}
+
                     {/* DASHBOARD MAHASISWA */}
                     {userType === 'MAHASISWA' && (
                         <div className="menu-grid">
-                            <MenuCard title="E-Voting Pemira" desc="Gunakan hak suara Anda dalam pemilihan." icon={Vote} color="#F59E0B" to="/admin/pemilihan" />
-                            <MenuCard title="Publikasi Karya Ilmiah" desc="Ajukan atau kelola karya tulis/tugas akhir Anda." icon={BookOpen} color="#0EA5E9" to="/admin/publikasi/submit" />
-                            <MenuCard title="Layanan Berkas KM" desc="Ajukan berkas administrasi KM dan lacak statusnya." icon={FileText} color="#059669" to="/layanan/berkaskm" />
-                            <MenuCard title="Layanan Surat" desc="Pengajuan surat dan administrasi." icon={LayoutDashboard} color="#2563EB" to="/layanan" />
-                            <MenuCard title="Transparansi" desc="Lihat laporan keuangan organisasi." icon={Wallet} color="#10B981" to="/keterbukaan-informasi/anggaran" />
-                            <MenuCard title="Arsip Dokumen" desc="Akses dokumen publik dan SK." icon={FileText} color="#8B5CF6" to="/dokumen" />
-                            <MenuCard title="Berita Kampus" desc="Berita terkini seputar kampus." icon={BookOpen} color="#DB2777" to="/berita" />
-                            <MenuCard title="Struktur KM" desc="Lihat bagan organisasi." icon={Users} color="#475569" to="/struktur" />
+                            <MenuCard title={t('panel.ov.card.evoting.title')} desc={t('panel.ov.card.evoting.desc')} icon={Vote} color="#F59E0B" to="/admin/pemilihan" />
+                            <MenuCard title={t('panel.ov.card.publication.title')} desc={t('panel.ov.card.publication.desc')} icon={BookOpen} color="#0EA5E9" to="/admin/publikasi/submit" />
+                            <MenuCard title={t('panel.ov.card.berkas.title')} desc={t('panel.ov.card.berkas.desc')} icon={FileText} color="#059669" to="/layanan/berkaskm" />
+                            <MenuCard title={t('panel.ov.card.letters.title')} desc={t('panel.ov.card.letters.desc')} icon={LayoutDashboard} color="#2563EB" to="/layanan" />
+                            <MenuCard title={t('panel.ov.card.transparency.title')} desc={t('panel.ov.card.transparency.desc')} icon={Wallet} color="#10B981" to="/keterbukaan-informasi/anggaran" />
+                            <MenuCard title={t('panel.ov.card.documents.title')} desc={t('panel.ov.card.documents.desc')} icon={FileText} color="#8B5CF6" to="/dokumen" />
+                            <MenuCard title={t('panel.ov.card.news.title')} desc={t('panel.ov.card.news.desc')} icon={BookOpen} color="#DB2777" to="/berita" />
+                            <MenuCard title={t('panel.ov.card.structure.title')} desc={t('panel.ov.card.structure.desc')} icon={Users} color="#475569" to="/struktur" />
                         </div>
                     )}
 
@@ -417,7 +450,7 @@ const Admin = () => {
                                 <p>Diperbarui langsung (real-time) -- klik kartu untuk lanjut kerja.</p>
                             </div>
                             <div className="stats-row">
-                                <StatWidget title="User Baru Menunggu" value={stats.pendingUsers} icon={UserCheck} color="#ef4444" subtext="Verifikasi Pendaftaran" link="/admin/verifikasi-pengguna" />
+                                <StatWidget title="User Baru Menunggu" value={stats.pendingUsers} icon={UserCheck} color="#ef4444" subtext="Verifikasi Pendaftaran" link="/admin/manajemen-pengguna" />
                                 <StatWidget title="RKT Menunggu Review" value={stats.pendingRktMaster} icon={FileText} color="#2563eb" subtext="Proposal Tahunan" link="/admin/verifikasi-rkt" />
                                 <StatWidget title="Proposal Kegiatan" value={stats.pendingProposalsMaster} icon={Activity} color="#f59e0b" subtext="Menunggu Verifikasi" link="/admin/verifikasi-eksternal" />
                                 <StatWidget title="Berkas KM Menunggu" value={stats.pendingBerkas} icon={BookOpen} color="#0891b2" subtext="Layanan Berkas" link="/admin/berkas" />
@@ -432,7 +465,7 @@ const Admin = () => {
                                 <h3>Panel Super Admin</h3>
                                 <div className="shortcuts-grid">
                                     <Link to="/admin/konfigurasi-sistem" className="shortcut-card"><div className="icon-box"><Activity/></div><span>Konfigurasi Sistem</span></Link>
-                                    <Link to="/admin/verifikasi-pengguna" className="shortcut-card"><div className="icon-box"><Users/></div><span>Kelola User</span></Link>
+                                    <Link to="/admin/manajemen-pengguna" className="shortcut-card"><div className="icon-box"><Users/></div><span>Manajemen Pengguna</span></Link>
                                     <Link to="/admin/organisasi" className="shortcut-card"><div className="icon-box"><Building2/></div><span>Master Organisasi</span></Link>
                                 </div>
                             </div>
@@ -459,33 +492,33 @@ const Admin = () => {
                                     {getNamaOrganisasi(selectedEvent)} • {selectedEvent.penanggungJawab}
                                 </span>
                             </div>
-                            <button aria-label="Tutup" className="btn-close" onClick={() => setSelectedEvent(null)}><XCircle size={24}/></button>
+                            <button aria-label={t('common.close')} className="btn-close" onClick={() => setSelectedEvent(null)}><XCircle size={24}/></button>
                         </div>
                         <div className="modal-body">
                             
                             <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:16, marginBottom:20}}>
                                 <div style={{background:'#f8fafc', padding:16, borderRadius:12, border:'1px solid #e2e8f0'}}>
-                                    <div style={{fontSize:'0.75rem', color:'#64748b', fontWeight:700, textTransform:'uppercase', marginBottom:4}}>Jadwal Pelaksanaan</div>
+                                    <div style={{fontSize:'0.75rem', color:'#64748b', fontWeight:700, textTransform:'uppercase', marginBottom:4}}>{t('panel.ov.eventSchedule')}</div>
                                     <div style={{fontSize:'1rem', fontWeight:800, color:'#0f172a', display:'flex', alignItems:'center', gap:6}}><CalendarIcon size={16}/> {selectedEvent.dateDisplay || '-'}</div>
                                 </div>
                                 <div style={{background:'#f8fafc', padding:16, borderRadius:12, border:'1px solid #e2e8f0'}}>
-                                    <div style={{fontSize:'0.75rem', color:'#64748b', fontWeight:700, textTransform:'uppercase', marginBottom:4}}>Lokasi / Tempat</div>
-                                    <div style={{fontSize:'1rem', fontWeight:800, color:'#0f172a', display:'flex', alignItems:'center', gap:6}}><MapPin size={16}/> {selectedEvent.dateMode === 'TENTATIVE' ? 'Akan ditentukan' : (selectedEvent.lokasi || 'Belum diatur')}</div>
+                                    <div style={{fontSize:'0.75rem', color:'#64748b', fontWeight:700, textTransform:'uppercase', marginBottom:4}}>{t('panel.ov.eventLocation')}</div>
+                                    <div style={{fontSize:'1rem', fontWeight:800, color:'#0f172a', display:'flex', alignItems:'center', gap:6}}><MapPin size={16}/> {selectedEvent.dateMode === 'TENTATIVE' ? t('panel.ov.toBeDecided') : (selectedEvent.lokasi || t('panel.ov.notSet'))}</div>
                                 </div>
                             </div>
 
                             <div style={{marginBottom: 20}}>
-                                <h4 style={{fontSize:'0.9rem', color:'#334155', borderBottom:'2px solid #e2e8f0', paddingBottom:6, marginBottom:8}}>Deskripsi Kegiatan</h4>
+                                <h4 style={{fontSize:'0.9rem', color:'#334155', borderBottom:'2px solid #e2e8f0', paddingBottom:6, marginBottom:8}}>{t('panel.ov.eventDescription')}</h4>
                                 <p style={{margin:0, fontSize:'0.9rem', color:'#475569', lineHeight:1.6}}>
-                                    {selectedEvent.deskripsi || <em style={{opacity:0.5}}>Tidak ada deskripsi yang dicantumkan penyelenggara.</em>}
+                                    {selectedEvent.deskripsi || <em style={{opacity:0.5}}>{t('panel.ov.eventNoDescription')}</em>}
                                 </p>
                             </div>
 
                             <div style={{background:'#eff6ff', padding:16, borderRadius:12, border:'1px dashed #bfdbfe', display:'flex', alignItems:'center', gap:12}}>
                                 <div style={{background:'white', padding:8, borderRadius:'50%'}}><UserCircle size={24} color="#2563eb"/></div>
                                 <div>
-                                    <div style={{fontSize:'0.75rem', color:'#1e40af', fontWeight:700}}>Ketua Pelaksana (Contact Person)</div>
-                                    <div style={{fontSize:'1rem', fontWeight:800, color:'#1e3a8a'}}>{selectedEvent.projectOfficer || 'Belum diatur'}</div>
+                                    <div style={{fontSize:'0.75rem', color:'#1e40af', fontWeight:700}}>{t('panel.ov.eventContact')}</div>
+                                    <div style={{fontSize:'1rem', fontWeight:800, color:'#1e3a8a'}}>{selectedEvent.projectOfficer || t('panel.ov.notSet')}</div>
                                 </div>
                             </div>
 

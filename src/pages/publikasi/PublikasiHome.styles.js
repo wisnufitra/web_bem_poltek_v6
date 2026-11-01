@@ -84,9 +84,26 @@ export const INLINE_CSS_1 = `
         .btn-page:disabled { color: #cbd5e1; cursor: not-allowed; }
         .page-info { color: #0f172a; font-size: 0.9rem; }
 
+        .results-header { flex-wrap: wrap; gap: 8px; }
+        .btn-page, .btn-reset-sidebar, .info-card-side a { min-height: 44px; }
+        .btn-page:focus-visible, .btn-reset-sidebar:focus-visible, .action-link:focus-visible, .item-title:focus-visible, .info-card-side a:focus-visible, .filter-group select:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+        .item-title, .item-abstract { overflow-wrap: anywhere; }
+        .scholar-pagination { flex-wrap: wrap; gap: 12px; }
+
+        /* Layar sempit: panel samping DITAMPILKAN (dulu disembunyikan, sehingga filter dan tautan Bantuan/Panduan/Kebijakan/Kontak
+           tidak terjangkau dari HP). Urutan: filter, hasil, lalu kartu bantuan. */
         @media (max-width: 900px) {
-           .pub-container { grid-template-columns: 1fr; }
-           .filters { display: none; }
+           .pub-container { display: flex; flex-direction: column; gap: 24px; }
+           .filters { display: contents; }
+           .filter-card-side { order: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+           .filter-card-side .filter-group { margin-bottom: 0; }
+           .filter-card-side .filter-group:first-child, .filter-card-side .btn-reset-sidebar { grid-column: 1 / -1; }
+           .filter-card-side .filter-group:first-child .filter-head { margin-bottom: 0; }
+           .results { order: 2; }
+           .info-card-side { order: 3; }
            .pub-header { padding-bottom: 60px; }
+        }
+        @media (max-width: 480px) {
+           .filter-card-side { grid-template-columns: 1fr; }
         }
       `;

@@ -1,0 +1,6 @@
+.lang-switcher { display: inline-flex; border: 1px solid rgba(148, 163, 184, 0.5); border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+.lang-switcher .lang-btn { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; padding: 6px 11px; min-height: 32px; min-width: 38px; cursor: pointer; }
+.lang-switcher .lang-btn:hover { background: rgba(148, 163, 184, 0.18); }
+.lang-switcher .lang-btn.active { background: #2563eb; color: #fff; }
+.lang-switcher .lang-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+.mobile-lang { padding: 10px 4px 2px; }

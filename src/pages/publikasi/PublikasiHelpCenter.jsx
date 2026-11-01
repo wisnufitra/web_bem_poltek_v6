@@ -7,6 +7,7 @@ import {
 import { db } from '../../firebase/firebaseConfig';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1 } from './PublikasiHelpCenter.styles';
 
@@ -34,7 +35,7 @@ const DEFAULT_FAQS = [
     // --- KATEGORI 4: MENU KARYA SAYA & STATUS DOKUMEN ---
     { pertanyaan: "Apa arti status dokumen di menu Karya Saya?", jawaban: "Ada 4 status: DRAFT (belum diajukan), PENDING (sedang antre diverifikasi Admin), APPROVED (sudah terbit publik), dan REJECTED (ditolak dan butuh direvisi penulis)." },
     { pertanyaan: "Apakah saya bisa membatalkan/menarik naskah yang sedang diverifikasi?", jawaban: "Bisa. Di menu 'Karya Saya', cari naskah berstatus kuning (Pending), klik tombol 'Tarik Draf'. Statusnya akan kembali menjadi Draft dan keluar dari antrean meja Admin." },
-    { pertanyaan: "Apakah saya bisa mengedit data (typo judul/nama) setelah naskah disubmit?", jawaban: "Bisa! Untuk naskah berstatus Pending atau Approved, gunakan tombol 'Edit Minor' di menu Karya Saya. Anda bebas mengedit teks (Judul, Abstrak, Nama), namun TIDAK bisa mengganti file PDF utamanya." },
+    { pertanyaan: "Apakah saya bisa mengedit data (typo judul/nama) setelah naskah disubmit?", jawaban: "Bisa! Untuk naskah berstatus Pending, gunakan tombol 'Edit Minor' di menu Karya Saya. Anda bebas mengedit teks (Judul, Abstrak, Nama), namun TIDAK bisa mengganti file PDF utamanya. Naskah yang sudah Approved (terbit) tidak dapat diedit sendiri: hubungi Admin Redaksi lewat halaman Kontak." },
     { pertanyaan: "Jika karya ditolak (Rejected), apa yang harus saya lakukan?", jawaban: "Buka menu 'Karya Saya'. Admin pasti meninggalkan 'Catatan Revisi' berwarna merah. Klik 'Lanjut Edit Form', perbaiki kesalahan sesuai instruksi Admin, lalu klik 'Ajukan Verifikasi' ulang." },
     { pertanyaan: "Bagaimana cara mendapatkan LoA dan Tanda Terima Submit?", jawaban: "Di menu 'Karya Saya', jika status masih Pending, Anda bisa mengunduh 'Resi Tanda Terima'. Jika sudah Approved, akan muncul tombol 'Unduh LoA (Diterima)' yang dilengkapi stempel QR Code resmi." },
 
@@ -49,15 +50,17 @@ const DEFAULT_FAQS = [
 ];
 
 const PublikasiHelpCenter = () => {
+  const { t } = useI18n();
   const [openIndex, setOpenIndex] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [faqs, setFaqs] = useState(DEFAULT_FAQS.map(f => ({ q: f.pertanyaan, a: f.jawaban })));
 
   // --- STATE UNTUK AI CHATBOT ---
   const [chatOpen, setChatOpen] = useState(false);
-  const [messages, setMessages] = useState([
-      { sender: 'ai', text: 'Halo! Saya AI Assistant Repositori BEM Poltek Nuklir 🤖. Ada yang bisa saya bantu terkait unggah naskah, verifikasi, LoA, atau masalah teknis?' }
-  ]);
+  // Sapaan pembuka dirender dari kamus (bukan disimpan di state) agar ikut bahasa halaman.
+  const [messages, setMessages] = useState([]);
+  const typingTimerRef = useRef(null);
+  useEffect(() => () => { if (typingTimerRef.current) clearTimeout(typingTimerRef.current); }, []);
   const [inputChat, setInputChat] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const chatEndRef = useRef(null);
@@ -72,7 +75,7 @@ const PublikasiHelpCenter = () => {
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'halaman', 'publikasi_info'), (snap) => {
       if (snap.exists() && Array.isArray(snap.data().faq) && snap.data().faq.length > 0) {
-        setFaqs(snap.data().faq.map(f => ({ q: f.pertanyaan, a: f.jawaban })));
+        setFaqs(snap.data().faq.map(f => ({ q: String(f.pertanyaan || ''), a: String(f.jawaban || '') })));
       }
     }, (error) => { reportSnapshotError(error, 'pages/publikasi/PublikasiHelpCenter'); });
     return () => unsub();
@@ -142,9 +145,9 @@ const PublikasiHelpCenter = () => {
 
       // Threshold response
       if (highestScore >= 3) {
-          return `Menurut panduan sistem: ${bestMatch}`;
+          return t('publikasi.chatAnswerPrefix', { answer: bestMatch });
       } else {
-          return "Maaf, sepertinya pertanyaan Anda terlalu spesifik atau saya belum punya jawabannya. Silakan gunakan kotak pencarian di halaman utama, atau langsung hubungi tim Admin Teknis BEM ya! 🙏";
+          return t('publikasi.chatFallback');
       }
   };
 
@@ -158,7 +161,7 @@ const PublikasiHelpCenter = () => {
       setIsTyping(true);
 
       // Simulasi AI berpikir (delay 1 - 2 detik)
-      setTimeout(() => {
+      typingTimerRef.current = setTimeout(() => {
           const aiResponseText = generateAIResponse(userMsg.text);
           setMessages(prev => [...prev, { sender: 'ai', text: aiResponseText }]);
           setIsTyping(false);
@@ -170,8 +173,8 @@ const PublikasiHelpCenter = () => {
       {/* --- Navigation Bar --- */}
       <nav className="simple-nav">
          <div className="nav-container">
-            <Link to="/publikasi" className="back-link"><ArrowLeft size={18}/> Kembali ke Repository</Link>
-            <div className="nav-title">Pusat Bantuan</div>
+            <Link to="/publikasi" className="back-link"><ArrowLeft size={18} aria-hidden="true"/> {t('publikasi.backToRepo')}</Link>
+            <div className="nav-title">{t('publikasi.helpNavTitle')}</div>
          </div>
       </nav>
 
@@ -180,19 +183,20 @@ const PublikasiHelpCenter = () => {
          
          <div className="header-hero">
             <div className="hero-icon-wrap">
-                <HelpCircle size={40} />
+                <HelpCircle size={40} aria-hidden="true" />
             </div>
-            <h1>Halo, ada yang bisa kami bantu?</h1>
-            <p>Temukan jawaban atas pertanyaan umum seputar sistem Repository BEM Poltek Nuklir.</p>
-            
+            <h1>{t('publikasi.helpTitle')}</h1>
+            <p>{t('publikasi.helpSubtitle')}</p>
+
             <div className="search-box">
-                <Search className="search-icon" size={20} />
-                <input maxLength={300} 
-                    type="text" 
-                    placeholder="Cari topik (misal: gagal upload, LoA, revisi)..." 
+                <Search className="search-icon" size={20} aria-hidden="true" />
+                <input maxLength={300}
+                    type="text"
+                    aria-label={t('publikasi.helpSearchLabel')}
+                    placeholder={t('publikasi.helpSearchPlaceholder')}
                     className="search-input"
                     value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    onChange={(e) => { setSearchTerm(e.target.value); setOpenIndex(null); }}
                 />
             </div>
          </div>
@@ -201,9 +205,10 @@ const PublikasiHelpCenter = () => {
             {filteredFaqs.length > 0 ? (
                 filteredFaqs.map((item, index) => (
                    <div key={index} className={`faq-item ${openIndex === index ? 'active' : ''}`} onClick={() => toggleFaq(index)}>
-                      <div className="faq-head">
+                      <div className="faq-head" role="button" tabIndex={0} aria-expanded={openIndex === index}
+                           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFaq(index); } }}>
                          <h3>{item.q}</h3>
-                         <span className="faq-chevron">{openIndex === index ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}</span>
+                         <span className="faq-chevron">{openIndex === index ? <ChevronUp size={20} aria-hidden="true"/> : <ChevronDown size={20} aria-hidden="true"/>}</span>
                       </div>
                       <div className={`faq-body ${openIndex === index ? 'show' : ''}`}>
                          <div className="faq-content">{item.a}</div>
@@ -212,16 +217,16 @@ const PublikasiHelpCenter = () => {
                 ))
             ) : (
                 <div className="empty-state">
-                    <p>Tidak ditemukan hasil pencarian untuk <strong>"{searchTerm}"</strong>.</p>
-                    <button onClick={() => setSearchTerm('')} style={{marginTop:'10px', padding:'8px 16px', background:'#e2e8f0', border:'none', borderRadius:'6px', cursor:'pointer'}}>Tampilkan Semua FAQ</button>
+                    <p>{t('publikasi.helpNoResult')} <strong>"{searchTerm}"</strong>.</p>
+                    <button type="button" onClick={() => { setSearchTerm(''); setOpenIndex(null); }} style={{marginTop:'10px', padding:'10px 16px', background:'#e2e8f0', border:'none', borderRadius:'6px', cursor:'pointer', minHeight: '44px'}}>{t('publikasi.helpShowAll')}</button>
                 </div>
             )}
          </div>
 
          <div className="support-cta">
-            <p>Masih belum menemukan jawaban atau butuh bantuan teknis?</p>
+            <p>{t('publikasi.helpStillNeed')}</p>
             <Link to="/publikasi/kontak" className="cta-link">
-                <MessageCircle size={18}/> Hubungi Admin Redaksi
+                <MessageCircle size={18} aria-hidden="true"/> {t('publikasi.helpContactAdmin')}
             </Link>
          </div>
 
@@ -232,9 +237,9 @@ const PublikasiHelpCenter = () => {
       {/* ============================================================== */}
       
       {/* Tombol Floating */}
-      <button aria-label="Bantuan AI" className={`ai-fab ${chatOpen ? 'hide' : ''}`} onClick={() => setChatOpen(true)}>
-          <Sparkles className="ai-fab-icon-bg" size={24}/>
-          <Bot size={28} style={{position: 'relative', zIndex: 2}}/>
+      <button type="button" aria-label={t('publikasi.chatFabAria')} className={`ai-fab ${chatOpen ? 'hide' : ''}`} onClick={() => setChatOpen(true)}>
+          <Sparkles className="ai-fab-icon-bg" size={24} aria-hidden="true"/>
+          <Bot size={28} style={{position: 'relative', zIndex: 2}} aria-hidden="true"/>
       </button>
 
       {/* Window Chatbot */}
@@ -244,13 +249,17 @@ const PublikasiHelpCenter = () => {
                   <div className="chat-avatar"><Bot size={20}/></div>
                   <div>
                       <h4 style={{margin:0, fontSize:'0.95rem', color:'white'}}>RepoBot AI</h4>
-                      <span style={{fontSize:'0.7rem', color:'#bae6fd'}}>Online - Siap membantu 24/7</span>
+                      <span style={{fontSize:'0.7rem', color:'#bae6fd'}}>{t('publikasi.chatStatus')}</span>
                   </div>
               </div>
-              <button aria-label="Tutup" className="btn-close-chat" onClick={() => setChatOpen(false)}><X size={20}/></button>
+              <button type="button" aria-label={t('common.close')} className="btn-close-chat" onClick={() => setChatOpen(false)}><X size={20} aria-hidden="true"/></button>
           </div>
-          
+
           <div className="chat-body">
+              <div className="chat-bubble-wrapper ai">
+                  <div className="chat-mini-avatar"><Bot size={14}/></div>
+                  <div className="chat-bubble ai">{t('publikasi.chatGreeting')}</div>
+              </div>
               {messages.map((msg, i) => (
                   <div key={i} className={`chat-bubble-wrapper ${msg.sender}`}>
                       {msg.sender === 'ai' && <div className="chat-mini-avatar"><Bot size={14}/></div>}
@@ -263,7 +272,7 @@ const PublikasiHelpCenter = () => {
                   <div className="chat-bubble-wrapper ai">
                       <div className="chat-mini-avatar"><Bot size={14}/></div>
                       <div className="chat-bubble ai typing">
-                          <Loader2 size={16} className="spin" /> Berpikir...
+                          <Loader2 size={16} className="spin" aria-hidden="true" /> {t('publikasi.chatThinking')}
                       </div>
                   </div>
               )}
@@ -273,13 +282,14 @@ const PublikasiHelpCenter = () => {
           <form className="chat-footer" onSubmit={handleSendMessage}>
               <input maxLength={300} 
                   type="text" 
-                  placeholder="Ketik pertanyaan Anda di sini..." 
+                  aria-label={t('publikasi.chatInputLabel')}
+                  placeholder={t('publikasi.chatPlaceholder')}
                   value={inputChat}
                   onChange={(e) => setInputChat(e.target.value)}
                   disabled={isTyping}
               />
-              <button aria-label="Kirim" type="submit" disabled={!inputChat.trim() || isTyping}>
-                  <Send size={18}/>
+              <button aria-label={t('publikasi.chatSend')} type="submit" disabled={!inputChat.trim() || isTyping}>
+                  <Send size={18} aria-hidden="true"/>
               </button>
           </form>
       </div>

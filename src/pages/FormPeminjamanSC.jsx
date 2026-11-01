@@ -13,8 +13,10 @@ import format from 'date-fns/format';
 import parse from 'date-fns/parse';
 import startOfWeek from 'date-fns/startOfWeek';
 import getDay from 'date-fns/getDay';
-import { id } from 'date-fns/locale';
+import { id, enGB } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
+import { useI18n } from '../i18n/I18nProvider';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 // Impor Ikon dan komponen lain
 import {
@@ -39,7 +41,7 @@ import './FormPeminjamanSC.css';
 import { reportSnapshotError } from '../utils/snapshotError';
 
 // Konfigurasi awal untuk 'react-big-calendar'
-const locales = { 'id': id };
+const locales = { 'id': id, 'en': enGB };
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales });
 
 // Peta relasi ruangan untuk logika anti-tabrakan cerdas
@@ -64,16 +66,23 @@ const lokasiColors = {
 };
 
 const WhatsAppButton = ({ nomor, template }) => {
-    if (!nomor) return null;
-    const whatsappLink = `https://wa.me/${nomor}?text=${encodeURIComponent(template)}`;
+    const { t } = useI18n();
+    // wa.me hanya menerima angka berkode negara (62...). Nomor tulisan admin seperti "0812-3456 789" / "+62 812..." dirapikan dulu.
+    let digits = String(nomor || '').replace(/\D/g, '');
+    if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+    if (digits.length < 8) return null;
+    const whatsappLink = `https://wa.me/${digits}?text=${encodeURIComponent(template || '')}`;
     return (
-        <a href={safeHref(whatsappLink)} target="_blank" rel="noopener noreferrer" className="whatsapp-fab" title="Hubungi Narahubung">
-            <Phone size={24} />
+        <a href={safeHref(whatsappLink)} target="_blank" rel="noopener noreferrer" className="whatsapp-fab" title={t('booking.whatsappTitle')} aria-label={t('booking.whatsappAria')}>
+            <Phone size={24} aria-hidden="true" />
         </a>
     );
 };
 
 const InfoModal = ({ isOpen, onClose, configData }) => {
+    const { t } = useI18n();
+    // Esc menutup dan halaman di belakang modal tidak ikut tergulir
+    useModalBehavior(isOpen, onClose);
     if (!isOpen) return null;
 
     const renderWithLineBreaks = (text = '') => {
@@ -87,13 +96,13 @@ const InfoModal = ({ isOpen, onClose, configData }) => {
 
     return (
         <div className="info-modal-overlay" onClick={onClose}>
-            <div className="info-modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="info-modal-content" role="dialog" aria-modal="true" aria-label={configData.infoJudul || t('booking.infoDefaultTitle')} onClick={(e) => e.stopPropagation()}>
                 <div className="info-modal-header">
                     <div className="info-icon-wrapper">
                         <Info size={24} />
                     </div>
-                    <h2>{configData.infoJudul || 'Informasi Peminjaman'}</h2>
-                    <button aria-label="Tutup" onClick={onClose} className="close-btn"><X size={24}/></button>
+                    <h2>{configData.infoJudul || t('booking.infoDefaultTitle')}</h2>
+                    <button type="button" aria-label={t('common.close')} onClick={onClose} className="close-btn"><X size={24}/></button>
                 </div>
                 <div className="info-modal-body">
                     {renderWithLineBreaks(configData.infoKonten)}
@@ -104,6 +113,7 @@ const InfoModal = ({ isOpen, onClose, configData }) => {
 };
 
 const FormPeminjamanSC = () => {
+    const { t, lang, formatDate } = useI18n();
     // Pisahkan state BEM dan BRIN agar onSnapshot Firebase tidak menimpa data BRIN
     const [bemEvents, setBemEvents] = useState([]);
     const [brinEvents, setBrinEvents] = useState([]);
@@ -125,6 +135,10 @@ const FormPeminjamanSC = () => {
     
     const [loading, setLoading] = useState(false);
     const [formLoading, setFormLoading] = useState(true);
+    // Kalender dianggap "kosong" hanya setelah data pertama benar-benar diterima; galat dan jadwal BRIN gagal dimuat dilaporkan.
+    const [calendarReady, setCalendarReady] = useState(false);
+    const [calendarError, setCalendarError] = useState(false);
+    const [brinError, setBrinError] = useState(false);
 
     const [availabilityStatus, setAvailabilityStatus] = useState('idle');
     const navigate = useNavigate();
@@ -168,6 +182,7 @@ const FormPeminjamanSC = () => {
     };
 
     useEffect(() => {
+        let aktif = true;
         const fetchBrinEvents = async () => {
             // GANTI URL DI BAWAH INI DENGAN URL WEB APP GAS MILIKMU
             const gasUrl = "https://script.google.com/macros/s/AKfycbyIfA6kVLzd_58IE4SnP2-1YB4RqhPtzrzGg6qpRttHG7faJ_cg4IvqwUD2NjNQuuag/exec"; 
@@ -175,8 +190,10 @@ const FormPeminjamanSC = () => {
             try {
                 const response = await fetch(gasUrl);
                 const result = await response.json();
+                if (!aktif) return;
 
-                if (result.status === "success") {
+                if (result.status === "success" && Array.isArray(result.data)) {
+                    setBrinError(false);
                     const formattedBrinEvents = result.data.map(item => {
                         // --- LOGIKA PEMETAAN LOKASI ---
                         // Mencocokkan nama lokasi dari BRIN dengan nama lokasi di kalendermu
@@ -207,16 +224,20 @@ const FormPeminjamanSC = () => {
                             resource: namaLokasi, // Gunakan lokasi yang sudah dipetakan
                         };
                     });
-                    setBrinEvents(formattedBrinEvents);
+                    // buang entri dengan tanggal tidak valid agar kalender tidak error
+                    setBrinEvents(formattedBrinEvents.filter(ev => !Number.isNaN(ev.start.getTime()) && !Number.isNaN(ev.end.getTime())));
                 } else {
                     console.error("Error dari GAS:", result.message);
+                    setBrinError(true);
                 }
             } catch (error) {
                 console.error("Gagal menarik jadwal BRIN:", error);
+                if (aktif) setBrinError(true);
             }
         };
 
         fetchBrinEvents();
+        return () => { aktif = false; };
     }, []);
     
     useEffect(() => {
@@ -244,7 +265,7 @@ const FormPeminjamanSC = () => {
                 
                 setNarahubung({
                     nomor: data.narahubungNomor || '',
-                    template: data.narahubungTemplate || 'Halo, saya ingin bertanya...'
+                    template: data.narahubungTemplate || ''
                 });
                 
                 const initialFormData = {};
@@ -252,7 +273,8 @@ const FormPeminjamanSC = () => {
                 initialFormData['persetujuanProsedur'] = false;
                 initialFormData['persetujuanTanggungJawab'] = false;
                 
-                setFormData(initialFormData);
+                // Gabungkan, bukan timpa: bila admin mengubah konfigurasi saat pengguna sedang mengisi, isiannya tidak hilang.
+                setFormData(prev => ({ ...initialFormData, ...prev }));
                 setFormLoading(false);
             } else {
                 setFormLoading(false);
@@ -325,7 +347,9 @@ const FormPeminjamanSC = () => {
                 };
             });
             setBemEvents(jadwalDariDB);
-        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC#kalender'); });
+            setCalendarError(false);
+            setCalendarReady(true);
+        }, (error) => { reportSnapshotError(error, 'pages/FormPeminjamanSC#kalender'); setCalendarError(true); setCalendarReady(true); });
     }, [visibleMonth]);
 
     const { lokasi: cekLokasi, tanggal: cekTanggal, waktuMulai: cekMulai, waktuSelesai: cekSelesai } = formData;
@@ -334,15 +358,17 @@ const FormPeminjamanSC = () => {
 
         if (lokasi && tanggal && waktuMulai && waktuSelesai && waktuSelesai > waktuMulai) {
             setAvailabilityStatus('checking');
+            let dibatalkan = false;
             const handler = setTimeout(() => {
                 const check = async () => {
                     const available = await isSlotAvailable(lokasi, tanggal, waktuMulai, waktuSelesai);
-                    setAvailabilityStatus(available ? 'available' : 'unavailable');
+                    if (dibatalkan) return; // isian sudah berubah; hasil lama jangan ditampilkan
+                    setAvailabilityStatus(available === null ? 'error' : available ? 'available' : 'unavailable');
                 };
                 check();
             }, 500);
 
-            return () => clearTimeout(handler);
+            return () => { dibatalkan = true; clearTimeout(handler); };
         } else {
             setAvailabilityStatus('idle');
         }
@@ -387,20 +413,27 @@ const FormPeminjamanSC = () => {
             return (
                 <div className="custom-org-wrapper" style={{ position: 'relative' }} ref={dropdownRef}>
                     <div 
+                        id="organisasi" role="combobox" tabIndex={0} aria-haspopup="listbox" aria-controls="organisasi-listbox" aria-expanded={isOrgDropdownOpen} aria-label={t('booking.orgSelectAria')}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsOrgDropdownOpen(open => !open); }
+                            else if (e.key === 'Escape') setIsOrgDropdownOpen(false);
+                        }}
                         className={`modern-input custom-select-trigger ${isOrgDropdownOpen ? 'active' : ''}`}
                         onClick={() => setIsOrgDropdownOpen(!isOrgDropdownOpen)}
                     >
                         <span style={{ color: formData.organisasi ? 'inherit' : '#94a3b8' }}>
-                            {formData.organisasi || '-- Pilih Organisasi --'}
+                            {formData.organisasi === 'Lainnya' ? t('booking.orgOther') : (formData.organisasi || t('booking.orgPlaceholder'))}
                         </span>
                         <span className="dropdown-arrow" style={{ transform: isOrgDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: '0.3s' }}>▼</span>
                     </div>
                     
                     {isOrgDropdownOpen && (
-                        <div className="custom-dropdown-list">
+                        <div className="custom-dropdown-list" role="listbox" id="organisasi-listbox">
                             {orgOptions.map(opt => (
                                 <div 
                                     key={opt} 
+                                    role="option" tabIndex={0} aria-selected={formData.organisasi === opt}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleInputChange({ target: { name: 'organisasi', value: opt, type: 'text' } }); setIsOrgDropdownOpen(false); } }}
                                     className={`custom-dropdown-item ${formData.organisasi === opt ? 'selected' : ''}`}
                                     onClick={() => {
                                         handleInputChange({ target: { name: 'organisasi', value: opt, type: 'text' } });
@@ -411,13 +444,15 @@ const FormPeminjamanSC = () => {
                                 </div>
                             ))}
                             <div 
+                                role="option" tabIndex={0} aria-selected={formData.organisasi === 'Lainnya'}
+                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleInputChange({ target: { name: 'organisasi', value: 'Lainnya', type: 'text' } }); setIsOrgDropdownOpen(false); } }}
                                 className="custom-dropdown-item custom-dropdown-item-other"
                                 onClick={() => {
                                     handleInputChange({ target: { name: 'organisasi', value: 'Lainnya', type: 'text' } });
                                     setIsOrgDropdownOpen(false);
                                 }}
                             >
-                                <span style={{ marginRight: '8px', fontSize: '1.2rem' }}>+</span> Lainnya
+                                <span style={{ marginRight: '8px', fontSize: '1.2rem' }}>+</span> {t('booking.orgOther')}
                             </div>
                         </div>
                     )}
@@ -427,7 +462,8 @@ const FormPeminjamanSC = () => {
                             <input maxLength={300} 
                                 type="text" 
                                 className="modern-input"
-                                placeholder="Ketik nama organisasi..."
+                                placeholder={t('booking.orgCustomPlaceholder')}
+                                aria-label={t('booking.orgCustomLabel')}
                                 name="organisasiCustom"
                                 value={formData.organisasiCustom || ''}
                                 onChange={handleInputChange}
@@ -449,7 +485,7 @@ const FormPeminjamanSC = () => {
             return (
                 <div className="select-wrapper">
                     <select {...commonProps}>
-                        <option value="" disabled>-- Pilih Opsi --</option>
+                        <option value="" disabled>{t('booking.selectOption')}</option>
                         {lokasiOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                     </select>
                 </div>
@@ -466,7 +502,7 @@ const FormPeminjamanSC = () => {
                 {...commonProps} 
             />
         );
-    }, [formData, lokasiOptions, orgOptions, handleInputChange, hariIni, isOrgDropdownOpen]);
+    }, [formData, lokasiOptions, orgOptions, handleInputChange, hariIni, isOrgDropdownOpen, t]);
 
     const isSlotAvailable = async (lokasi, tanggal, waktuMulai, waktuSelesai) => {
         const locationsToCheck = [lokasi, ...(ruanganTerkait[lokasi] || [])];
@@ -488,16 +524,20 @@ const FormPeminjamanSC = () => {
             return true;
         } catch (error) {
             console.error("Kesalahan saat mengecek ketersediaan:", error);
-            return false;
+            return null; // null = tidak bisa memeriksa (bukan "terisi")
         }
     };
     
     const handleSelectSlot = (slotInfo) => {
+        if (format(slotInfo.start, 'yyyy-MM-dd') < hariIni) {
+            showNotification(t('booking.pastDateNotAllowed'), 'error');
+            return;
+        }
         setFormData(prev => ({ 
             ...prev, 
             tanggal: format(slotInfo.start, 'yyyy-MM-dd') 
         }));
-        showNotification(`Tanggal ${format(slotInfo.start, 'dd MMM yyyy')} telah dipilih.`);
+        showNotification(t('booking.dateSelected', { date: formatDate(slotInfo.start, { day: '2-digit', month: 'short', year: 'numeric' }) }));
     };
     const handleSelectEvent = (event) => setSelectedEvent(event);
     const eventStyleGetter = (event) => ({ style: { backgroundColor: lokasiColors[event.resource] || '#64748b', borderRadius: '6px', opacity: 0.95, color: 'white', border: '0px', padding: '4px 8px', fontWeight: '500', boxShadow: '0 2px 4px rgba(0,0,0,0.1)' } });
@@ -508,10 +548,10 @@ const FormPeminjamanSC = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         const requiredFields = formFields.filter(f => f.required).map(f => f.id);
-        const isFormValid = requiredFields.every(fieldId => formData[fieldId]);
+        const isFormValid = requiredFields.every(fieldId => String(formData[fieldId] ?? '').trim() !== '');
 
         if (!isFormValid) {
-            showNotification('Harap isi semua isian formulir yang wajib diisi.', 'error');
+            showNotification(t('booking.errRequired'), 'error');
             return;
         }
 
@@ -519,14 +559,14 @@ const FormPeminjamanSC = () => {
         
         // 1. Validasi Lapisan Kedua untuk Tanggal (Berjaga-jaga jika pengguna mengotak-atik HTML)
         if (formData.tanggal < hariIni) {
-            showNotification('Tanggal peminjaman tidak boleh di masa lalu.', 'error');
+            showNotification(t('booking.errPastDate'), 'error');
             return;
         }
 
         // 2. Validasi Logika Jam
         if (formData.waktuMulai && formData.waktuSelesai) {
             if (formData.waktuMulai >= formData.waktuSelesai) {
-                showNotification('Waktu selesai harus lebih dari waktu mulai.', 'error');
+                showNotification(t('booking.errEndBeforeStart'), 'error');
                 return;
             }
             
@@ -536,23 +576,23 @@ const FormPeminjamanSC = () => {
             const currentHourMin = getWIBTimeString();
 
             if (formData.tanggal === hariIni && formData.waktuMulai < currentHourMin) {
-                showNotification('Anda tidak dapat meminjam ruangan untuk jam yang sudah berlalu hari ini.', 'error');
+                showNotification(t('booking.errPastTime'), 'error');
                 return;
             }
         }
         // ----------------------------------------------
 
         if (!formData.persetujuanProsedur) {
-            showNotification('Anda harus menyetujui prosedur peminjaman untuk melanjutkan.', 'error');
+            showNotification(t('booking.errAgreeProcedure'), 'error');
             return;
         }
         if (!formData.persetujuanTanggungJawab) {
-            showNotification('Anda harus menyatakan bersedia bertanggung jawab.', 'error');
+            showNotification(t('booking.errAgreeResponsibility'), 'error');
             return;
         }
 
-        if (formData.organisasi === 'Lainnya' && !formData.organisasiCustom) {
-            showNotification('Harap isi nama organisasi Anda di kolom yang tersedia.', 'error');
+        if (formData.organisasi === 'Lainnya' && !String(formData.organisasiCustom || '').trim()) {
+            showNotification(t('booking.errOrgName'), 'error');
             return;
         }
         
@@ -562,17 +602,24 @@ const FormPeminjamanSC = () => {
         // runTransaction di bawah, yang membaca ulang status bentrok secara atomic sebelum
         // benar-benar menulis booking baru).
         const available = await isSlotAvailable(formData.lokasi, formData.tanggal, formData.waktuMulai, formData.waktuSelesai);
+        if (available === null) {
+            showNotification(t('booking.errCheckFailed'), 'error');
+            setAvailabilityStatus('error');
+            setLoading(false);
+            return;
+        }
         if (!available) {
-            showNotification(`Maaf, jadwal di ${formData.lokasi} pada rentang waktu tersebut tumpang tindih atau baru saja dipesan.`, 'error');
+            showNotification(t('booking.errOverlap', { lokasi: formData.lokasi }), 'error');
             setLoading(false);
             setAvailabilityStatus('unavailable');
             return;
         }
 
         // 1. Siapkan data final
-        let finalDataToSave = { ...formData };
+        // rapikan spasi di awal/akhir semua isian teks sebelum disimpan
+        let finalDataToSave = Object.fromEntries(Object.entries(formData).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
         if (finalDataToSave.organisasi === 'Lainnya') {
-            finalDataToSave.organisasi = finalDataToSave.organisasiCustom; // Timpa dengan teks ketikan
+            finalDataToSave.organisasi = finalDataToSave.organisasiCustom; // Timpa dengan teks ketikan (sudah dirapikan)
         }
         delete finalDataToSave.organisasiCustom; // Hapus data sementara
 
@@ -696,7 +743,7 @@ const FormPeminjamanSC = () => {
                     ticketId: ticketCode,
                     bookingDetails: {
                         ...finalDataToSave,
-                        tanggal: new Date(finalDataToSave.tanggal).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+                        tanggal: formatDate(finalDataToSave.tanggal + 'T00:00:00', { day: 'numeric', month: 'long', year: 'numeric' }),
                         waktu: `${finalDataToSave.waktuMulai} - ${finalDataToSave.waktuSelesai}`
                     }
                 }
@@ -704,10 +751,10 @@ const FormPeminjamanSC = () => {
         } catch (error) {
             console.error(error);
             if (error.message === 'SLOT_TAKEN') {
-                showNotification(`Maaf, jadwal di ${formData.lokasi} baru saja dipesan oleh orang lain. Silakan pilih waktu lain.`, 'error');
+                showNotification(t('booking.errTaken', { lokasi: formData.lokasi }), 'error');
                 setAvailabilityStatus('unavailable');
             } else {
-                showNotification('Terjadi kesalahan saat menyimpan data.', 'error');
+                showNotification(t('booking.errSave'), 'error');
             }
         } finally {
             setLoading(false);
@@ -717,13 +764,15 @@ const FormPeminjamanSC = () => {
     const AvailabilityIndicator = () => {
         switch (availabilityStatus) {
             case 'checking':
-                return <div className="availability-indicator checking"><Loader size={18} className="spinner"/> <span>Mengecek ketersediaan...</span></div>;
+                return <div className="availability-indicator checking" role="status"><Loader size={18} className="spinner"/> <span>{t('booking.checking')}</span></div>;
             case 'available':
-                return <div className="availability-indicator available"><CheckCircle size={18}/> <span>Jadwal tersedia!</span></div>;
+                return <div className="availability-indicator available"><CheckCircle size={18}/> <span>{t('booking.available')}</span></div>;
             case 'unavailable':
-                return <div className="availability-indicator unavailable"><XCircle size={18}/> <span>Jadwal sudah terisi.</span></div>;
+                return <div className="availability-indicator unavailable"><XCircle size={18}/> <span>{t('booking.unavailable')}</span></div>;
+            case 'error':
+                return <div className="availability-indicator unavailable"><AlertTriangle size={18}/> <span>{t('booking.checkError')}</span></div>;
             default:
-                return <div className="availability-indicator idle"><AlertTriangle size={18}/> <span>Lengkapi waktu untuk mengecek.</span></div>;
+                return <div className="availability-indicator idle"><AlertTriangle size={18}/> <span>{t('booking.checkIdle')}</span></div>;
         }
     };
 
@@ -740,10 +789,10 @@ const FormPeminjamanSC = () => {
     return (
         <div className="root-wrapper">
             {notification.show && (
-                <div className={`notification-popup ${notification.type} ${notification.closing ? 'closing' : ''}`}>
+                <div className={`notification-popup ${notification.type} ${notification.closing ? 'closing' : ''}`} role={notification.type === 'error' ? 'alert' : 'status'}>
                     <NotificationIcon type={notification.type} />
                     <span>{notification.message}</span>
-                    <button aria-label="Tutup" onClick={handleCloseNotification} className="notification-close-btn">
+                    <button type="button" aria-label={t('booking.closeNotice')} onClick={handleCloseNotification} className="notification-close-btn">
                         <X size={20}/>
                     </button>
                 </div>
@@ -756,9 +805,9 @@ const FormPeminjamanSC = () => {
             <header className="page-header-premium">
                 <div className="header-content-wrapper"> 
                     <div className="header-icon-box"><CalendarDays size={40} strokeWidth={2}/></div>
-                    <h1 className="page-title">Peminjaman Student Center</h1>
+                    <h1 className="page-title">{t('booking.title')}</h1>
                     <p className="page-subtitle">
-                        Lihat jadwal ketersediaan dan ajukan peminjaman Anda di sini secara real-time.
+                        {t('booking.subtitle')}
                     </p>
                 </div>
             </header>
@@ -766,24 +815,34 @@ const FormPeminjamanSC = () => {
             <main className="peminjaman-main-content">
                 <div className="peminjaman-grid">
                     <div className="calendar-container card">
+                        {brinError && (
+                            <div className="calendar-load-error" role="status">
+                                <AlertTriangle size={18} aria-hidden="true" /> {t('booking.brinError')}
+                            </div>
+                        )}
                         <div className="calendar-filter">
-                            <label htmlFor="lokasiFilter">Tampilkan Jadwal</label>
+                            <label htmlFor="lokasiFilter">{t('booking.showSchedule')}</label>
                             <div className="select-wrapper filter-wrapper">
                                 <select id="lokasiFilter" value={selectedLokasi} onChange={(e) => setSelectedLokasi(e.target.value)} className="modern-input">
-                                    <option value="Semua">Semua Lokasi</option>
+                                    <option value="Semua">{t('booking.allLocations')}</option>
                                     {lokasiOptions.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                                 </select>
                             </div>
                         </div>
+                        {calendarError && (
+                            <div className="calendar-load-error" role="alert">
+                                <AlertTriangle size={18} aria-hidden="true" /> {t('booking.calendarError')}
+                            </div>
+                        )}
                         <div className="rbc-calendar-wrapper">
                             {/* --- FITUR BARU: Empty State --- */}
-                            {filteredEvents.length === 0 && (
+                            {calendarReady && !calendarError && filteredEvents.length === 0 && (
                                 <div className="calendar-empty-state">
                                     <div className="empty-icon-ring">
                                         <CalendarDays size={48} color="#3b82f6" />
                                     </div>
-                                    <h3>Jadwal Masih Kosong</h3>
-                                    <p>Belum ada kegiatan di lokasi ini. Ruangan bebas untuk Anda booking!</p>
+                                    <h3>{t('booking.emptyTitle')}</h3>
+                                    <p>{t('booking.emptyDesc')}</p>
                                 </div>
                             )}
 
@@ -798,26 +857,27 @@ const FormPeminjamanSC = () => {
                                 eventPropGetter={eventStyleGetter} 
                                 startAccessor="start" 
                                 endAccessor="end"
-                                culture='id' 
+                                culture={lang}
                                 date={calendarDate} 
                                 onNavigate={handleNavigate}
                                 view={view} 
                                 onView={handleView}
                                 messages={{
-                                    next: "Berikutnya", previous: "Sebelumnya", today: "Hari Ini", month: "Bulan",
-                                    week: "Minggu", day: "Hari", agenda: "Agenda", noEventsInRange: "Tidak ada jadwal di rentang waktu ini.",
-                                    showMore: total => `+${total} more` // Kustomisasi teks tombol "More"
+                                    next: t('booking.calNext'), previous: t('booking.calPrevious'), today: t('booking.calToday'), month: t('booking.calMonth'),
+                                    week: t('booking.calWeek'), day: t('booking.calDay'), agenda: t('booking.calAgenda'), noEventsInRange: t('booking.calNoEvents'),
+                                    date: t('booking.calDate'), time: t('booking.calTime'), event: t('booking.calEvent'), allDay: t('booking.calAllDay'), work_week: t('booking.calWorkWeek'),
+                                    showMore: total => t('booking.calShowMore', { n: total }) // Kustomisasi teks tombol "More"
                                 }}
                             />
                         </div>
                     </div>
                     
                     <div className="form-container card">
-                        <h2 className="form-title">Formulir Pengajuan</h2>
+                        <h2 className="form-title">{t('booking.formTitle')}</h2>
                         {formLoading ? (
                             <div className="form-loading">
                                 <Loader className="spinner" size={40} color="#3b82f6" />
-                                <p>Menyiapkan formulir terbaik untuk Anda...</p>
+                                <p role="status">{t('booking.formLoading')}</p>
                             </div>
                         ) : (
                             <form onSubmit={handleSubmit} className="modern-form">
@@ -845,10 +905,10 @@ const FormPeminjamanSC = () => {
                                         <div className="brin-alert-box">
                                             <Info size={28} className="brin-icon" />
                                             <div className="brin-text">
-                                                <h4>Area Dikelola Pihak Kawasan BRIN</h4>
+                                                <h4>{t('booking.brinAreaTitle')}</h4>
                                                 <p>
                                                     {/* Teks bawaan sudah diubah agar mencakup info sinkronisasi */}
-                                                    {configData.pesanEksternalBadminton || 'Peminjaman untuk area Lantai 2 dikelola langsung oleh pihak Kawasan BRIN. Jadwal Kawasan sudah tersinkronisasi dengan kalender BEM di atas. Silakan lanjutkan pengajuan peminjaman melalui sistem mereka.'}
+                                                    {configData.pesanEksternalBadminton || t('booking.brinAreaDefault')}
                                                 </p>
                                             </div>
                                         </div>
@@ -863,11 +923,11 @@ const FormPeminjamanSC = () => {
                                                 onClick={(e) => {
                                                     if (!configData.linkEksternalBadminton) {
                                                         e.preventDefault();
-                                                        showNotification('Maaf, tautan form belum diatur oleh administrator.', 'error');
+                                                        showNotification(t('booking.brinLinkMissing'), 'error');
                                                     }
                                                 }}
                                             >
-                                                Form Peminjaman Eksternal
+                                                {t('booking.brinExternalForm')}
                                             </a>
                                             
                                             {/* Tombol Kalender (Hanya muncul kalau linknya diisi oleh admin) */}
@@ -878,7 +938,7 @@ const FormPeminjamanSC = () => {
                                                     rel="noopener noreferrer"
                                                     className="btn-submit-premium brin-btn-secondary"
                                                 >
-                                                    <CalendarIcon size={20} /> Lihat Kalender Asli Kawasan
+                                                    <CalendarIcon size={20} aria-hidden="true" /> {t('booking.brinOriginalCalendar')}
                                                 </a>
                                             )}
                                         </div>
@@ -887,10 +947,10 @@ const FormPeminjamanSC = () => {
                                     <>
                                         <div className="divider"></div>
                                         <div className="sk-section">
-                                            <h3 className="sk-title">{configData.prosedurJudul || 'Prosedur Peminjaman'}</h3>
+                                            <h3 className="sk-title">{configData.prosedurJudul || t('booking.procedureTitle')}</h3>
                                             <div className="sk-content-box">
                                                 <p className="sk-content">
-                                                    {configData.prosedurKonten || 'Prosedur belum diatur.'}
+                                                    {configData.prosedurKonten || t('booking.procedureEmpty')}
                                                 </p>
                                             </div>
                                             
@@ -902,7 +962,7 @@ const FormPeminjamanSC = () => {
                                                     checked={formData.persetujuanProsedur || false} 
                                                     onChange={handleInputChange} 
                                                 />
-                                                <label htmlFor="persetujuanProsedur" className="checkbox-label">{configData.pertanyaanSetuju || 'Saya menyetujui prosedur di atas.'}</label>
+                                                <label htmlFor="persetujuanProsedur" className="checkbox-label">{configData.pertanyaanSetuju || t('booking.agreeProcedure')}</label>
                                             </div>
                                             <div className="checkbox-group">
                                                 <input 
@@ -912,7 +972,7 @@ const FormPeminjamanSC = () => {
                                                     checked={formData.persetujuanTanggungJawab || false} 
                                                     onChange={handleInputChange} 
                                                 />
-                                                <label htmlFor="persetujuanTanggungJawab" className="checkbox-label">{configData.pertanyaanTanggungJawab || 'Saya bersedia bertanggung jawab penuh.'}</label>
+                                                <label htmlFor="persetujuanTanggungJawab" className="checkbox-label">{configData.pertanyaanTanggungJawab || t('booking.agreeResponsibility')}</label>
                                             </div>
                                         </div>
 
@@ -924,9 +984,9 @@ const FormPeminjamanSC = () => {
                                                 disabled={loading || availabilityStatus !== 'available'}
                                             >
                                                 {loading ? (
-                                                    <><Loader size={20} className="spinner" /> Memproses...</>
+                                                    <><Loader size={20} className="spinner" /> {t('booking.processing')}</>
                                                 ) : (
-                                                    'Ajukan Peminjaman Sekarang'
+                                                    t('booking.submit')
                                                 )}
                                             </button>
                                         </div>
@@ -938,7 +998,7 @@ const FormPeminjamanSC = () => {
                 </div>
             </main>
             <EventDetailModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />
-            <WhatsAppButton nomor={narahubung.nomor} template={narahubung.template} />
+            <WhatsAppButton nomor={narahubung.nomor} template={narahubung.template || t('booking.whatsappDefaultText')} />
         </div>
     );
 };

@@ -66,6 +66,9 @@ export const CSS_STYLES = `
 
     .toggle-password { position: absolute; right: 12px; background: none; border: none; color: #64748b; cursor: pointer; padding: 4px; display: flex; align-items: center; }
     .toggle-password:hover { color: #1e293b; }
+    /* ruang kanan untuk ikon mata supaya teks/placeholder password tidak tertimpa (terlihat di layar 320px) */
+    input.has-toggle { padding-right: 40px; }
+    .remember-hint { margin: -14px 0 20px; font-size: 0.75rem; color: #94a3b8; line-height: 1.4; }
 
     .caps-warning {
         position: absolute; right: 0; top: 0;

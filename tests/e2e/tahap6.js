@@ -65,7 +65,7 @@ const step = async (name, fn) => {
     const ctx = await browser.newContext({ serviceWorkers: 'block' });
     const p = await ctx.newPage();
     await login(p, 'master');
-    await p.goto(BASE + '/admin/verifikasi-pengguna');
+    await p.goto(BASE + '/admin/manajemen-pengguna');
     await p.waitForTimeout(4500);
     await ctx.close();
     const { uids } = require('./uids.json');

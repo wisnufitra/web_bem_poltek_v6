@@ -59,6 +59,7 @@ const KelolaBeranda = () => {
                 }
             } catch (error) {
                 console.error("Gagal mengambil data:", error);
+                showToast('Gagal memuat data. Muat ulang halaman sebelum menyimpan agar isi yang tersimpan tidak tertimpa nilai bawaan.', 'error');
             } finally {
                 setLoading(false);
             }

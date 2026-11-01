@@ -1,0 +1,31 @@
+// Public organisational structure page.
+const dictionary = {
+  'structure.title': 'Organisational Structure',
+  'structure.subtitleCabinet': 'Get to know the officers of {kabinet} for the {periode} term.',
+  'structure.subtitleDefault': 'Information hub for the officers and advisors of BEM of the Indonesian Polytechnic of Nuclear Technology.',
+  'structure.loading': 'Syncing cabinet data...',
+  'structure.emptyTitle': 'No Active Cabinet Yet',
+  'structure.emptyDesc': 'No organisational structure has been published by an admin yet.',
+  'structure.advisors': 'BEM Advisors',
+  'structure.stats': 'Cabinet Statistics',
+  'structure.totalDivisions': 'Total Divisions',
+  'structure.totalMembers': 'Total Officers',
+  'structure.students': 'Students',
+  'structure.viewProfile': 'View the profile of {nama}, {jabatan}',
+  'structure.verifiedAccount': 'Verified Student Account',
+  'structure.verified': 'Verified',
+  'structure.profileOf': 'Profile of {nama}',
+  'structure.closeProfile': 'Close profile',
+  'structure.nip': 'NIP/NIDN',
+  'structure.rank': 'Rank/Grade',
+  'structure.studyProgram': 'Study Programme',
+  'structure.email': 'Email',
+  'structure.whatsapp': 'WhatsApp',
+  'structure.instagram': 'Instagram',
+  'structure.linkedin': 'LinkedIn',
+  'structure.scholar': 'Scholar',
+  'structure.defaultMember': 'Member',
+  'structure.defaultMemberName': 'BEM Member',
+};
+
+export default dictionary;

@@ -80,6 +80,7 @@ const WhatsappConfig = () => {
                     setOrganizations(filteredOrgs);
                 }
             } catch (error) {
+                console.error(error);
                 showToast("Gagal memuat data", "error");
             } finally {
                 setLoading(false);
@@ -98,12 +99,32 @@ const WhatsappConfig = () => {
 
     const handleSave = async (e) => {
         e.preventDefault();
+        if (saving) return;
+        // Dulu URL gateway hanya diperiksa lewat atribut required, yang tidak berlaku bila tab Template sedang terbuka (isiannya tidak dirender)
+        const url = String(config.gas_webhook_url || '').trim();
+        if (!/^https:\/\/\S+$/.test(url)) {
+            setActiveTab('ROUTING');
+            return showToast("URL Gateway wajib diisi dan diawali https://", "error");
+        }
+        const phoneOk = (v) => !v || /^\+?\d[\d\s-]{7,17}$/.test(String(v).trim());
+        const flat = [config.wa_dagri, config.wa_sekjen, config.wa_kemenkeu, config.wa_banggar];
+        ['sekretaris_mapping', 'dagri_mapping', 'sekjen_mapping', 'kemenkeu_mapping', 'banggar_mapping'].forEach(k => flat.push(...Object.values(config[k] || {})));
+        if (!flat.every(phoneOk)) {
+            setActiveTab('ROUTING');
+            return showToast("Ada nomor WhatsApp yang formatnya tidak sesuai. Gunakan angka saja, contoh 081234567890.", "error");
+        }
+        const templates = ['template_masuk_eksternal', 'template_revisi', 'template_approved', 'template_disposisi'];
+        if (templates.some(k => !String(config[k] || '').trim())) {
+            setActiveTab('TEMPLATE');
+            return showToast("Template pesan tidak boleh kosong.", "error");
+        }
         setSaving(true);
         try {
-            await setDoc(doc(db, 'master_metadata', 'whatsapp_config'), { ...config, fonnte_token: deleteField() }, { merge: true });
+            await setDoc(doc(db, 'master_metadata', 'whatsapp_config'), { ...config, gas_webhook_url: url, fonnte_token: deleteField() }, { merge: true });
             setHasLegacyToken(false);
             showToast("Konfigurasi WhatsApp berhasil disimpan!");
         } catch (error) {
+            console.error(error);
             showToast("Gagal menyimpan konfigurasi", "error");
         } finally {
             setSaving(false);
@@ -135,12 +156,12 @@ const WhatsappConfig = () => {
             </div>
 
             {/* TAB NAVIGATION */}
-            <div className="custom-tabs">
-                <button className={`tab-btn ${activeTab === 'ROUTING' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('ROUTING'); }}>
+            <div className="custom-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected={activeTab === 'ROUTING'} className={`tab-btn ${activeTab === 'ROUTING' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('ROUTING'); }}>
                     <ShieldCheck size={18}/> Routing & Kredensial
                     {isApiMissing && <AlertCircle size={14} color="#ef4444" style={{marginLeft: 4}}/>}
                 </button>
-                <button className={`tab-btn ${activeTab === 'TEMPLATE' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('TEMPLATE'); }}>
+                <button type="button" role="tab" aria-selected={activeTab === 'TEMPLATE'} className={`tab-btn ${activeTab === 'TEMPLATE' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setActiveTab('TEMPLATE'); }}>
                     <FileText size={18}/> Template Pesan
                 </button>
             </div>
@@ -229,15 +250,15 @@ const WhatsappConfig = () => {
                                             <div className="mapping-grid-1">
                                                 <div className="input-group-small">
                                                     <label><Users size={12}/> Sekretaris Pengaju</label>
-                                                    <input maxLength={20} type="tel" placeholder="08..." value={config.sekretaris_mapping[org.id] || ''} onChange={(e) => handleMappingChange('sekretaris_mapping', org.id, e.target.value)} />
+                                                    <input maxLength={20} type="tel" aria-label={`Nomor sekretaris pengaju ${org.name}`} placeholder="08..." value={config.sekretaris_mapping[org.id] || ''} onChange={(e) => handleMappingChange('sekretaris_mapping', org.id, e.target.value)} />
                                                 </div>
                                             </div>
                                             <hr className="divider-dashed" />
                                             <div className="mapping-grid-2">
-                                                <div className="input-group-small"><label><Briefcase size={12}/> PIC Dagri</label><input maxLength={20} type="tel" placeholder="08..." value={config.dagri_mapping[org.id] || ''} onChange={(e) => handleMappingChange('dagri_mapping', org.id, e.target.value)} /></div>
-                                                <div className="input-group-small"><label><BookOpen size={12}/> PIC Sekjen</label><input maxLength={20} type="tel" placeholder="08..." value={config.sekjen_mapping[org.id] || ''} onChange={(e) => handleMappingChange('sekjen_mapping', org.id, e.target.value)} /></div>
-                                                <div className="input-group-small"><label><Landmark size={12}/> PIC Kemenkeu</label><input maxLength={20} type="tel" placeholder="08..." value={config.kemenkeu_mapping[org.id] || ''} onChange={(e) => handleMappingChange('kemenkeu_mapping', org.id, e.target.value)} /></div>
-                                                <div className="input-group-small"><label><ShieldCheck size={12}/> PIC Banggar</label><input maxLength={20} type="tel" placeholder="08..." value={config.banggar_mapping[org.id] || ''} onChange={(e) => handleMappingChange('banggar_mapping', org.id, e.target.value)} /></div>
+                                                <div className="input-group-small"><label><Briefcase size={12}/> PIC Dagri</label><input maxLength={20} type="tel" aria-label={`Nomor PIC Dagri ${org.name}`} placeholder="08..." value={config.dagri_mapping[org.id] || ''} onChange={(e) => handleMappingChange('dagri_mapping', org.id, e.target.value)} /></div>
+                                                <div className="input-group-small"><label><BookOpen size={12}/> PIC Sekjen</label><input maxLength={20} type="tel" aria-label={`Nomor PIC Sekjen ${org.name}`} placeholder="08..." value={config.sekjen_mapping[org.id] || ''} onChange={(e) => handleMappingChange('sekjen_mapping', org.id, e.target.value)} /></div>
+                                                <div className="input-group-small"><label><Landmark size={12}/> PIC Kemenkeu</label><input maxLength={20} type="tel" aria-label={`Nomor PIC Kemenkeu ${org.name}`} placeholder="08..." value={config.kemenkeu_mapping[org.id] || ''} onChange={(e) => handleMappingChange('kemenkeu_mapping', org.id, e.target.value)} /></div>
+                                                <div className="input-group-small"><label><ShieldCheck size={12}/> PIC Banggar</label><input maxLength={20} type="tel" aria-label={`Nomor PIC Banggar ${org.name}`} placeholder="08..." value={config.banggar_mapping[org.id] || ''} onChange={(e) => handleMappingChange('banggar_mapping', org.id, e.target.value)} /></div>
                                             </div>
                                         </div>
                                     ))}
@@ -270,21 +291,21 @@ const WhatsappConfig = () => {
                             <div className="config-card">
                                 <div className="card-header"><h3>1. Saat Proposal Masuk Verifikasi Eksternal</h3></div>
                                 <div className="card-body">
-                                    <textarea name="template_masuk_eksternal" className="template-textarea" rows="6" value={config.template_masuk_eksternal} onChange={handleChange}></textarea>
+                                    <textarea name="template_masuk_eksternal" maxLength={1500} aria-label="Template pesan proposal masuk verifikasi eksternal" className="template-textarea" rows="6" value={config.template_masuk_eksternal} onChange={handleChange}></textarea>
                                 </div>
                             </div>
 
                             <div className="config-card" style={{borderColor: '#fed7aa'}}>
                                 <div className="card-header" style={{background: '#fff7ed', color: '#c2410c'}}><h3>2. Saat Proposal Direvisi / Dikembalikan</h3></div>
                                 <div className="card-body">
-                                    <textarea name="template_revisi" className="template-textarea" rows="6" value={config.template_revisi} onChange={handleChange}></textarea>
+                                    <textarea name="template_revisi" maxLength={1500} aria-label="Template pesan proposal direvisi" className="template-textarea" rows="6" value={config.template_revisi} onChange={handleChange}></textarea>
                                 </div>
                             </div>
 
                             <div className="config-card" style={{borderColor: '#bbf7d0'}}>
                                 <div className="card-header" style={{background: '#f0fdf4', color: '#166534'}}><h3>3. Saat Proposal Disahkan (Approved Semua)</h3></div>
                                 <div className="card-body">
-                                    <textarea name="template_approved" className="template-textarea" rows="6" value={config.template_approved} onChange={handleChange}></textarea>
+                                    <textarea name="template_approved" maxLength={1500} aria-label="Template pesan proposal disahkan" className="template-textarea" rows="6" value={config.template_approved} onChange={handleChange}></textarea>
                                 </div>
                             </div>
 
@@ -295,7 +316,7 @@ const WhatsappConfig = () => {
                                     <h3>4. Saat Mendapatkan Disposisi Surat (Dari Sekjen)</h3>
                                 </div>
                                 <div className="card-body">
-                                    <textarea name="template_disposisi" className="template-textarea" rows="6" value={config.template_disposisi} onChange={handleChange}></textarea>
+                                    <textarea name="template_disposisi" maxLength={1500} aria-label="Template pesan disposisi surat" className="template-textarea" rows="6" value={config.template_disposisi} onChange={handleChange}></textarea>
                                 </div>
                             </div>
                         </div>

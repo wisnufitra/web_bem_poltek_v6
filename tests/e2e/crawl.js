@@ -13,9 +13,9 @@ const PUBLIC = ['/', '/struktur', '/layanan', '/berita', '/pengumuman', '/dokume
   '/publikasi', '/publikasi/bantuan', '/publikasi/panduan', '/publikasi/kebijakan', '/publikasi/kontak', '/publikasi/status/tidak-ada',
   '/pinjam-sc', '/pinjam-sc/sukses', '/pinjam-sc/kelola', '/pinjam-sc/absensi',
   '/keterbukaan-informasi/anggaran', '/keterbukaan-informasi/program-kerja', '/keterbukaan-informasi/inventaris', '/keterbukaan-informasi/risalah-rapat',
-  '/login', '/register', '/forgot-password', '/direktori', '/layanan/berkaskm', '/layanan/berkaskm/ajukan', '/layanan/berkaskm/lacak',
+  '/login', '/register', '/forgot-password', '/direktori', '/cara-memilih', '/layanan/berkaskm', '/layanan/berkaskm/ajukan', '/layanan/berkaskm/lacak',
   '/voting/tidak-ada', '/evoting/tidak-ada/registrasi', '/evoting/tidak-ada/bilik-login', '/auth/action', '/terms', '/halaman-tidak-ada'];
-const ADMIN = ['', '/profil', '/histori', '/kelola-admin', '/verifikasi-pengguna', '/struktur', '/dokumen', '/layanan', '/kelola-berita', '/kelola-tentang',
+const ADMIN = ['', '/profil', '/histori', '/kelola-admin', '/verifikasi-pengguna', '/manajemen-pengguna', '/struktur', '/dokumen', '/layanan', '/kelola-berita', '/kelola-tentang',
   '/kelola-beranda', '/manajemen-voting', '/organisasi', '/berkas', '/kelola-form-berkas', '/anggaran', '/proker', '/risalah-rapat', '/aset-bem',
   '/kelola-penanggalan', '/peminjaman-sc', '/kelola-publikasi', '/publikasi/submit', '/publikasi/riwayat', '/settings', '/kelola-publikasi-info',
   '/pengumuman', '/konfigurasi-sistem', '/perencanaan-rkt', '/perencanaan-rkt/input-program', '/verifikasi-rkt', '/config-sistem', '/program-divisi',

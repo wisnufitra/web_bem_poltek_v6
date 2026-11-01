@@ -172,6 +172,15 @@ const PanitiaPengaturan = () => {
     // Master tetap boleh mengedit event yang sudah selesai (mis. untuk koreksi data pasca-penetapan).
     const isLockedFinished = computedStatus === 'selesai' && !isMaster;
 
+    // Kunci tambahan yang SAMA dengan firestore.rules panitiaLiveEditOk (audit 1 Nov 2026). Dulu kontrol ini tampak bisa dipakai lalu gagal dengan pesan umum:
+    //  - jadwal/status: terkunci sejak bilik dibuka (hanya "Paksa Tutup" dan mempersingkat jadwal yang lolos di server; di UI jadwal dikunci utuh);
+    //  - kandidat/mode TPS/kotak kosong: terkunci sejak SUARA PERTAMA masuk (lastVote ada).
+    const hasStarted = eventHasStarted(event, now);
+    const hasVote = !!(event && event.lastVote);
+    const isScheduleLocked = isLockedFinished || (hasStarted && !isMaster);
+    const isBallotLocked = isLockedFinished || (hasVote && !isMaster);
+    const PESAN_TERKUNCI = 'Ditolak server: pengaturan ini terkunci sesudah bilik dibuka atau suara pertama masuk. Hubungi Master bila perlu mengubahnya.';
+
     // Kalkulasi durasi pemilihan
     const durasiPemilihan = useMemo(() => {
         if(!jadwalMulai || !jadwalSelesai) return null;
@@ -199,7 +208,8 @@ const PanitiaPengaturan = () => {
             await updateDoc(doc(db, 'pemilihan_events', eventId), { [field]: value }); 
             await logActivity(`Memperbarui "${field}" untuk event "${event.namaEvent}"`); 
             showToast(successMessage || 'Perubahan berhasil disimpan.'); 
-        } catch (error) { showToast('Gagal menyimpan perubahan.'); } 
+            return true;
+        } catch (error) { showToast(error?.code === 'permission-denied' ? PESAN_TERKUNCI : 'Gagal menyimpan perubahan.'); return false; } 
         finally { setLoading(prev => ({ ...prev, [field]: false })); } 
     };
 
@@ -221,6 +231,7 @@ const PanitiaPengaturan = () => {
     };
 
     const handleSimpanJadwal = () => {
+        if (isScheduleLocked) return showToast('Bilik sudah dibuka: jadwal terkunci. Hubungi Master untuk mengubahnya (menutup paksa tetap bisa).');
         if (!jadwalMulai || !jadwalSelesai) return showToast("Jadwal mulai dan selesai harus diisi.");
 
         // Konversi string input kembali ke Object Date Javascript standar
@@ -264,7 +275,7 @@ const PanitiaPengaturan = () => {
     };
 
     const confirmHapusPengumuman = () => setModalState({ isOpen: true, title: 'Tarik Pengumuman', message: 'Anda yakin ingin menarik pengumuman yang sedang tayang di dasbor pemilih?', onConfirm: () => handleUpdate('pengumuman', null, 'Pengumuman berhasil ditarik.'), confirmText: 'Ya, Tarik' });
-    const confirmManualStatusChange = (newStatus, statusText) => setModalState({ isOpen: true, title: `Paksa Status: "${statusText}"`, message: `PERINGATAN: Tindakan ini akan mengabaikan Timer otomatis dan memaksa status pemilihan menjadi "${statusText}". Lanjutkan?`, onConfirm: () => handleUpdate('status', newStatus, `Status berhasil di-override ke "${statusText}".`), confirmText: 'Ya, Ubah Paksa' });
+    const confirmManualStatusChange = (newStatus, statusText) => (hasStarted && !isMaster && newStatus !== 'selesai') ? showToast('Bilik sudah dibuka: status hanya bisa diubah menjadi Selesai (tutup paksa) oleh panitia. Hubungi Master.') : setModalState({ isOpen: true, title: `Paksa Status: "${statusText}"`, message: `PERINGATAN: Tindakan ini akan mengabaikan Timer otomatis dan memaksa status pemilihan menjadi "${statusText}". Lanjutkan?`, onConfirm: () => handleUpdate('status', newStatus, `Status berhasil di-override ke "${statusText}".`), confirmText: 'Ya, Ubah Paksa' });
     
     // E-Voting v2: reset memakai batch (pemilihInfo + hasil/suara). Firestore Rules hanya mengizinkan panitia
     // mereset SEBELUM bilik dibuka -- sesudahnya hitungan suara dikunci dan hanya Master yang bisa (koreksi
@@ -461,17 +472,18 @@ const PanitiaPengaturan = () => {
                     <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px'}}>
                         <div>
                             <label className="label">Buka Bilik (Mulai)</label>
-                            <input type="datetime-local" className="input" value={jadwalMulai} onChange={(e) => setJadwalMulai(e.target.value)} disabled={isLockedFinished} />
+                            <input type="datetime-local" className="input" value={jadwalMulai} onChange={(e) => setJadwalMulai(e.target.value)} disabled={isScheduleLocked} />
                         </div>
                         <div>
                             <label className="label">Tutup Bilik (Selesai)</label>
-                            <input type="datetime-local" className="input" value={jadwalSelesai} onChange={(e) => setJadwalSelesai(e.target.value)} disabled={isLockedFinished} />
+                            <input type="datetime-local" className="input" value={jadwalSelesai} onChange={(e) => setJadwalSelesai(e.target.value)} disabled={isScheduleLocked} />
                         </div>
                     </div>
 
-                    <button onClick={handleSimpanJadwal} className="button button-primary mt-16" disabled={loading.jadwal || isLockedFinished}>
+                    <button onClick={handleSimpanJadwal} className="button button-primary mt-16" disabled={loading.jadwal || isScheduleLocked}>
                         {loading.jadwal ? 'Mensinkronkan ke Server...' : 'Kunci Jadwal Sistem'}
                     </button>
+                    {isScheduleLocked && !isLockedFinished && <p className="card-subtitle m-0" style={{color: '#92400e', fontWeight: 600, marginTop: '10px'}} data-testid="jadwal-terkunci">Bilik sudah dibuka: jadwal terkunci. Hanya Master yang dapat mengubahnya; "Paksa Tutup Akses Coblos" di bagian bawah tetap tersedia.</p>}
                 </div>
 
                 {/* 2. KARTU DETAIL EVENT */}
@@ -488,7 +500,8 @@ const PanitiaPengaturan = () => {
                     <textarea className="input textarea-normal" rows="3" value={deskripsi} onChange={(e) => setDeskripsi(e.target.value)} onBlur={() => handleUpdate('deskripsi', deskripsi)} placeholder="Contoh: Pemilih offline harap membawa KTM..." disabled={isLockedFinished} />
 
                     <div className="mt-16">
-                        <ToggleSwitch id="abstainToggle" checked={allowAbstain} onChange={(e) => { setAllowAbstain(e.target.checked); handleUpdate('allowAbstain', e.target.checked); }} label="Sediakan Opsi Kotak Kosong (Abstain)" disabled={isLockedFinished} />
+                        <ToggleSwitch id="abstainToggle" checked={allowAbstain} onChange={async (e) => { const v = e.target.checked; setAllowAbstain(v); if (!(await handleUpdate('allowAbstain', v))) setAllowAbstain(!v); }} label="Sediakan Opsi Kotak Kosong (Abstain)" disabled={isBallotLocked} />
+                        {isBallotLocked && !isLockedFinished && <p className="card-subtitle m-0" style={{color: '#92400e', fontWeight: 600, marginTop: '8px'}}>Suara pertama sudah masuk: opsi ini terkunci (hanya Master).</p>}
                     </div>
                 </div>
 
@@ -500,8 +513,9 @@ const PanitiaPengaturan = () => {
                             <p className="card-subtitle-dynamic" style={{margin: '6px 0 0'}}>
                                 {isOfflineMode ? <span style={{color: '#16a34a', fontWeight: '700'}}>MODE AKTIF: Sistem diubah ke sistem loket. Login pemilih akan dimatikan.</span> : "MODE NONAKTIF: Pemilih dapat mencoblos bebas dari perangkat pribadi (Online)."}
                             </p>
+                            {isBallotLocked && !isLockedFinished && <p style={{margin: '6px 0 0', color: '#92400e', fontWeight: 600, fontSize: '0.85rem'}}>Suara pertama sudah masuk: mode ini terkunci (hanya Master). Nyalakan mode TPS dan buat akun petugas SEBELUM pencoblosan dimulai.</p>}
                         </div>
-                        <ToggleSwitch id="offlineToggle" checked={isOfflineMode} onChange={(e) => { setIsOfflineMode(e.target.checked); handleUpdate('isOfflineMode', e.target.checked); }} label="" disabled={isLockedFinished} />
+                        <ToggleSwitch id="offlineToggle" checked={isOfflineMode} onChange={async (e) => { const v = e.target.checked; setIsOfflineMode(v); if (!(await handleUpdate('isOfflineMode', v))) setIsOfflineMode(!v); }} label="" disabled={isBallotLocked} />
                     </div>
                     
                     {isOfflineMode && (
@@ -614,7 +628,7 @@ const PanitiaPengaturan = () => {
                 <div className="card">
                     <div className="card-header-flex mb-16">
                         <h3 className="card-title"><BarChart size={18} /> Keterbukaan Publik</h3>
-                        <ToggleSwitch id="publishToggle" checked={publishResults} onChange={(e) => { setPublishResults(e.target.checked); handleUpdate('publishResults', e.target.checked); }} label="" disabled={isLockedFinished} />
+                        <ToggleSwitch id="publishToggle" checked={publishResults} onChange={async (e) => { const v = e.target.checked; setPublishResults(v); if (!(await handleUpdate('publishResults', v))) setPublishResults(!v); }} label="" disabled={isLockedFinished} />
                     </div>
                     <p className="card-subtitle m-0" style={{lineHeight: 1.6}}>Apabila aktif, halaman <strong>Rekapitulasi Suara Final</strong> dapat dilihat seluruh pengguna yang sudah login setelah pemilihan berakhir. Aktifkan hanya saat hasil sudah siap diumumkan secara resmi.</p>
                     {isLockedFinished && <p className="card-subtitle m-0" style={{color: '#b91c1c', fontWeight: 600, marginTop: '8px'}}>Pemilihan sudah ditutup — hubungi Master untuk mengubah status publikasi ini.</p>}
@@ -627,7 +641,7 @@ const PanitiaPengaturan = () => {
                     </div>
                     <p className="card-subtitle">Gunakan instrumen ini HANYA jika terjadi *Force Majeure* yang mengharuskan intervensi sistem waktu otomatis.</p>
                     <div className="danger-actions">
-                        <button onClick={() => confirmManualStatusChange('berlangsung', 'Berlangsung')} className="button button-warning" disabled={isLockedFinished}><Play size={16}/> Paksa Buka Akses Coblos</button>
+                        <button onClick={() => confirmManualStatusChange('berlangsung', 'Berlangsung')} className="button button-warning" disabled={isLockedFinished || (hasStarted && !isMaster)} title={hasStarted && !isMaster ? 'Bilik sudah dibuka' : undefined}><Play size={16}/> Paksa Buka Akses Coblos</button>
                         <button onClick={() => confirmManualStatusChange('selesai', 'Selesai')} className="button button-danger" disabled={isLockedFinished}><StopCircle size={16}/> Paksa Tutup Akses Coblos</button>
                         <div style={{flex: 1}}></div>
                         <button onClick={confirmResetSuara} className="button button-danger-solid" disabled={isLockedFinished}><RefreshCcw size={16}/> HAPUS SELURUH SUARA</button>

@@ -37,7 +37,9 @@ export const DP_STYLES = `
     .highlight-title { color: #d97706; }
     .highlight-title::after { background: #fde68a; }
 
-    .dp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
+    .dp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 24px; }
+    .dp-card-title { overflow-wrap: anywhere; }
+    .dp-filter-btn:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
     
     /* DOCUMENT CARD MODERN */
     .dp-card { background: white; border: 1px solid #e2e8f0; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; transition: 0.3s; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.02);}

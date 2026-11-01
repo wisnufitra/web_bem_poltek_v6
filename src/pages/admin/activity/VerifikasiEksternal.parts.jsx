@@ -181,7 +181,7 @@ export const TimelineItem = ({ log, isLast }) => {
             <div style={{width: 32, height: 32, borderRadius: '50%', background: config.bg, color: config.color, display:'flex', alignItems:'center', justifyContent:'center', zIndex: 1, flexShrink: 0, border: `2px solid #FFF`, boxShadow: '0 1px 2px rgba(0,0,0,0.1)'}}>{config.icon}</div>
             <div style={{flex:1, paddingBottom: 24}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 4}}>
-                    <div><div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>{log.action.replace(/_/g, ' ')}</div><div style={{fontSize:'0.8rem', color:'#64748B'}}>{log.actor}</div></div>
+                    <div><div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>{(log.action || '').replace(/_/g, ' ')}</div><div style={{fontSize:'0.8rem', color:'#64748B'}}>{log.actor}</div></div>
                     <div style={{fontSize:'0.7rem', color:'#94A3B8', textAlign:'right'}}><div>{new Date(log.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short'})}</div><div>{new Date(log.timestamp).toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit'})}</div></div>
                 </div>
                 {log.note && <div style={{marginTop: 8, background: '#F8FAFC', padding: '10px 14px', borderRadius: 8, borderLeft: `3px solid ${config.color}`, fontSize: '0.85rem', color: '#475569', fontStyle: 'italic'}}>"{log.note}"</div>}
@@ -197,7 +197,7 @@ export const DocumentViewer = ({ doc }) => (
             <div style={styles.docIcon}><FileText size={20} color="#2563EB"/></div>
             <div style={{flex:1}}>
                 <div style={styles.docName}>{doc.label}</div>
-                <div style={styles.docType}>{doc.currentFile ? `Updated: ${new Date(doc.currentFile.uploadedAt).toLocaleDateString('id-ID')}` : 'Belum ada file'}</div>
+                <div style={styles.docType}>{doc.currentFile ? `Diperbarui: ${new Date(doc.currentFile.uploadedAt).toLocaleDateString('id-ID')}` : 'Belum ada file'}</div>
             </div>
             {doc.currentFile && <a href={safeHref(doc.currentFile.url)} target="_blank" rel="noreferrer" style={styles.btnSmall}><Eye size={14}/> Buka</a>}
         </div>
@@ -237,7 +237,7 @@ export const QuickStats = ({ startDate, history }) => {
     
     // Hitung hanya yang REJECT/REVISION
     const revisionCount = history ? history.filter(log => 
-        log.action.includes('REJECT') || log.action.includes('REVISION') || log.action.includes('RETURN')
+        (log.action || '').includes('REJECT') || (log.action || '').includes('REVISION') || (log.action || '').includes('RETURN')
     ).length : 0;
 
     let timeLabel = "Selesai";
@@ -271,7 +271,7 @@ export const QuickStats = ({ startDate, history }) => {
 export const RevisionHistoryWidget = ({ history }) => {
     const [isExpanded, setIsExpanded] = useState(false); // Default tertutup agar rapi
 
-    const revisions = history?.filter(h => (h.action.includes('REJECT') || h.action.includes('REVISION') || h.action.includes('RETURN')) && h.note).reverse() || [];
+    const revisions = history?.filter(h => ((h.action || '').includes('REJECT') || (h.action || '').includes('REVISION') || (h.action || '').includes('RETURN')) && h.note).reverse() || [];
     
     if (revisions.length === 0) return null;
 
@@ -300,7 +300,7 @@ export const RevisionHistoryWidget = ({ history }) => {
                                     {rev.actor} <span style={{fontWeight:400, opacity:0.8}}>({rev.role})</span>
                                 </div>
                                 <div style={{fontSize: '0.65rem', color: '#C2410C', opacity:0.8}}>
-                                    {new Date(rev.timestamp).toLocaleDateString()}
+                                    {new Date(rev.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'})}
                                 </div>
                             </div>
                             <div style={{fontSize: '0.85rem', fontStyle: 'italic', color: '#431407', background:'rgba(255,255,255,0.5)', padding:8, borderRadius:6}}>
@@ -329,8 +329,8 @@ export const ChatInterface = ({ comments, onSend }) => {
                 <div ref={endRef} />
             </div>
             <div style={styles.chatInputArea}>
-                <input maxLength={300} style={styles.chatInput} value={msg} onChange={e=>setMsg(e.target.value)} placeholder="Tulis pesan..." onKeyDown={e=>{ if (e.key==='Enter') { onSend(msg); setMsg(''); } }}/>
-                <button aria-label="Kirim" onClick={()=>{ onSend(msg); setMsg(''); }} style={styles.chatSendBtn}><Send size={18}/></button>
+                <input maxLength={300} style={styles.chatInput} value={msg} onChange={e=>setMsg(e.target.value)} aria-label="Tulis pesan" placeholder="Tulis pesan..." onKeyDown={e=>{ if (e.key==='Enter' && msg.trim()) { onSend(msg); setMsg(''); } }}/>
+                <button aria-label="Kirim pesan" disabled={!msg.trim()} onClick={()=>{ onSend(msg); setMsg(''); }} style={styles.chatSendBtn}><Send size={18}/></button>
             </div>
         </div>
     )
@@ -341,9 +341,9 @@ export const DispositionCard = ({ doc }) => (
         <div style={{background:'#F0FDF4', padding:10, borderRadius:8, color:'#16A34A'}}><FileCheck size={20}/></div>
         <div style={{flex:1}}>
             <div style={{fontWeight:700, color:'#0F172A'}}>{doc.note}</div>
-            <div style={{fontSize:'0.8rem', color:'#64748B'}}>{new Date(doc.uploadedAt).toLocaleDateString()}</div>
+            <div style={{fontSize:'0.8rem', color:'#64748B'}}>{doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'}) : '-'}</div>
         </div>
-        <a href={safeHref(doc.url)} target="_blank" rel="noreferrer" style={styles.btnSmall}><Download size={14}/></a>
+        <a href={safeHref(doc.url)} target="_blank" rel="noreferrer" style={styles.btnSmall} aria-label="Unduh dokumen disposisi" title="Unduh"><Download size={14}/></a>
     </div>
 );
 
@@ -351,8 +351,8 @@ export const BudgetAnalytics = ({ budgetDetails }) => {
     if (!budgetDetails || budgetDetails.length === 0) return null;
 
     // Urutkan item dari yang termahal
-    const sortedItems = [...budgetDetails].sort((a, b) => b.total - a.total).slice(0, 3);
-    const totalBudget = budgetDetails.reduce((acc, curr) => acc + curr.total, 0);
+    const sortedItems = [...budgetDetails].sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 3);
+    const totalBudget = budgetDetails.reduce((acc, curr) => acc + (curr.total || 0), 0);
 
     return (
         <div style={{marginTop: 20, background: '#FFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: 16}}>
@@ -361,7 +361,7 @@ export const BudgetAnalytics = ({ budgetDetails }) => {
             </h5>
             <div style={{display:'flex', flexDirection:'column', gap:10}}>
                 {sortedItems.map((item, idx) => {
-                    const percent = Math.round((item.total / totalBudget) * 100);
+                    const percent = totalBudget > 0 ? Math.round(((item.total || 0) / totalBudget) * 100) : 0;
                     return (
                         <div key={idx}>
                             <div style={{display:'flex', justifyContent:'space-between', fontSize:'0.8rem', marginBottom:4}}>

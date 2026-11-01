@@ -5,11 +5,18 @@ import { db } from "../firebase/firebaseConfig";
 import { collection, onSnapshot, query, orderBy, limit } from "firebase/firestore";
 import { Newspaper, Calendar, Eye, ArrowRight, TrendingUp } from "lucide-react";
 import InlineCss from './common/InlineCss';
+import { reportSnapshotError } from '../utils/snapshotError';
+import { keyActivate } from '../hooks/useModalBehavior';
+import { useI18n } from '../i18n/I18nProvider';
 import { CSS_STYLES } from './BeritaTerbaru.styles';
 
 const BeritaTerbaru = () => {
+    const { t, formatDate } = useI18n();
+    // Kategori bawaan (Umum, Kegiatan, ...) diterjemahkan; kategori lain tampil apa adanya
+    const labelKategori = (k) => { const key = `news.cat.${k}`; const v = t(key); return v === key ? k : v; };
     const [berita, setBerita] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -20,31 +27,41 @@ const BeritaTerbaru = () => {
                 .map((doc) => ({ id: doc.id, ...doc.data() }))
                 .filter(item => item.isPublished !== false) // Saring yang sudah dipublish saja
                 .slice(0, 3); // Ambil 3 teratas untuk grid yang presisi
-            
+
             setBerita(beritaData);
-            setTimeout(() => setLoading(false), 500); // Smooth loading
+            setLoadError(false);
+            setLoading(false);
         }, (error) => {
-            console.error("Gagal mengambil data berita: ", error);
+            reportSnapshotError(error, 'components/BeritaTerbaru');
+            setLoadError(true);
             setLoading(false);
         });
         return () => unsubscribe();
     }, []);
 
-    const formatTimestamp = (timestamp) => {
-        if (!timestamp) return 'Tanggal tidak tersedia';
-        return new Date(timestamp.seconds * 1000).toLocaleDateString('id-ID', {
-            day: 'numeric', month: 'short', year: 'numeric'
-        });
+    // Tanggal kartu = tanggal terbit (dibuatPada), SAMA dengan halaman Berita dan DetailBerita. Dulu kartu ini memakai
+    // tanggalKegiatan bila ada, sehingga tanggal berita yang sama berbeda antara Beranda dan halaman Berita.
+    // tanggalKegiatan hanya dipakai bila tanggal terbit belum ada (mis. sesaat setelah diterbitkan, sebelum server mencatat waktu).
+    const formatTanggal = (item) => {
+        const ts = item.dibuatPada;
+        const ms = ts && typeof ts.seconds === 'number' ? ts.seconds * 1000 : null;
+        const opsi = { day: 'numeric', month: 'short', year: 'numeric' };
+        if (ms !== null) return formatDate(ms, opsi);
+        if (item.tanggalKegiatan) {
+            const d = new Date(`${item.tanggalKegiatan}T00:00:00`);
+            if (!Number.isNaN(d.getTime())) return formatDate(d, opsi);
+        }
+        return t('home.dateUnavailable');
     };
 
     const stripHtmlTags = (str) => {
         if (!str) return '';
-        return str.replace(/<\/?[^>]+(>|$)/g, ""); 
+        return str.replace(/<\/?[^>]+(>|$)/g, "");
     };
 
     if (loading) {
         return (
-            <div className="bt-container">
+            <div className="bt-container" aria-busy="true" aria-label={t('home.latestNewsLoading')}>
                 <div className="bt-header-skeleton"></div>
                 <div className="bt-grid">
                     {[1, 2, 3].map(i => (
@@ -65,42 +82,47 @@ const BeritaTerbaru = () => {
         <div className="bt-container fade-in">
             <div className="bt-header">
                 <h2 className="bt-section-title">
-                    <Newspaper size={28} className="icon-title" /> 
-                    Berita & Kegiatan Terbaru
+                    <Newspaper size={28} className="icon-title" />
+                    {t('home.latestNews')}
                 </h2>
                 <Link to="/berita" className="bt-link-all desktop-only">
-                    Lihat Semua <ArrowRight size={16} />
+                    {t('home.viewAll')} <ArrowRight size={16} />
                 </Link>
             </div>
 
+            {berita.length === 0 && (
+                <div className="bt-empty">
+                    <Newspaper size={36} />
+                    <p>{loadError ? t('home.newsError') : t('home.newsEmpty')}</p>
+                </div>
+            )}
+
             <div className="bt-grid">
                 {berita.map((item) => {
-                    const displayDate = item.tanggalKegiatan 
-                        ? new Date(item.tanggalKegiatan).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-                        : formatTimestamp(item.dibuatPada);
+                    const buka = () => navigate(`/berita/${item.slug || item.id}`);
 
                     return (
-                        <div key={item.id} className="bt-card" onClick={() => navigate(`/berita/${item.slug || item.id}`)}>
+                        <div key={item.id} className="bt-card" role="link" tabIndex={0} onClick={buka} onKeyDown={keyActivate(buka)}>
                             <div className="bt-card-img-wrap">
                                 {item.gambarList && item.gambarList.length > 0 ? (
-                                    <img loading="lazy" decoding="async" src={item.gambarList[0]} alt={item.judul} className="bt-card-img" />
+                                    <img loading="lazy" decoding="async" src={item.gambarList[0]} alt={item.judul || t('home.newsImageAlt')} className="bt-card-img" />
                                 ) : (
                                     <div className="bt-card-placeholder"><Newspaper size={32}/></div>
                                 )}
-                                <div className="bt-card-category">{item.kategori || 'Umum'}</div>
-                                {item.views > 50 && <div className="bt-card-trending"><TrendingUp size={12}/> Hot</div>}
+                                <div className="bt-card-category">{labelKategori(item.kategori || 'Umum')}</div>
+                                {item.views > 50 && <div className="bt-card-trending"><TrendingUp size={12}/> {t('home.popular')}</div>}
                             </div>
-                            
+
                             <div className="bt-card-body">
                                 <div className="bt-meta-wrap muted">
-                                    <span className="bt-meta-text"><Calendar size={12}/> {displayDate}</span>
-                                    <span className="bt-meta-text"><Eye size={12}/> {item.views || 0} Dilihat</span>
+                                    <span className="bt-meta-text"><Calendar size={12}/> {formatTanggal(item)}</span>
+                                    <span className="bt-meta-text"><Eye size={12}/> {t('home.views', { n: item.views || 0 })}</span>
                                 </div>
                                 <h3 className="bt-card-title line-clamp-2">{item.judul}</h3>
                                 <p className="bt-card-desc line-clamp-3">{stripHtmlTags(item.deskripsi)}</p>
-                                
+
                                 <div className="bt-card-footer">
-                                    <span className="bt-read-more-sm">Lanjut Baca</span>
+                                    <span className="bt-read-more-sm">{t('home.continueReading')}</span>
                                 </div>
                             </div>
                         </div>
@@ -110,7 +132,7 @@ const BeritaTerbaru = () => {
 
             <div className="bt-mobile-action mobile-only">
                 <Link to="/berita" className="bt-btn-mobile">
-                    Lihat Semua Berita <ArrowRight size={16} />
+                    {t('home.viewAllNews')} <ArrowRight size={16} />
                 </Link>
             </div>
 

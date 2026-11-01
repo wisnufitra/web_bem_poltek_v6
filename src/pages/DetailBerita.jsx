@@ -7,21 +7,35 @@ import { db } from "../firebase/firebaseConfig";
 import { Calendar, User, Eye, Share2, Tag, ChevronRight, Home, ArrowLeft, X } from "lucide-react";
 import { notify } from '../utils/notify';
 import InlineCss from '../components/common/InlineCss';
+import { useModalBehavior, keyActivate } from '../hooks/useModalBehavior';
+import { useI18n } from '../i18n/I18nProvider';
 import { CSS_STYLES, INLINE_CSS_1 } from './DetailBerita.styles';
 
 const DetailBerita = () => {
+    const { t, formatDate } = useI18n();
+    const labelKategori = (k) => { const key = `news.cat.${k}`; const v = t(key); return v === key ? k : v; };
     const { id } = useParams();
     const navigate = useNavigate();
     const [berita, setBerita] = useState(null);
     const [beritaTerkait, setBeritaTerkait] = useState([]);
     const [loading, setLoading] = useState(true);
     const [lightboxImg, setLightboxImg] = useState(null);
+    const [loadError, setLoadError] = useState(false);
+    // Penghitung "dilihat": firestore.rules hanya mengizinkan admin menulis /berita, jadi penambahan untuk pengunjung biasa
+    // ditolak. Angka hanya dinaikkan di layar bila penulisan benar-benar berhasil (dulu selalu "+1" palsu, dan kegagalan
+    // menulis ini juga menggugurkan pemuatan "Berita Terkini").
+    const [viewBump, setViewBump] = useState(0);
+
+    useModalBehavior(!!lightboxImg, () => setLightboxImg(null));
 
     useEffect(() => {
-        window.scrollTo(0, 0); 
-        
+        window.scrollTo(0, 0);
+        let batal = false;
+
         const fetchBerita = async () => {
             setLoading(true);
+            setLoadError(false);
+            setViewBump(0);
             try {
                 let docData = null;
                 let actualDocId = null;
@@ -56,8 +70,10 @@ const DetailBerita = () => {
                 if (docData) {
                     setBerita({ id: actualDocId, ...docData });
 
-                    // Update views berdasarkan ID dokumen asli (bukan slug)
-                    await updateDoc(doc(db, "berita", actualDocId), { views: increment(1) });
+                    // Update views berdasarkan ID dokumen asli (bukan slug); tidak boleh menghambat/menggagalkan halaman
+                    updateDoc(doc(db, "berita", actualDocId), { views: increment(1) })
+                        .then(() => { if (!batal) setViewBump(1); })
+                        .catch(() => { /* pengunjung biasa tidak punya izin menulis: abaikan */ });
 
                     // Fetch Berita Terkait (Recent Posts)
                     const qTerkait = query(
@@ -72,36 +88,49 @@ const DetailBerita = () => {
                         .filter(b => b.id !== actualDocId) // Jangan tampilkan berita yang sedang dibaca
                         .slice(0, 3); 
                     
-                    setBeritaTerkait(listTerkait);
-                } else {
+                    if (!batal) setBeritaTerkait(listTerkait);
+                } else if (!batal) {
                     setBerita(null); // Tampilkan 404
                 }
             } catch (error) {
                 console.error("Gagal mengambil berita:", error);
+                if (!batal) { setBerita(null); setLoadError(true); } // galat jaringan/kuota bukan "tidak ditemukan"
             } finally {
-                setLoading(false);
+                if (!batal) setLoading(false);
             }
         };
 
         fetchBerita();
+        return () => { batal = true; };
     }, [id]);
 
     const formatTimestamp = (timestamp) => {
-        if (!timestamp) return 'Tanggal tidak tersedia';
-        return new Date(timestamp.seconds * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+        if (!timestamp || typeof timestamp.seconds !== 'number') return t('news.dateUnavailable');
+        return formatDate(timestamp, { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+
+    // Tanggal pelaksanaan disimpan sebagai teks YYYY-MM-DD: dibaca sebagai tanggal lokal agar tidak bergeser sehari
+    const formatTanggalKegiatan = (teks) => {
+        const d = new Date(`${teks}T00:00:00`);
+        if (Number.isNaN(d.getTime())) return teks;
+        return formatDate(d, { day: 'numeric', month: 'long', year: 'numeric' });
     };
 
     const handleShare = async () => {
         const shareData = {
             title: berita.judul,
-            text: `Baca rilis berita BEM: ${berita.judul}`,
+            text: t('news.detail.shareText', { judul: berita.judul }),
             url: window.location.href
         };
         if (navigator.share) {
             try { await navigator.share(shareData); } catch (e) {}
         } else {
-            navigator.clipboard.writeText(window.location.href);
-            notify("Tautan artikel berhasil disalin ke clipboard!");
+            try {
+                await navigator.clipboard.writeText(window.location.href);
+                notify(t('news.detail.copied'));
+            } catch (e) {
+                notify(t('news.detail.copyFailed'));
+            }
         }
     };
 
@@ -123,9 +152,9 @@ const DetailBerita = () => {
     if (!berita) {
         return (
             <div className="pn-empty-state">
-                <h2>404 - Berita Tidak Ditemukan</h2>
-                <p>Maaf, halaman berita yang Anda tuju tidak tersedia atau telah dihapus.</p>
-                <button onClick={() => navigate('/berita')} className="pn-back-btn"><ArrowLeft size={16} /> Kembali ke Indeks Berita</button>
+                <h2>{loadError ? t('news.detail.errorTitle') : t('news.detail.notFoundTitle')}</h2>
+                <p>{loadError ? t('news.detail.errorDesc') : t('news.detail.notFoundDesc')}</p>
+                <button onClick={() => navigate('/berita')} className="pn-back-btn"><ArrowLeft size={16} /> {t('news.detail.backToIndex')}</button>
             </div>
         );
     }
@@ -136,11 +165,11 @@ const DetailBerita = () => {
                 
                 {/* BREADCRUMB */}
                 <nav className="pn-breadcrumb">
-                    <Link to="/" className="pn-bc-link"><Home size={14}/> Beranda</Link>
+                    <Link to="/" className="pn-bc-link"><Home size={14}/> {t('news.detail.home')}</Link>
                     <ChevronRight size={14} className="pn-bc-icon"/>
-                    <Link to="/berita" className="pn-bc-link">Berita</Link>
+                    <Link to="/berita" className="pn-bc-link">{t('news.detail.news')}</Link>
                     <ChevronRight size={14} className="pn-bc-icon"/>
-                    <span className="pn-bc-active">{berita.kategori}</span>
+                    <span className="pn-bc-active">{labelKategori(berita.kategori || 'Umum')}</span>
                 </nav>
 
                 <article className="pn-article">
@@ -149,30 +178,27 @@ const DetailBerita = () => {
                         <h1 className="pn-title">{berita.judul}</h1>
                         <div className="pn-meta-row">
                             <span className="pn-meta-item"><Calendar size={14}/> {formatTimestamp(berita.dibuatPada)}</span>
-                            <span className="pn-meta-item"><User size={14}/> Oleh: {berita.dibuatOleh || 'BEM Poltek Nuklir'}</span>
-                            <span className="pn-meta-item"><Eye size={14}/> {(berita.views || 0) + 1} Kali Dilihat</span>
+                            <span className="pn-meta-item"><User size={14}/> {t('news.detail.by', { name: berita.dibuatOleh || t('news.detail.defaultAuthor') })}</span>
+                            <span className="pn-meta-item"><Eye size={14}/> {t('news.detail.viewCount', { n: (berita.views || 0) + viewBump })}</span>
                         </div>
                     </header>
 
                     {/* ✅ GAMBAR UTAMA / SAMPUL (HANYA FOTO PERTAMA) */}
                     {berita.gambarList && berita.gambarList.length > 0 && (
                         <figure className="pn-featured-media">
-                            <div 
-                                style={{ 
-                                    width: '100%', 
-                                    height: '450px', 
-                                    backgroundImage: `url(${berita.gambarList[0]})`, 
-                                    backgroundSize: 'cover',
-                                    backgroundPosition: `center ${berita.coverPosition || 50}%`,
-                                    borderRadius: '8px'
-                                }}
+                            <img
+                                className="pn-featured-img"
+                                src={berita.gambarList[0]}
+                                alt={berita.judul || t('news.detail.coverAlt')}
+                                decoding="async"
+                                style={{ objectPosition: `center ${berita.coverPosition ?? 50}%` }}
                             />
                         </figure>
                     )}
 
                     {/* KONTEN ARTIKEL */}
                     <div className="pn-article-content">
-                        {berita.deskripsi.split('\n').map((paragraph, idx) => {
+                        {(berita.deskripsi || '').split('\n').map((paragraph, idx) => {
                             if (paragraph.trim() === '') return <br key={idx} />;
                             return <p key={idx} dangerouslySetInnerHTML={{ __html: sanitizeHtml(paragraph) }}></p>;
                         })}
@@ -181,12 +207,12 @@ const DetailBerita = () => {
                     {/* ✅ GALERI FOTO LAINNYA DI SINI (FOTO KEDUA DST) */}
                     {berita.gambarList && berita.gambarList.length > 1 && (
                         <div className="pn-article-gallery">
-                            <h4>📸 Galeri Dokumentasi</h4>
+                            <h4>{t('news.detail.gallery')}</h4>
                             <div className="pn-gallery-grid">
                                 {/* slice(1) agar foto pertama (sampul) tidak ikut dirender lagi */}
                                 {berita.gambarList.slice(1).map((img, idx) => (
-                                    <div key={idx} className="pn-gallery-item" onClick={() => setLightboxImg(img)}>
-                                        <img src={img} alt={`Dokumentasi ${idx + 1}`} loading="lazy" />
+                                    <div key={idx} className="pn-gallery-item" role="button" tabIndex={0} aria-label={t('news.detail.zoomPhoto', { n: idx + 1 })} onClick={() => setLightboxImg(img)} onKeyDown={keyActivate(() => setLightboxImg(img))}>
+                                        <img src={img} alt={t('news.detail.docAlt', { n: idx + 1 })} loading="lazy" />
                                     </div>
                                 ))}
                             </div>
@@ -196,7 +222,7 @@ const DetailBerita = () => {
                     {/* TANGGAL PELAKSANAAN */}
                     {berita.tanggalKegiatan && (
                         <div className="pn-execution-date">
-                            <strong>Tanggal Pelaksanaan Kegiatan:</strong> {new Date(berita.tanggalKegiatan).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                            <strong>{t('news.detail.eventDate')}</strong> {formatTanggalKegiatan(berita.tanggalKegiatan)}
                         </div>
                     )}
 
@@ -204,7 +230,7 @@ const DetailBerita = () => {
                     <footer className="pn-article-footer">
                         <div className="pn-tags">
                             <Tag size={16} className="pn-tag-icon"/>
-                            <span className="pn-tag">{berita.kategori}</span>
+                            <span className="pn-tag">{labelKategori(berita.kategori || 'Umum')}</span>
                             
                             {/* Render Tags Dinamis jika admin mengisinya */}
                             {berita.tags && berita.tags.split(',').map((tag, idx) => {
@@ -215,9 +241,9 @@ const DetailBerita = () => {
                         </div>
 
                         <div className="pn-share-section">
-                            <span>Bagikan Artikel:</span>
+                            <span>{t('news.detail.shareLabel')}</span>
                             <button onClick={handleShare} className="pn-share-btn">
-                                <Share2 size={16}/> Bagikan
+                                <Share2 size={16}/> {t('news.detail.share')}
                             </button>
                         </div>
                     </footer>
@@ -227,15 +253,15 @@ const DetailBerita = () => {
                 {beritaTerkait.length > 0 && (
                     <section className="pn-related-section">
                         <div className="pn-related-header">
-                            <h3>Berita Terkini</h3>
+                            <h3>{t('news.detail.latest')}</h3>
                             <div className="pn-related-divider"></div>
                         </div>
                         <div className="pn-related-grid">
                             {beritaTerkait.map(item => (
-                                <Link to={`/berita/${item.id}`} key={item.id} className="pn-related-card">
+                                <Link to={`/berita/${item.slug || item.id}`} key={item.id} className="pn-related-card">
                                     <div className="pn-rc-img">
                                         {item.gambarList && item.gambarList[0] ? (
-                                            <img loading="lazy" decoding="async" src={item.gambarList[0]} alt="Thumbnail" />
+                                            <img loading="lazy" decoding="async" src={item.gambarList[0]} alt="" />
                                         ) : <div className="pn-rc-placeholder">BEM</div>}
                                     </div>
                                     <div className="pn-rc-content">
@@ -248,11 +274,11 @@ const DetailBerita = () => {
                     </section>
                 )}
                 {lightboxImg && (
-                    <div className="pn-lightbox-overlay" onClick={() => setLightboxImg(null)}>
-                        <button aria-label="Tutup" className="pn-lightbox-close" onClick={() => setLightboxImg(null)}>
+                    <div className="pn-lightbox-overlay" role="dialog" aria-modal="true" aria-label={t('news.detail.zoomedPhoto')} onClick={() => setLightboxImg(null)}>
+                        <button aria-label={t('news.detail.closePhoto')} className="pn-lightbox-close" onClick={() => setLightboxImg(null)}>
                             <X size={32} />
                         </button>
-                        <img loading="lazy" decoding="async" src={lightboxImg} alt="Zoom" className="pn-lightbox-img" onClick={(e) => e.stopPropagation()} />
+                        <img decoding="async" src={lightboxImg} alt={t('news.detail.zoomedPhoto')} className="pn-lightbox-img" onClick={(e) => e.stopPropagation()} />
                     </div>
                 )}
             </main>

@@ -58,6 +58,13 @@ const APPROVAL_STAGE_ORDER = ['bem_dagri', 'bem_sekjen', 'bem_bendahara', 'dpm_b
 // Map ini menjembatani supaya notifikasi WA ke tahap berikutnya sampai ke nomor yang benar.
 const WA_ROLE_KEY_MAP = { bem_dagri: 'bem_dagri', bem_sekjen: 'bem_sekjen', bem_bendahara: 'bem_keu', dpm_banggar: 'dpm_banggar' };
 
+// Tanggal unggah terbaru sebuah pengajuan: dokumen tidak punya field uploadedAt di akarnya, jadi ambil dari versi terakhir.
+const getUploadedAt = (item) => {
+    const v = item?.versions;
+    return item?.uploadedAt || (Array.isArray(v) && v.length ? v[v.length - 1]?.uploadedAt : null) || null;
+};
+const STATUS_ID = { APPROVED: 'Disetujui', REJECTED: 'Ditolak', WAITING: 'Menunggu' };
+
 const RktVerifikasi = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
     const navigate = useNavigate();
@@ -202,32 +209,28 @@ const RktVerifikasi = () => {
             list.sort((a, b) => {
                 if (a.status === 'PENDING_REVIEW' && b.status !== 'PENDING_REVIEW') return -1;
                 if (a.status !== 'PENDING_REVIEW' && b.status === 'PENDING_REVIEW') return 1;
-                const dateA = a.uploadedAt?.seconds || new Date(a.uploadedAt).getTime();
-                const dateB = b.uploadedAt?.seconds || new Date(b.uploadedAt).getTime();
+                const dateA = new Date(getUploadedAt(a) || 0).getTime() || 0;
+                const dateB = new Date(getUploadedAt(b) || 0).getTime() || 0;
                 return dateB - dateA;
             });
             setSubmissions(list);
 
-            if (selectedItem) {
-                const updatedItem = list.find(p => p.id === selectedItem.id);
-                if (updatedItem) setSelectedItem(updatedItem);
-            }
+            // Sinkronkan item yang sedang dibuka tanpa memasang ulang listener (dulu tiap buka/tutup modal = berlangganan ulang seluruh koleksi).
+            setSelectedItem(prev => (prev ? (list.find(p => p.id === prev.id) || prev) : prev));
             setLoading(false);
         }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktVerifikasi'); setLoading(false); });
         return () => unsubscribe();
-    // Sengaja hanya selectedItem?.id: efek ini memanggil setSelectedItem, selectedItem utuh = langganan ulang tanpa henti
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedPeriod, selectedItem?.id, isAuthorized]);
+    }, [selectedPeriod, isAuthorized]);
 
     const filteredList = useMemo(() => {
         return submissions.filter(item => {
-            const matchSearch = item.orgName.toLowerCase().includes(searchTerm.toLowerCase());
+            const matchSearch = (item.orgName || '').toLowerCase().includes(searchTerm.toLowerCase());
             
             let matchFilter = true;
             if (filterStatus === 'PENDING_REVIEW') matchFilter = item.status === 'PENDING_REVIEW';
             if (filterStatus === 'APPROVED') matchFilter = item.status === 'APPROVED';
             if (filterStatus === 'NEED_MY_ACTION' && activePermissionKey) {
-                matchFilter = item.status === 'PENDING_REVIEW' && item.approvals[activePermissionKey]?.status === 'WAITING';
+                matchFilter = item.status === 'PENDING_REVIEW' && (item.approvals?.[activePermissionKey]?.status || 'WAITING') === 'WAITING';
             }
 
             return matchSearch && matchFilter;
@@ -238,21 +241,20 @@ const RktVerifikasi = () => {
     const openReviewModal = (item, roleKey) => {
         setSelectedItem(item);
         setReviewingRole(roleKey);
-        setReviewNote(item.approvals[roleKey]?.note || '');
-        const existingBudget = item.approvals[roleKey]?.nominal;
+        setReviewNote(item.approvals?.[roleKey]?.note || '');
+        const existingBudget = item.approvals?.[roleKey]?.nominal;
         setBudgetInput(existingBudget ? formatRp(existingBudget) : '');
         setQuickTags([]);
         setFeedbackFile(null);
         setModalTab('INFO'); 
         setIsModalOpen(true);
-        // Prevent body scroll when modal opens
+        // Cegah gulir latar saat modal terbuka (dipulihkan di closeReviewModal dan saat halaman ditutup)
         document.body.style.overflow = 'hidden';
     };
 
     const closeReviewModal = () => {
         setIsModalOpen(false);
-        // Restore body scroll
-        document.body.style.overflow = 'auto';
+        document.body.style.overflow = '';
     };
 
     const handleTagClick = (tag) => {
@@ -273,7 +275,7 @@ const RktVerifikasi = () => {
         // di logika-nya. Tahap sebelumnya wajib APPROVED dulu sebelum tahap ini boleh bertindak.
         const stageIdx = APPROVAL_STAGE_ORDER.indexOf(reviewingRole);
         const priorStages = stageIdx > 0 ? APPROVAL_STAGE_ORDER.slice(0, stageIdx) : [];
-        const unapprovedPrior = priorStages.find(r => selectedItem.approvals[r]?.status !== 'APPROVED');
+        const unapprovedPrior = priorStages.find(r => selectedItem.approvals?.[r]?.status !== 'APPROVED');
         if (unapprovedPrior) {
             return showToast(`Tahap ${getRoleLabel(unapprovedPrior)} belum disetujui, tidak bisa lanjut ke tahap ini.`, "error");
         }
@@ -310,7 +312,7 @@ const RktVerifikasi = () => {
                 [`approvals.${reviewingRole}.note`]: finalNote,
                 [`approvals.${reviewingRole}.reviewedAt`]: now,
                 [`approvals.${reviewingRole}.reviewerName`]: profil.namaTampilan,
-                [`approvals.${reviewingRole}.feedbackUrl`]: feedbackUrl || selectedItem.approvals[reviewingRole]?.feedbackUrl || null,
+                [`approvals.${reviewingRole}.feedbackUrl`]: feedbackUrl || selectedItem.approvals?.[reviewingRole]?.feedbackUrl || null,
                 [`approvals.${reviewingRole}.nominal`]: isFinanceRole ? nominalValue : null
             };
 
@@ -318,25 +320,26 @@ const RktVerifikasi = () => {
                 updates.finalBudgetLimit = nominalValue;
             }
 
-            const currentApprovals = { ...selectedItem.approvals };
+            const currentApprovals = { ...(selectedItem.approvals || {}) };
             currentApprovals[reviewingRole] = { status: decision };
 
             const isAllApproved = APPROVAL_STAGE_ORDER.every(r => currentApprovals[r]?.status === 'APPROVED');
 
+            let systemHistoryEntry = null;
             if (isAllApproved) {
                 updates.status = 'APPROVED';
-                updates.history = arrayUnion({
-                    action: 'SYSTEM_FULL_APPROVAL', actor: 'SISTEM', role: 'Automatic',
-                    timestamp: now, note: 'Seluruh reviewer telah menyetujui. Rencana Program Kerja Disahkan.',
+                systemHistoryEntry = {
+                    action: 'SYSTEM_FULL_APPROVAL', actor: 'SISTEM', role: 'Otomatis',
+                    timestamp: now, note: 'Seluruh reviewer telah menyetujui. Rencana Program Kerja disahkan.',
                     version: selectedItem.currentVersion
-                });
+                };
             } else if (decision === 'REJECTED') {
                 updates.status = 'PENDING_REVIEW';
                 // PERBAIKAN (audit menyeluruh 2026-07-30): jika tahap yang sebelumnya sudah
                 // APPROVED sekarang ditolak, pagu final (finalBudgetLimit) wajib dikosongkan
                 // juga di write yang sama, agar UI Ormawa tidak menampilkan angka pagu lama
                 // yang sudah tidak valid berbarengan dengan status non-APPROVED.
-                if (selectedItem.approvals[reviewingRole]?.status === 'APPROVED') {
+                if (selectedItem.approvals?.[reviewingRole]?.status === 'APPROVED') {
                     updates.finalBudgetLimit = null;
                 }
             }
@@ -352,7 +355,8 @@ const RktVerifikasi = () => {
                 attachmentUrl: feedbackUrl
             };
             if (isFinanceRole) historyEntry.nominal = nominalValue;
-            updates.history = arrayUnion(historyEntry);
+            // Satu arrayUnion untuk kedua entri: dulu entri pengesahan otomatis tertimpa baris ini sehingga tidak pernah tercatat.
+            updates.history = systemHistoryEntry ? arrayUnion(historyEntry, systemHistoryEntry) : arrayUnion(historyEntry);
 
             await updateDoc(docRef, updates);
 
@@ -393,10 +397,10 @@ const RktVerifikasi = () => {
             logActivity(`${decision === 'APPROVED' ? 'Menyetujui' : 'Menolak'} tahap ${getRoleLabel(reviewingRole)} untuk RKT "${selectedItem.orgName}"${isAllApproved ? ' — seluruh tahap disetujui, RKT disahkan' : ''}`)
                 .catch(err => console.error("Gagal mencatat log aktivitas:", err));
 
-            showToast("Review berhasil disimpan!");
+            showToast('Review berhasil disimpan.');
             closeReviewModal();
 
-        } catch (error) { showToast("Error: " + error.message, "error"); }
+        } catch (error) { showToast(error?.code === 'permission-denied' ? 'Akun Anda tidak berwenang menyimpan keputusan ini (ditolak aturan basis data).' : 'Gagal menyimpan review: ' + (error?.message || 'kesalahan tidak dikenal'), 'error'); }
         finally { setIsProcessing(false); }
     };
 
@@ -449,23 +453,39 @@ const RktVerifikasi = () => {
             setRevokeTarget(null);
             setRevokeReason('');
         } catch (error) {
-            showToast("Error: " + error.message, "error");
+            showToast(error?.code === 'permission-denied' ? 'Akun Anda tidak berwenang mencabut persetujuan ini (ditolak aturan basis data).' : 'Gagal mencabut persetujuan: ' + (error?.message || 'kesalahan tidak dikenal'), 'error');
         } finally {
             setIsRevoking(false);
         }
     };
 
     const sendComment = async () => {
-        if (!chatMsg.trim()) return;
+        if (!chatMsg.trim() || !selectedItem) return;
         const newComment = {
             id: Date.now().toString(), text: chatMsg, sender: profil.namaTampilan,
-            role: getRoleLabel(reviewingRole).toUpperCase(), timestamp: new Date().toISOString()
+            role: getRoleLabel(reviewingRole || activePermissionKey).toUpperCase(), timestamp: new Date().toISOString()
         };
         try {
             await updateDoc(doc(db, 'rkt_submissions', selectedItem.id), { comments: arrayUnion(newComment) });
             setChatMsg('');
-        } catch (e) { showToast("Gagal kirim pesan", "error"); }
+        } catch (e) { showToast('Gagal mengirim pesan.', 'error'); }
     };
+
+    // Esc menutup modal review (kecuali saat memproses atau saat dialog cabut persetujuan terbuka)
+    useEffect(() => {
+        if (!isModalOpen) return undefined;
+        const onKey = (e) => {
+            if (e.key === 'Escape' && !isProcessing && !revokeTarget) {
+                setIsModalOpen(false);
+                document.body.style.overflow = '';
+            }
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [isModalOpen, isProcessing, revokeTarget]);
+
+    // Pastikan gulir halaman pulih bila pengguna berpindah halaman saat modal masih terbuka.
+    useEffect(() => () => { document.body.style.overflow = ''; }, []);
 
     useEffect(() => {
         if (chatContainerRef.current) {
@@ -475,7 +495,7 @@ const RktVerifikasi = () => {
 
     // --- UI COMPONENTS ---
     const StatusCell = ({ item, roleKey }) => {
-        const statusData = item.approvals[roleKey];
+        const statusData = item.approvals?.[roleKey];
         const canEdit = myPermissions[roleKey];
         const status = statusData?.status || 'WAITING';
         // PERBAIKAN (audit menyeluruh 2026-07-30): setelah RKT sah penuh, jangan tampilkan
@@ -483,7 +503,11 @@ const RktVerifikasi = () => {
         // & lebih berat (wajib alasan + konfirmasi), agar tidak bisa dibuka ulang secara kasual.
         const isFullyApproved = item.status === 'APPROVED';
 
-        let style = { bg: '#f1f5f9', color: '#64748b', icon: <Clock size={14}/>, border: '#e2e8f0', text: 'Waiting' };
+        // Tahap sebelumnya harus disetujui dulu (ditegakkan di handleSubmitReview); jangan tawarkan tombol Review yang pasti ditolak.
+        const blockedBy = APPROVAL_STAGE_ORDER.slice(0, Math.max(APPROVAL_STAGE_ORDER.indexOf(roleKey), 0)).find(r => item.approvals?.[r]?.status !== 'APPROVED');
+        const isBlocked = canEdit && !isFullyApproved && status === 'WAITING' && !!blockedBy;
+
+        let style = { bg: '#f1f5f9', color: '#64748b', icon: <Clock size={14}/>, border: '#e2e8f0', text: 'Menunggu' };
         if (status === 'APPROVED') style = { bg: '#dcfce7', color: '#166534', icon: <CheckCircle size={14}/>, border: '#bbf7d0', text: 'Disetujui' };
         if (status === 'REJECTED') style = { bg: '#fee2e2', color: '#991b1b', icon: <XCircle size={14}/>, border: '#fecaca', text: 'Ditolak' };
 
@@ -497,6 +521,10 @@ const RktVerifikasi = () => {
                     >
                         Cabut Persetujuan
                     </button>
+                ) : isBlocked ? (
+                    <div style={{...styles.statusBadge, background: '#f8fafc', color: '#94a3b8', border: '1px dashed #cbd5e1', cursor: 'default'}} title={`Menunggu tahap ${getRoleLabel(blockedBy)} disetujui lebih dulu`}>
+                        <Clock size={14}/> <span>Antre</span>
+                    </div>
                 ) : canEdit ? (
                     <button
                         onClick={() => openReviewModal(item, roleKey)}
@@ -530,7 +558,7 @@ const RktVerifikasi = () => {
                 <div className="denied-card">
                     <div className="icon-wrap-denied"><LockKeyhole size={40} color="#ef4444" /></div>
                     <h2>Akses Terkunci</h2>
-                    <p style={{color: '#64748b', lineHeight: 1.6}}>Sistem mendeteksi Anda bukan Verifikator. Hanya pengurus BEM & Banggar DPM yang memiliki wewenang mengakses halaman ini.</p>
+                    <p style={{color: '#64748b', lineHeight: 1.6}}>Anda bukan verifikator RKT. Hanya pengurus BEM Pusat yang berwenang (Kemendagri, Sekretaris Jenderal, Bendahara) dan Badan Anggaran DPM yang dapat membuka halaman ini.</p>
                     <button className="ab-btn" onClick={() => navigate('/admin')}><ArrowLeft size={18}/> Kembali ke Dashboard</button>
                 </div>
             </div>
@@ -667,7 +695,7 @@ const RktVerifikasi = () => {
                             </thead>
                             <tbody>
                                 {filteredList.map(item => {
-                                    const isRejected = Object.values(item.approvals).some(x => x.status === 'REJECTED');
+                                    const isRejected = Object.values(item.approvals || {}).some(x => x?.status === 'REJECTED');
                                     return (
                                         <tr key={item.id} className="table-row">
                                             <td style={{paddingLeft: 24}}>
@@ -676,13 +704,13 @@ const RktVerifikasi = () => {
                                                     <DollarSign size={12}/> Plafon: Rp {formatRp(item.proposedBudgetTotal || 0)}
                                                 </div>
                                                 <div style={{marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', color: '#64748b'}}>
-                                                    <Layers size={14}/> {item.currentFiles?.length || 1} Dokumen Lampiran
+                                                    <Layers size={14}/> {item.currentFiles?.length || 0} dokumen lampiran
                                                 </div>
                                             </td>
                                             <td style={{textAlign: 'center'}}>
                                                 <span style={styles.versionBadge}>V{item.currentVersion || 1}</span>
                                                 <div style={{fontSize:'0.7rem', color:'#94a3b8', marginTop: 8, fontWeight: 500}}>
-                                                    {new Date(item.uploadedAt || item.versions[0].uploadedAt).toLocaleDateString('id-ID')}
+                                                    {getUploadedAt(item) ? new Date(getUploadedAt(item)).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}
                                                 </div>
                                             </td>
                                             <td><StatusCell item={item} roleKey="bem_dagri"/></td>
@@ -735,7 +763,7 @@ const RktVerifikasi = () => {
                                 <div style={{display: 'flex', alignItems: 'center', gap: 12, marginTop: 8, flexWrap: 'wrap'}}>
                                     <span style={styles.versionTag}>V{selectedItem.currentVersion}</span>
                                     <span style={{fontSize: '0.8rem', color: '#64748b'}}>
-                                        Login: <strong style={{color: '#2563eb'}}>{getRoleLabel(reviewingRole)}</strong>
+                                        Bertindak sebagai: <strong style={{color: '#2563eb'}}>{getRoleLabel(reviewingRole)}</strong>
                                     </span>
                                 </div>
                             </div>
@@ -774,7 +802,7 @@ const RktVerifikasi = () => {
                             {/* KIRI: PANEL PENDUKUNG (File & Stat) */}
                             {modalTab !== 'HISTORY' && (
                                 <div style={styles.leftPanel} className="left-panel-responsive">
-                                    <QuickStats uploadedAt={selectedItem.uploadedAt || selectedItem.versions[selectedItem.versions.length-1].uploadedAt} history={selectedItem.history} />
+                                    <QuickStats uploadedAt={getUploadedAt(selectedItem)} history={selectedItem.history} />
                                     
                                     {/* Multi-File Viewer */}
                                     <div style={{...styles.pdfCard, padding: 20}}>
@@ -807,7 +835,7 @@ const RktVerifikasi = () => {
                                             <div style={styles.budgetLabel}>Pagu Diajukan (Rp)</div>
                                             <div style={styles.budgetValue}>{formatRp(selectedItem.proposedBudgetTotal || 0)}</div>
                                             
-                                            {selectedItem.finalBudgetLimit && (
+                                            {selectedItem.finalBudgetLimit > 0 && (
                                                 <div style={{marginTop: 16, paddingTop: 16, borderTop: '1px dashed #e2e8f0'}}>
                                                     <div style={styles.budgetLabel}>Disetujui Banggar</div>
                                                     <div style={{...styles.budgetValue, color:'#16a34a'}}>{formatRp(selectedItem.finalBudgetLimit)}</div>
@@ -832,20 +860,20 @@ const RktVerifikasi = () => {
                                             <div style={styles.metaRow}><Building2 size={18} color="#64748b" style={{flexShrink:0}}/> <span style={{width: 100, fontWeight: 700}}>Organisasi</span>: <span style={{color: '#0f172a', fontWeight: 600, flex:1}}>{selectedItem.orgName}</span></div>
                                             <div style={styles.metaRow}><Calendar size={18} color="#64748b" style={{flexShrink:0}}/> <span style={{width: 100, fontWeight: 700}}>Periode</span>: <span style={{color: '#0f172a', fontWeight: 600, flex:1}}>{selectedItem.periode}</span></div>
                                             <div style={styles.metaRow}><History size={18} color="#64748b" style={{flexShrink:0}}/> <span style={{width: 100, fontWeight: 700}}>Versi</span>: <span style={{color: '#0f172a', fontWeight: 600, flex:1}}>V{selectedItem.currentVersion}</span></div>
-                                            <div style={styles.metaRow}><Clock size={18} color="#64748b" style={{flexShrink:0}}/> <span style={{width: 100, fontWeight: 700}}>Diunggah pd</span>: <span style={{color: '#0f172a', fontWeight: 600, flex:1}}>{formatDate(selectedItem.uploadedAt || selectedItem.versions[selectedItem.versions.length-1].uploadedAt)}</span></div>
+                                            <div style={styles.metaRow}><Clock size={18} color="#64748b" style={{flexShrink:0}}/> <span style={{width: 100, fontWeight: 700}}>Diunggah pd</span>: <span style={{color: '#0f172a', fontWeight: 600, flex:1}}>{formatDate(getUploadedAt(selectedItem))}</span></div>
                                         </div>
                                         
                                         <div style={{marginTop: 40}}>
                                             <h4 style={{margin: '0 0 20px', fontSize: '1.1rem', color: '#0f172a', fontWeight: 800}}>Status Persetujuan Kolektif</h4>
                                             <div style={styles.statusGrid} className="status-grid-responsive">
                                                 {['bem_dagri', 'bem_sekjen', 'bem_bendahara', 'dpm_banggar'].map(r => {
-                                                    const d = selectedItem.approvals[r];
+                                                    const d = selectedItem.approvals?.[r] || { status: 'WAITING' };
                                                     return (
                                                         <div key={r} style={{padding: 16, border: '1px solid #e2e8f0', borderRadius: 16, background: d.status==='APPROVED'?'#f0fdf4': d.status==='REJECTED'?'#fef2f2':'#fff'}}>
                                                             <div style={{fontSize:'0.75rem', fontWeight:800, color:'#64748b', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.5px'}}>{getRoleLabel(r)}</div>
                                                             <div style={{display: 'flex', alignItems: 'center', gap: 8, fontSize:'0.9rem', fontWeight:800, color: d.status==='APPROVED'?'#16a34a': d.status==='REJECTED'?'#dc2626':'#64748b'}}>
                                                                 {d.status === 'APPROVED' ? <CheckCircle2 size={18}/> : d.status === 'REJECTED' ? <XCircle size={18}/> : <Clock size={18}/>}
-                                                                {d.status === 'WAITING' ? 'Menunggu' : d.status}
+                                                                {STATUS_ID[d.status] || 'Menunggu'}
                                                             </div>
                                                         </div>
                                                     )
@@ -857,7 +885,7 @@ const RktVerifikasi = () => {
 
                                 {modalTab === 'REVIEW' && (
                                     <div style={{padding: '32px 24px'}} className="mobile-pad">
-                                        <h4 style={{fontSize: '1.3rem', color: '#0f172a', fontWeight: 800, marginBottom: 24}}>Eksekusi Form Review</h4>
+                                        <h4 style={{fontSize: '1.3rem', color: '#0f172a', fontWeight: 800, marginBottom: 24}}>Form Keputusan Review</h4>
                                         
                                         {(reviewingRole === 'bem_bendahara' || reviewingRole === 'dpm_banggar') && (
                                             <div style={{marginBottom: 32, background: '#f0fdf4', padding: 20, borderRadius: 16, border: '1px solid #bbf7d0'}}>
@@ -884,7 +912,7 @@ const RktVerifikasi = () => {
                                             <label style={styles.label}>Pilih Tag Cepat (Alasan Utama)</label>
                                             <div style={{display:'flex', flexWrap:'wrap', gap: 10, marginTop: 10}}>
                                                 {['Format Salah', 'Anggaran Tidak Rasional', 'Typo/Ejaan', 'Tanda Tangan Kurang', 'Program Tidak Sesuai GBHK'].map(tag => (
-                                                    <button key={tag} onClick={() => handleTagClick(tag)} style={quickTags.includes(tag) ? styles.tagActive : styles.tag}>{tag}</button>
+                                                    <button key={tag} type="button" aria-pressed={quickTags.includes(tag)} onClick={() => handleTagClick(tag)} style={quickTags.includes(tag) ? styles.tagActive : styles.tag}>{tag}</button>
                                                 ))}
                                             </div>
                                         </div>
@@ -901,8 +929,8 @@ const RktVerifikasi = () => {
                                                 <label htmlFor="feedbackFile" style={{cursor:'pointer', fontSize:'0.9rem', color:'#2563eb', fontWeight: 700, display: 'block'}}>
                                                     {feedbackFile ? feedbackFile.name : 'Pilih file PDF feedback'}
                                                 </label>
-                                                <input type="file" id="feedbackFile" accept="application/pdf" hidden onChange={e=>setFeedbackFile(e.target.files[0])}/>
-                                                {feedbackFile && <button onClick={()=>setFeedbackFile(null)} style={{marginTop: 12, background:'#fef2f2', border:'none', color:'#ef4444', padding: '6px 16px', borderRadius: 20, fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer'}}>Batal Upload</button>}
+                                                <input type="file" id="feedbackFile" accept="application/pdf" hidden onChange={e=>{ const f = e.target.files[0]; if (f && f.type !== 'application/pdf') { showToast('Berkas coretan harus berformat PDF.', 'error'); e.target.value = ''; return; } setFeedbackFile(f || null); }}/>
+                                                {feedbackFile && <button type="button" onClick={()=>setFeedbackFile(null)} style={{marginTop: 12, background:'#fef2f2', border:'none', color:'#ef4444', padding: '6px 16px', borderRadius: 20, fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer'}}>Batal Upload</button>}
                                             </div>
                                         </div>
 

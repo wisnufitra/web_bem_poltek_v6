@@ -39,7 +39,7 @@ Cara paling cepat memastikan penyebabnya: **uji sendiri** (bagian 5).
 
 **Login** (`/login`): bila email belum terverifikasi muncul **Kirim ulang email verifikasi** dan **Hapus pendaftaran ini & daftar ulang**; salah ketik domain disarankan; "Profil tidak ditemukan" kini berisi petunjuk.
 
-**Admin/Master** (`/admin/verifikasi-pengguna`): urutan terbaru dulu; tab **Pending (N)** = semua mahasiswa belum disetujui (dulu hanya yang mengisi catatan opsional); lencana "Belum disetujui", "Email gagal dikirim", ">7 hari"; teks bantuan; dialog hapus kini jujur (hanya profil yang terhapus, akun login tetap ada).
+**Admin/Master** (menu **Manajemen Pengguna**, `/admin/manajemen-pengguna`; alamat lama `/verifikasi-pengguna` dan `/kelola-admin` dialihkan ke sini, dan halaman "Verifikasi User Lama" **dinonaktifkan** 31 Okt 2026 karena menulis kolom `role` lama = hak admin penuh dan error untuk akun modern). Jabatan tidak bisa diberikan atau dicabut lewat halaman ini pada akun **Master** dan **KPU (panitia)**, supaya peran sistemnya tidak tertimpa; jabatan KPU diatur lewat menu Master E-Voting. Urutan terbaru dulu; tab **Pending (N)** = semua mahasiswa belum disetujui (dulu hanya yang mengisi catatan opsional); lencana "Belum disetujui", "Email gagal dikirim", ">7 hari"; teks bantuan; dialog hapus kini jujur (hanya profil yang terhapus, akun login tetap ada).
 
 ## 3. Kebijakan dan standar (jawaban atas pertanyaan "apakah ini standar?")
 
@@ -74,23 +74,28 @@ Buka https://console.firebase.google.com → proyek **bem-poltek** → **Build �
 ### 4.3 Template email verifikasi
 **Templates → Email address verification** (ikon pensil):
 - *Sender name* `BEM Poltek Nuklir`, *Subject* sudah Indonesia. Bagus.
-- Teks isi tidak bisa diubah: itu **normal** untuk template ini. Teks `…action?mode=action&oobCode=code` yang Anda lihat hanyalah **contoh** yang ditampilkan Console untuk `%LINK%`; email sungguhan berisi tautan asli.
+- **Isi pesan TERKUNCI** (dikonfirmasi 31 Okt 2026: Console menulis *"To help prevent spam, the message can't be edited on this email template"*; menurut [panduan Firebase](https://support.google.com/firebase/answer/7000714) hanya pesan reset password yang boleh diubah). Yang bisa diubah: *Sender name*, bagian depan alamat *From*, *Reply to*, *Subject*. Teks `…action?mode=action&oobCode=code` di pratinjau hanyalah **contoh** untuk `%LINK%`; email sungguhan berisi tautan asli. Isinya berbahasa Inggris dan halaman konfirmasi Google juga berbahasa Inggris; layar "Cek email" kami menjelaskan hal itu.
 - **Reply to** `bem@polteknuklir.ac.id`: pastikan kotak itu benar-benar ada, karena pendaftar bisa membalas ke sana.
-- *Bahasa isi:* menu **Template language** (pojok kanan atas halaman Templates) → **Indonesian** akan menerjemahkan isi bawaan. Konsekuensi: setelan pengirim/subjek harus diisi ulang untuk bahasa itu, dan email hanya dikirim berbahasa Indonesia bila aplikasi meminta bahasa itu. **Belum dipakai** sekarang agar template reset password Anda (yang sudah Indonesia) tidak berubah. Bisa dikerjakan belakangan.
+- *Nama pengirim di aplikasi:* petunjuk di layar "Cek email" menyebut pengirim **BEM Poltek Nuklir** dan subjek **Konfirmasi Pendaftaran Akun Website BEM Poltek Nuklir**; jangan diubah tanpa menyesuaikan teks itu.
+- *Bahasa isi:* Firebase memakai bahasa yang dipilih di Console bila aplikasi tidak menetapkan bahasa; apakah Console proyek ini menyediakan pilihan Indonesia **belum diverifikasi**. Bila diganti, nama pengirim/subjek mungkin tersimpan per bahasa dan harus diisi ulang. Urusan sesudah pemilihan.
 
 ### 4.4 Template reset password: tiga perbaikan kecil
 Template Anda sudah bagus. Ubah hanya ini:
-1. **From**: `Reset_Password@…` → `reset@bem-poltek.firebaseapp.com` (huruf kecil, tanpa garis bawah; lebih aman terhadap penyaring spam).
-2. **Logo**: `https://pbs.twimg.com/profile_images/…jpg` (CDN Twitter/X, sering memblokir pemakaian di email dan bisa kedaluwarsa) → `https://bem-poltek.web.app/icons/icon-192.png`.
+1. **From** (bagian depan alamat): `Reset_Password` → `reset` (huruf kecil, tanpa garis bawah; lebih aman terhadap penyaring spam). Domain di belakangnya mengikuti pengaturan domain pengirim (bagian 4.5).
+2. **Logo**: `https://pbs.twimg.com/profile_images/…jpg` (CDN Twitter/X, sering memblokir pemakaian di email dan bisa kedaluwarsa) → logo yang sama dari situs: `https://bem-poltek.web.app/logo-bempoltek2.png` (versi terang untuk latar gelap; berbentuk lebar, jadi ganti juga gaya `.header img` menjadi `width:260px; max-width:80%; height:auto` tanpa `border-radius`/`border`, dan beri atribut `width="260"` pada tag gambarnya).
 3. Footer `© 2025` → `© 2026`.
 4. **Tautan "Website"** di footer: `https://bempolteknuklir.online/` (**domain mati**, tautannya rusak) → `https://bem-poltek.web.app/`.
+5. *Sender name* disamakan dengan email verifikasi (`BEM Poltek Nuklir`) agar nama pengirim konsisten di kotak masuk.
+6. Opsional: tambahkan baris tautan cadangan sebelum `<p class="security-note">`: `<p style="font-size:13px;color:#888;word-break:break-all;">Jika tombol tidak berfungsi, salin alamat ini ke browser Anda:<br>%LINK%<br>Tautan hanya dapat dipakai satu kali.</p>`.
 
-### 4.5 Domain pengirim sendiri (opsional; saat ini TIDAK tersedia)
-Domain `bempolteknuklir.online` sudah tidak aktif, jadi email tetap dikirim dari alamat bawaan `…@bem-poltek.firebaseapp.com`. Itu **berfungsi**, hanya lebih sering masuk Spam/ditahan dibanding domain sendiri. Pilihan bila kelak ingin memperbaikinya:
-- **Subdomain kampus** (mis. `bem.polteknuklir.ac.id`): minta IT kampus menambahkan record DNS yang diminta Firebase. Biasanya paling mudah untuk lembaga kampus.
-- **Domain baru** (murah, mis. `.my.id`/`.id`) yang DNS-nya Anda pegang.
+Simpan perubahan template bisa saja ditolak Console dengan `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` (lihat 4.6); bila itu terjadi, tinggalkan.
 
-Langkahnya sama untuk keduanya ([dokumentasi resmi](https://firebase.google.com/docs/auth/email-custom-domain)): **Templates** → ikon pensil → **customize domain** → isi domain → tambahkan record **TXT dan CNAME** yang ditampilkan di pengelola DNS (hanya satu record SPF `v=spf1…` per domain; gabungkan bila sudah ada) → tunggu **sampai 24 jam** sampai tanda hijau *Verification complete* → **Apply Custom Domain** → ubah *From* ke alamat di domain itu.
+### 4.5 Domain pengirim sendiri: `bempolteknuklir.site` (dibeli 31 Okt 2026, DNS di Hostinger)
+**Keadaan 31 Okt 2026 malam:** domain sudah terhubung ke Firebase Hosting (A `199.36.158.100` + TXT `hosting-site=bem-poltek`, sertifikat terbit, `https://bempolteknuklir.site/` dan `/__/auth/action` terlayani), masuk *Authorized domains*, dan seluruh rekor pengirim email (TXT `firebase=bem-poltek`, SPF `include:_spf.firebasemail.com`, CNAME `firebase1/firebase2._domainkey`) terbaca publik; Console menampilkan **Verification complete**. Selama tombol **Apply Custom Domain** belum diklik, email tetap dikirim dari alamat bawaan `…@bem-poltek.firebaseapp.com`. Alamat resmi situs untuk pemilih tetap `bem-poltek.web.app`. Catatan: informasi domain pengirim berlaku untuk **seluruh proyek** (semua template), bukan per template; yang per template hanya bagian depan alamat (`verifikasi`, `reset`).
+
+Yang masih perlu: tambahkan `www.bempolteknuklir.site` di Hosting sebagai pengalihan (saat ini `www` tidak punya sertifikat sendiri sehingga memunculkan peringatan sertifikat), rekor DMARC (TXT `_dmarc` = `v=DMARC1; p=none;`), serta perpanjangan otomatis, autentikasi dua langkah, dan kunci domain di Hostinger.
+
+Langkah umum (sudah dijalankan di atas) ([dokumentasi resmi](https://firebase.google.com/docs/auth/email-custom-domain)): **Templates** → ikon pensil → **customize domain** → isi domain → tambahkan record **TXT dan CNAME** yang ditampilkan di pengelola DNS (hanya satu record SPF `v=spf1…` per domain; gabungkan bila sudah ada) → tunggu **sampai 24 jam** sampai tanda hijau *Verification complete* → **Apply Custom Domain** → ubah *From* ke alamat di domain itu.
 
 **Selama memakai alamat bawaan, kurangi risiko Spam dengan:**
 1. Umumkan (WhatsApp/Instagram) sebelum gelombang pendaftaran: "pakai Gmail pribadi, cek folder **Spam/Promosi**, cari kata *BEM Poltek*; bila ada di Spam tekan **Bukan spam**".
@@ -98,8 +103,8 @@ Langkahnya sama untuk keduanya ([dokumentasi resmi](https://firebase.google.com/
 3. Saat mendesak: skrip `auth-email-status.js --links` (kirim tautan lewat WhatsApp) atau `--verify` (bagian 6).
 4. Hindari email kampus (@polteknuklir.ac.id): di data, 10 akun berdomain itu tak ada yang terverifikasi.
 
-### 4.6 (Opsional) Alamat tautan di email → halaman situs sendiri
-Saat ini tautan menuju halaman bawaan Firebase (`…firebaseapp.com/__/auth/action`), yang sudah berfungsi. Situs ini juga punya halaman sendiri (`/auth/action`, berbahasa Indonesia, pesan "tautan sudah dipakai" yang jelas). Untuk memakainya: **Templates → (template) → customize action URL** → `https://bem-poltek.web.app/auth/action`. Lakukan **sesudah** versi baru ini tayang, dan lakukan untuk **kedua** template (verifikasi dan reset password) karena satu halaman menangani keduanya.
+### 4.6 Alamat tautan di email → halaman situs sendiri: TIDAK BISA di proyek ini
+Tautan di email menuju halaman bawaan Google (`…firebaseapp.com/__/auth/action`, berbahasa Inggris, tampilannya tidak bisa diubah). Situs ini punya halaman sendiri (`/auth/action`, berbahasa Indonesia, pesan "tautan sudah dipakai" yang jelas) dan sudah teruji di emulator, **tetapi Console menolak menyimpannya**: mengisi *customize action URL* dengan `https://bempolteknuklir.site/auth/action` (domain sudah terhubung dan diizinkan) dijawab API dengan `400 INVALID_ARGUMENT: EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` (terlihat di DevTools → Network → Response; Console sendiri hanya menulis "An error occurred updating action URL"). Itu berarti pengaturan email proyek **dikunci oleh Google** (kondisi persisnya tidak terdokumentasi) dan bukan masalah domain. Jangan dicoba berulang. Pertanyakan syarat pembukaan kuncinya lewat form *Email delivery help* di dukungan Firebase sesudah pemilihan.
 
 ### 4.7 Settings lain yang dianjurkan
 - **Settings → User actions → Email enumeration protection**: aktif.

@@ -7,6 +7,7 @@ import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ScrollToTop from "./components/ScrollToTop";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { I18nProvider } from "./i18n/I18nProvider";
 import LoadingSpinner from "./components/LoadingSpinner";
 import NotifyHost from "./components/common/NotifyHost";
 import DataErrorBanner from "./components/common/DataErrorBanner";
@@ -41,7 +42,6 @@ const Register = lazy(() => import('./pages/Register'));
 const Admin = lazy(() => import('./pages/Admin'));
 const AdminProfil = lazy(() => import('./pages/AdminProfil'));
 const AdminHistori = lazy(() => import('./pages/AdminHistori'));
-const KelolaAdmin = lazy(() => import('./pages/KelolaAdmin'));
 const AdminStruktur = lazy(() => import('./pages/AdminStruktur'));
 const AdminDokumen = lazy(() => import('./pages/AdminDokumen'));
 const AdminLayanan = lazy(() => import('./pages/AdminLayanan'));
@@ -113,6 +113,7 @@ const PengajuanSurat = lazy(() => import ('./pages/admin/activity/PengajuanSurat
 const WhatsappConfig = lazy(() => import('./pages/admin/WhatsappConfig'));
 
 const KalenderPublik = lazy(() => import ('./pages/public/KalenderPublik'));
+const CaraMemilih = lazy(() => import('./pages/CaraMemilih'));
 
 const NotFound = lazy(() => import('./pages/NotFound'));
 
@@ -127,7 +128,7 @@ const PublicTransparencyLayout = () => (
 // SAJA admin/master/mahasiswa terverifikasi/panitia). Rute-rute yang seharusnya khusus Master
 // dulu HANYA disembunyikan dari menu sidebar untuk role selain Master, TANPA guard di level
 // rute itu sendiri -- mahasiswa terverifikasi yang tahu/menebak URL langsung (mis.
-// /admin/verifikasi-pengguna) tetap bisa membuka & merender komponennya secara penuh (contoh
+// /admin/manajemen-pengguna) tetap bisa membuka & merender komponennya secara penuh (contoh
 // nyata: UserManagement.jsx yang menampilkan seluruh direktori user -- email, NIM, status
 // verifikasi -- karena getDocs(collection(db,'users')) memang sengaja bisa dibaca semua user
 // login untuk keperluan lain seperti lookup DPT). RequireRole menutup celah ini dengan
@@ -236,6 +237,7 @@ const AppContent = () => {
           <Route path="/tentang" element={<Tentang />} />
 
           <Route path="/kalender" element={<KalenderPublik />} />
+          <Route path="/cara-memilih" element={<CaraMemilih />} />
 
           {/* >>> RUTE BARU: PUBLIKASI KARYA TULIS <<< */}
           <Route path="/publikasi" element={<PublikasiHome />} />
@@ -277,8 +279,12 @@ const AppContent = () => {
               <Route index element={<Admin />} />
               <Route path="/admin/profil" element={<AdminProfil />} />
               <Route path="/admin/histori" element={<RequireRole roles={['master']}><AdminHistori /></RequireRole>} />
-              <Route path="/admin/kelola-admin" element={<RequireRole roles={['master']}><KelolaAdmin /></RequireRole>} />
-              <Route path="verifikasi-pengguna" element={<RequireRole roles={['master']}><UserManagement /></RequireRole>} />
+              <Route path="/admin/manajemen-pengguna" element={<RequireRole roles={['master']}><UserManagement /></RequireRole>} />
+              {/* "Verifikasi User Lama" (KelolaAdmin) DINONAKTIFKAN 31 Okt 2026: bekerja pada kolom `role` lama (tombol Setujui menulis role:'admin',
+                  yang di firestore.rules berarti hak admin penuh) dan error untuk akun modern yang tidak punya kolom itu. Alamat lama dan alamat
+                  "verifikasi-pengguna" dialihkan ke satu halaman: Manajemen Pengguna. */}
+              <Route path="/admin/kelola-admin" element={<Navigate to="/admin/manajemen-pengguna" replace />} />
+              <Route path="/admin/verifikasi-pengguna" element={<Navigate to="/admin/manajemen-pengguna" replace />} />
               <Route path="/admin/struktur" element={<AdminStruktur />} />
               <Route path="/admin/dokumen" element={<AdminDokumen />} />
               <Route path="/admin/layanan" element={<AdminLayanan />} />
@@ -384,9 +390,11 @@ const AppWrapper = () => {
 
 function App() {
   return (
-    <Router>
-      <AppWrapper />
-    </Router>
+    <I18nProvider>
+      <Router>
+        <AppWrapper />
+      </Router>
+    </I18nProvider>
   );
 }
 

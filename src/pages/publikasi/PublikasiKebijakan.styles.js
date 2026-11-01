@@ -20,7 +20,12 @@ export const INLINE_CSS_1 = `
         .doc-body ul { padding-left: 20px; color: #475569; margin-bottom: 20px; }
         .doc-body li { margin-bottom: 8px; line-height: 1.6; text-align: justify; }
 
+        .doc-body h3, .doc-body p, .doc-body li { overflow-wrap: anywhere; }
+        .back-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
         @media (max-width: 600px) {
-           .doc-paper { padding: 30px; }
+           .content-container { padding: 0 12px 40px; }
+           .doc-paper { padding: 22px 18px; }
+           .doc-body p, .doc-body li { text-align: left; }
         }
       `;

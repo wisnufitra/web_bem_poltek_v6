@@ -174,9 +174,26 @@ service cloud.firestore {
     // Panitia boleh mengedit event yang SUDAH berjalan, tapi tidak boleh menyentuh data yang
     // menentukan hasil: status sudah-memilih pemilih yang ada (tidak boleh diubah/dihapus -- hanya
     // boleh MENAMBAH pemilih baru ke DPT), lastVote, dan penanda votingModel.
+    //
+    // AUDIT 1 Nov 2026: "event sudah mulai" (eventStarted) ditentukan oleh status dan tanggalMulai, tetapi dua kolom itu dulu BEBAS diubah
+    // panitia: memundurkan tanggalMulai membuat event tampak belum mulai sehingga hasil bisa dinolkan dan pemilihInfo di-reset;
+    // status/tanggalSelesai membuka ulang bilik; kandidat[].slot dan slotAktif menukar pemenang; pemilihUids dikurangi mencabut hak
+    // pilih; isOfflineMode mengganggu jalur online. Sesudah mulai, panitia hanya boleh: menutup
+    // paksa (status 'selesai'), mempersingkat jadwal, MENAMBAH pemilih, dan mengubah
+    // kolom informasi lain (nama, pengumuman, petugas, publishResults, ...). Selebihnya hanya Master. publishResults sengaja BEBAS: KPU boleh menyalakan
+    // "Keterbukaan Publik" sebelumnya; hasil tetap tak terbaca pemilih selama bilik buka karena aturan baca hasil mensyaratkan bilik tutup.
     function panitiaLiveEditOk(ev) {
        let inc = request.resource.data;
-       return !inc.diff(ev).affectedKeys().hasAny(['lastVote', 'votingModel'])
+       let ch = inc.diff(ev).affectedKeys();
+       // Struktur surat suara (kandidat, slotAktif, allowAbstain) dan mode TPS terkunci begitu SUARA PERTAMA masuk (lastVote ada; kolom itu tidak bisa
+       // diubah panitia), bukan sejak jam mulai: KPU masih boleh menyiapkan kandidat/mode selama belum ada yang mencoblos.
+       let noVoteYet = !('lastVote' in ev);
+       return !ch.hasAny(['lastVote', 'votingModel', 'tanggalMulai'])
+              && (noVoteYet || !ch.hasAny(['kandidat', 'slotAktif', 'isOfflineMode', 'allowAbstain']))
+              && (!ch.hasAny(['status']) || inc.status == 'selesai')
+              && (!ch.hasAny(['tanggalSelesai']) || inc.tanggalSelesai <= ev.tanggalSelesai)
+              && (!ch.hasAny(['pemilihUids']) || inc.pemilihUids.hasAll(ev.get('pemilihUids', [])))
+              && (!ch.hasAny(['pemilih']) || inc.pemilih.size() >= ev.get('pemilih', []).size())
               && inc.pemilihInfo.diff(ev.pemilihInfo).changedKeys().size() == 0
               && inc.pemilihInfo.diff(ev.pemilihInfo).removedKeys().size() == 0;
     }
@@ -308,6 +325,14 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == userId
                     && !('role' in request.resource.data)
                     && !('eventId' in request.resource.data)
+                    // PERBAIKAN KEAMANAN (audit 31 Okt 2026): rule create tidak membatasi field lain, sehingga siapa pun yang punya
+                    // akun Auth (pendaftaran terbuka, email belum perlu terverifikasi) bisa menanam field istimewa lewat SDK langsung
+                    // saat membuat profilnya: isVerifiedStudent:true (masuk daftar kandidat DPT di PanitiaKelolaPemilih & lolos gerbang
+                    // "mahasiswa disetujui" di AdminLayout TANPA persetujuan admin/KPU), serta panitiaVotingEventIds / assignedEntityIds /
+                    // kementerian yang baru "hidup" bila akun itu kelak dinaikkan perannya. Persetujuan hanya boleh diberi admin/Master
+                    // (jalur update di bawah). Pendaftar boleh menyertakan isVerifiedStudent:false (Register.jsx menulisnya) atau tanpa field itu.
+                    && !request.resource.data.keys().hasAny(['panitiaVotingEventIds', 'assignedEntityIds', 'kementerian', 'petugasRole', 'createdBy'])
+                    && (!('isVerifiedStudent' in request.resource.data) || request.resource.data.isVerifiedStudent == false)
                     && (
                          (request.resource.data.role_global == 'mahasiswa'
                           && (!('assignments' in request.resource.data) || request.resource.data.assignments.size() == 0))
@@ -345,8 +370,14 @@ service cloud.firestore {
       // "admin mengubah user lain" ini sekarang MUTLAK tidak berlaku untuk target diri sendiri
       // -- update pada dokumen sendiri hanya boleh lewat klausa self-update di atas, yang
       // whitelist field-nya sudah sengaja TIDAK memuat field istimewa apa pun.
+      // AUDIT 1 Nov 2026: klausa ini (dan klausa panitia di bawah) hanya memeriksa role_global, padahal isMaster() juga menganggap kolom
+      // `role == 'master'` sebagai Master, dan kolom lain (panitiaVotingEventIds, role/eventId/petugasRole petugas TPS, kementerian)
+      // memberi hak istimewa. Tanpa batas kolom, penerima update bisa ditulisi {role:'master'} dan menjadi Master. Kolom-kolom itu
+      // kini hanya boleh ditulis Master (klausa isMaster() di bawah) atau jalur pembuatan petugas.
       allow update: if isAdminOnly() && request.auth.uid != userId
-                    && request.resource.data.role_global != 'master';
+                    && request.resource.data.role_global != 'master'
+                    && !request.resource.data.diff(resource.data).affectedKeys()
+                         .hasAny(['role', 'eventId', 'petugasRole', 'createdBy', 'kementerian', 'panitiaVotingEventIds']);
       // PERBAIKAN KEAMANAN KRITIS (audit E-Voting 2026-07-29): rule lama menggabung isPanitia()
       // dalam klausa yang SAMA dengan isAdminOnly() di atas (`(isAdminOnly()||isPanitia()) &&
       // role_global!='master'`) -- artinya siapa pun yang PERNAH didelegasikan jadi panitia
@@ -359,8 +390,14 @@ service cloud.firestore {
       // juga isAdminOnly()/isMaster(), jadi tetap lolos lewat klausa itu; klausa ini murni
       // menutup jalur ESKALASI, bukan mematikan delegasi yang sah). `userId != auth.uid` yang
       // sama juga ditambahkan di sini (2026-07-30) untuk alasan identik dengan klausa di atas.
+      // Panitia (KPU / panitia Poster) hanya boleh mengubah akun yang tetap bertipe mahasiswa/peserta poster, tanpa menyentuh kolom hak
+      // akses atau persetujuan (audit 1 Nov 2026: dulu {role:'master'} atau {role_global:'panitia', panitiaVotingEventIds:[..]} lolos).
+      // Kolom lain yang sah dipakai LMS Poster (kelompok, isVerified, status_kelulusan, ...) tetap boleh.
       allow update: if isPanitia() && request.auth.uid != userId
-                    && !(request.resource.data.role_global in ['admin', 'master']);
+                    && request.resource.data.role_global in ['mahasiswa', 'peserta_poster']
+                    && !request.resource.data.diff(resource.data).affectedKeys()
+                         .hasAny(['role', 'eventId', 'petugasRole', 'createdBy', 'kementerian', 'panitiaVotingEventIds',
+                                  'assignedEntityIds', 'assignments', 'isVerifiedStudent']);
       allow update: if isMaster();
 
       // E-VOTING v2 (Tahap 1, 2026-10-17): akun petugas TPS. Akun Firebase Auth-nya dibuat oleh
@@ -552,9 +589,14 @@ service cloud.firestore {
       // terbaca saat pemilih membaca event -- hanya Master/admin/panitia event, atau siapa pun yang
       // login setelah hasil dipublikasikan (publishResults).
       match /hasil/{hasilId} {
+        // AUDIT 1 Nov 2026: dulu isAdmin() (admin organisasi MANA PUN) bisa membaca hasil real-time, dan hasil yang diterbitkan
+        // langsung terbaca semua akun login walau bilik masih buka. Karena lastVote.uid berubah bersama hasil pada tiap suara, pembaca
+        // real-time bisa mencocokkan pemilih dengan pilihannya. Sekarang: Master dan panitia event ini; pemilih/admin lain hanya
+        // sesudah diterbitkan DAN bilik tutup.
         allow read: if request.auth != null
-                    && (isAdmin() || isPanitiaForEvent(eventId)
-                        || get(eventPath(eventId)).data.get('publishResults', false) == true);
+                    && (isMaster() || isPanitiaForEvent(eventId)
+                        || (get(eventPath(eventId)).data.get('publishResults', false) == true
+                            && !eventIsOpen(get(eventPath(eventId)).data)));
         // Dibuat nol oleh panitia SEBELUM event dimulai; Master bebas (mis. migrasi event lama).
         allow create: if hasilId == 'suara'
                       && (isMaster()
@@ -648,24 +690,39 @@ service cloud.firestore {
       allow write: if isMaster() || isAdminOfEntity('bem_pusat');
     }
     match /pengumuman/{id} {
-      // Sistem Pengumuman + Notification Center (2026-07-14, dikoreksi 2026-07-28).
-      // KOREKSI PENTING: percobaan pertama (2026-07-28 pagi) salah memakai `targetType=='semua'`
-      // ("Semua Mahasiswa" -- audiens login, LINTAS organisasi) sebagai penanda publik. Itu keliru
-      // secara semantik -- "Semua Mahasiswa" tetap harus login. Target BENAR-BENAR publik sekarang
-      // punya nilai sendiri: `targetType=='umum'`. Provable karena Pengumuman.js memfilter query
-      // dengan where('targetType','==','umum') persis saat user belum login (lihat komentar di
-      // file itu). `targetType=='mahasiswa'` (dulu bernama 'semua', alias lama dipertahankan untuk
-      // dokumen existing) dan `targetType=='organisasi'` (khusus 1+ organisasi tertentu, field
-      // `targetEntityIds` array) tetap butuh login; scoping halus "hanya organisasi sendiri"
-      // ditegakkan di app-level (pola sama dengan AdminStruktur.jsx/AdminLayanan.js) karena rules
-      // tidak bisa aman meng-iterasi array assignments milik pembaca ATAU array targetEntityIds
-      // dokumen.
-      allow read: if resource.data.targetType == 'umum' || request.auth != null;
+      // Sistem Pengumuman + Notification Center (2026-07-14, dikoreksi 2026-07-28, 2026-10-31).
+      // Tipe target: 'umum' (publik, tanpa login), 'mahasiswa' (alias lama 'semua'; semua akun login),
+      // 'pengurus' (admin/panitia/master), 'organisasi' (field `targetEntityIds`).
+      //
+      // PERBAIKAN (audit 2026-10-31): dulu `targetType=='umum' || request.auth != null`, sehingga DRAFT
+      // tipe umum terbaca tamu dan draft apa pun terbaca siapa saja yang login. Sekarang:
+      //   - terbit + umum: tamu boleh. Kueri tamu (where isPublished==true, targetType=='umum') provable.
+      //   - terbit, tipe apa pun: siapa pun yang login. Kueri login (where isPublished==true) provable.
+      //   - draft: hanya pembuatnya (kueri where pembuatUid==uid provable) atau Master (kueri tanpa filter).
+      // Urutan penting: `request.auth != null &&` lebih dulu supaya isMaster() (galat saat tamu) tidak
+      // pernah dievaluasi untuk tamu, dan isMaster() terakhir supaya baca dokumen terbit tidak memicu get().
+      //
+      // BATASAN YANG DIKETAHUI: pembatasan 'pengurus'/'organisasi' antar-akun login dan kedaluwarsa
+      // ditegakkan di aplikasi (utils/pengumumanFeed.ts), BUKAN di sini: kueri login membaca semua dokumen
+      // terbit, dan rules tidak bisa meng-iterasi array assignments milik pembaca. Akun login yang memanggil
+      // SDK langsung tetap bisa membacanya, jadi pengumuman bukan tempat informasi rahasia.
+      allow read: if (resource.data.isPublished == true && resource.data.targetType == 'umum')
+                  || (request.auth != null
+                      && (resource.data.isPublished == true
+                          || resource.data.pembuatUid == request.auth.uid
+                          || isMaster()));
       // pembuatUid wajib cocok uid pengirim sendiri -- mencegah spoof atribusi & memastikan
       // rule update/delete di bawah (berbasis pembuatUid) selalu bisa dipakai pemilik asli.
-      allow create: if request.auth != null && (isMaster() || isAdminOnly())
-                    && request.resource.data.pembuatUid == request.auth.uid;
-      allow update, delete: if isMaster() || (isAdminOnly() && resource.data.pembuatUid == request.auth.uid);
+      // Admin non-Master hanya boleh menargetkan organisasi: UI mengunci hal ini, tetapi role_global
+      // 'admin' dipegang semua pemegang jabatan, jadi tanpa batas di sini mereka bisa terbit publik lewat SDK.
+      allow create: if request.auth != null
+                    && request.resource.data.pembuatUid == request.auth.uid
+                    && (isMaster() || (isAdminOnly() && request.resource.data.targetType == 'organisasi'));
+      allow update: if isMaster()
+                    || (isAdminOnly() && resource.data.pembuatUid == request.auth.uid
+                        && request.resource.data.pembuatUid == resource.data.pembuatUid
+                        && request.resource.data.get('targetType', '') == resource.data.get('targetType', ''));
+      allow delete: if isMaster() || (isAdminOnly() && resource.data.pembuatUid == request.auth.uid);
     }
     match /layanan/{docId} {
       allow read: if true;

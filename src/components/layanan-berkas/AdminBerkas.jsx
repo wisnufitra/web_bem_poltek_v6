@@ -317,14 +317,14 @@ const AdminBerkas = () => {
                            <button onClick={() => setSelectedSubmission(null)} style={{ ...buttonStyle, backgroundColor: '#6c757d' }}>Tutup</button>
                         </div>
                         <h4 style={{ color: '#00092f', marginTop: 0, borderBottom: '1px solid #eee', paddingBottom: '10px' }}>Informasi Pengajuan</h4>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '15px 25px', marginBottom: '25px', fontSize: '15px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: '15px 25px', marginBottom: '25px', fontSize: '15px' }}>
                             <div><strong>Nama Kegiatan:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.namaKegiatan}</p></div>
                             <div><strong>Penyelenggara:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.penyelenggara}</p></div>
                             <div><strong>Kontak:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.kontak}</p></div>
                             <div><strong>Tanggal Diajukan:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{formatTimestamp(selectedSubmission.createdAt)}</p></div>
                         </div>
                         <h4 style={{ color: '#00092f', borderBottom: '1px solid #eee', paddingBottom: '10px' }}>Dokumen Terlampir</h4>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '15px', marginBottom: '25px', fontSize: '15px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: '15px', marginBottom: '25px', fontSize: '15px' }}>
                            {formFields.filter(field => field.type === 'file' && selectedSubmission[field.fieldName]).map(field => {
                                 const value = selectedSubmission[field.fieldName];
                                 return (

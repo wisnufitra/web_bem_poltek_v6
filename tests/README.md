@@ -7,7 +7,7 @@ cd tests
 npm install
 ```
 
-## 1. Uji rules Firestore (189 skenario)
+## 1. Uji rules Firestore (210 skenario)
 
 ```bash
 npm run rules

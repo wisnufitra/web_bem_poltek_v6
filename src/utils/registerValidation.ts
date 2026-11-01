@@ -1,7 +1,11 @@
 import { normalizeEmail, isPlausibleEmail } from './emailVerification';
-import { validatePassword } from './passwordPolicy';
+import { validatePasswordKey } from './passwordPolicy';
+import { dictionaries } from '../i18n/dictionaries';
+import { translate } from '../i18n/translate';
 
 // Validasi form pendaftaran (murni, tanpa Firebase) supaya aturannya bisa diuji dan dipakai ulang oleh tampilan.
+// Aturan menghasilkan KUNCI kamus (src/i18n/locales/<bahasa>/auth.js) agar tampilan menerjemahkannya saat render; fungsi tanpa akhiran
+// "Key" mengembalikan teks Indonesia seperti sebelumnya.
 
 export type RegisterField = 'nama' | 'nim' | 'prodi' | 'email' | 'password' | 'confirmPassword' | 'terms';
 export type FieldErrors = Partial<Record<RegisterField, string>>;
@@ -16,43 +20,55 @@ export const FIELD_ORDER: RegisterField[] = ['nama', 'nim', 'prodi', 'email', 'p
 export const cleanName = (v: string): string => v.normalize('NFKC').replace(/\s+/g, ' ').trim();
 export const cleanNim = (v: string): string => v.normalize('NFKC').replace(/\s+/g, '').toUpperCase();
 
-export const validateField = (field: RegisterField, input: RegisterInput): string | null => {
+export const validateFieldKey = (field: RegisterField, input: RegisterInput): string | null => {
   switch (field) {
     case 'nama': {
       const n = cleanName(input.nama);
-      if (!n) return 'Nama lengkap wajib diisi.';
-      if (n.length < 3) return 'Nama terlalu pendek. Tulis nama lengkap sesuai KTM.';
-      if (!/\p{L}.*\p{L}/u.test(n)) return 'Nama harus berisi huruf.';
-      if (/^\d+$/.test(n)) return 'Nama tidak boleh hanya angka.';
+      if (!n) return 'auth.val.nameRequired';
+      if (n.length < 3) return 'auth.val.nameShort';
+      if (!/\p{L}.*\p{L}/u.test(n)) return 'auth.val.nameLetters';
+      if (/^\d+$/.test(n)) return 'auth.val.nameDigits';
       return null;
     }
     case 'nim': {
       const n = cleanNim(input.nim);
-      if (!n) return 'NIM wajib diisi.';
-      if (n.length < 5) return 'NIM terlalu pendek (minimal 5 karakter).';
-      if (n.length > 20) return 'NIM terlalu panjang (maksimal 20 karakter).';
-      if (!/^[A-Z0-9./-]+$/.test(n)) return 'NIM hanya boleh berisi angka dan huruf.';
-      if (!/\d/.test(n)) return 'NIM harus mengandung angka.';
+      if (!n) return 'auth.val.nimRequired';
+      if (n.length < 5) return 'auth.val.nimShort';
+      if (n.length > 20) return 'auth.val.nimLong';
+      if (!/^[A-Z0-9./-]+$/.test(n)) return 'auth.val.nimChars';
+      if (!/\d/.test(n)) return 'auth.val.nimDigit';
       return null;
     }
     case 'prodi':
-      return cleanName(input.prodi).length < 2 ? 'Program studi wajib diisi.' : null;
+      return cleanName(input.prodi).length < 2 ? 'auth.val.prodiRequired' : null;
     case 'email': {
       const e = normalizeEmail(input.email);
-      if (!e) return 'Email wajib diisi.';
-      if (!isPlausibleEmail(e)) return 'Format email belum benar. Contoh: namaanda@gmail.com';
+      if (!e) return 'auth.val.emailRequired';
+      if (!isPlausibleEmail(e)) return 'auth.val.emailFormat';
       return null;
     }
     case 'password':
-      return input.password ? validatePassword(input.password) : 'Password wajib diisi.';
+      return input.password ? validatePasswordKey(input.password) : 'auth.val.passwordRequired';
     case 'confirmPassword':
-      if (!input.confirmPassword) return 'Ulangi password Anda.';
-      return input.confirmPassword !== input.password ? 'Konfirmasi password tidak cocok.' : null;
+      if (!input.confirmPassword) return 'auth.val.confirmRequired';
+      return input.confirmPassword !== input.password ? 'auth.val.confirmMismatch' : null;
     case 'terms':
-      return input.terms ? null : 'Anda harus menyetujui Syarat & Ketentuan.';
+      return input.terms ? null : 'auth.val.termsRequired';
     default:
       return null;
   }
+};
+
+export const validateField = (field: RegisterField, input: RegisterInput): string | null => {
+  const key = validateFieldKey(field, input);
+  return key ? translate(dictionaries, 'id', key) : null;
+};
+
+// Kumpulan kunci kamus per kolom yang salah (kosong bila semua benar).
+export const validateRegistrationKeys = (input: RegisterInput): FieldErrors => {
+  const errors: FieldErrors = {};
+  FIELD_ORDER.forEach((f) => { const k = validateFieldKey(f, input); if (k) errors[f] = k; });
+  return errors;
 };
 
 export const validateRegistration = (input: RegisterInput): FieldErrors => {
@@ -63,9 +79,9 @@ export const validateRegistration = (input: RegisterInput): FieldErrors => {
 
 export const firstInvalidField = (errors: FieldErrors): RegisterField | null => FIELD_ORDER.find((f) => errors[f]) || null;
 
-// Syarat password yang ditampilkan sebagai daftar centang (selaras dengan passwordPolicy)
-export const passwordChecks = (pw: string): Array<{ ok: boolean; label: string }> => [
-  { ok: pw.length >= 8, label: 'Minimal 8 karakter' },
-  { ok: /[A-Za-z]/.test(pw), label: 'Mengandung huruf' },
-  { ok: /\d/.test(pw), label: 'Mengandung angka' },
-];
+// Syarat password yang ditampilkan sebagai daftar centang (selaras dengan passwordPolicy). `label` = teks Indonesia, `key` = kunci kamus.
+export const passwordChecks = (pw: string): Array<{ ok: boolean; label: string; key: string }> => [
+  { ok: pw.length >= 8, key: 'auth.pw.check.min' },
+  { ok: /[A-Za-z]/.test(pw), key: 'auth.pw.check.letters' },
+  { ok: /\d/.test(pw), key: 'auth.pw.check.digit' },
+].map((c) => ({ ...c, label: translate(dictionaries, 'id', c.key) }));

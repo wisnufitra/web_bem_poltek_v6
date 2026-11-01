@@ -17,6 +17,9 @@ export const styleSheet = `
     .action-item,.attachment-item{display:flex;align-items:center;gap:12px;padding:10px;background-color:#f8fafc;border-radius:6px;border:1px solid #e2e8f0;font-size:.9rem}
     .action-item.done span{text-decoration:line-through;color:#9ca3af}.action-item.done svg{color:#16a34a}
     .attachment-item{text-decoration:none;color:#1d4ed8;font-weight:500}.attachment-item:hover{background-color:#f0f4ff}
+    .risalah-section p,.risalah-section ol,.action-item span,.attachment-item,.item-main-info h3{overflow-wrap:anywhere}
+    .risalah-card-header:focus-visible,.input:focus-visible{outline:3px solid #2563eb;outline-offset:-3px}
+    .item-meta-indicators{flex-wrap:wrap}
     @media(max-width:767px){.page-header{padding:32px 0}.page-title{font-size:1.75rem}.public-page-content{margin-top:32px;padding:0 16px 32px}.card{padding:24px}.section-title{font-size:1.5rem}.filter-controls{flex-direction:column}
     .risalah-card-header{grid-template-columns:1fr auto;gap:12px}.item-main-info{grid-column:1/-1}.item-meta-indicators{justify-self:start}.chevron-icon{justify-self:end}}
 `;

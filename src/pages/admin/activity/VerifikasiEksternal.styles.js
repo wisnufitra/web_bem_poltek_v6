@@ -9,16 +9,29 @@ export const INLINE_CSS_1 = `
                 .rab-table th { background: #F1F5F9; padding: 10px; text-align: left; color: #475569; border-bottom: 1px solid #E2E8F0; }
                 .rab-table td { padding: 10px; border-bottom: 1px solid #F1F5F9; }
                 .rab-table tr:last-child td { border-bottom: none; }
+                .modern-table { min-width: 760px; }
+                .rab-table { min-width: 420px; }
+                .ve-modal-body { overflow-x: hidden; }
+                @media (max-width: 900px) {
+                    .ve-split { flex-direction: column; gap: 20px !important; height: auto !important; }
+                }
+                @media (max-width: 640px) {
+                    .ve-modal { width: 100% !important; height: 100% !important; border-radius: 0 !important; }
+                    .ve-modal-body { padding: 16px !important; }
+                    .ve-tabs { padding: 0 8px !important; overflow-x: auto; white-space: nowrap; }
+                    .ve-tabs button { flex: 0 0 auto; }
+                    .ve-modal .rab-table { display: block; overflow-x: auto; }
+                }
             `;
 export const styles = {
-    container: { padding: 32, fontFamily: '"Plus Jakarta Sans", sans-serif', maxWidth: 1400, margin: '0 auto', color: '#0F172A' },
+    container: { padding: 'clamp(14px, 4vw, 32px)', fontFamily: '"Plus Jakarta Sans", sans-serif', maxWidth: 1400, margin: '0 auto', color: '#0F172A' },
     loadingContainer: { height: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center' },
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-    title: { fontSize: '1.8rem', fontWeight: 800, margin: 0, color: '#0f172a' },
+    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 },
+    title: { fontSize: 'clamp(1.4rem, 5vw, 1.8rem)', fontWeight: 800, margin: 0, color: '#0f172a' },
     subtitle: { color: '#64748b', margin: 0 },
     roleBadge: { display: 'flex', alignItems: 'center', gap: 8, background: '#1E293B', color: '#FFF', padding: '8px 16px', borderRadius: 20, fontSize: '0.9rem', fontWeight: 700 },
     
-    tabs: { display: 'flex', gap: 6, marginBottom: 24, background: '#F1F5F9', padding: 6, borderRadius: 14, width:'fit-content' },
+    tabs: { display: 'flex', gap: 6, marginBottom: 24, background: '#F1F5F9', padding: 6, borderRadius: 14, width:'fit-content', maxWidth: '100%', flexWrap: 'wrap' },
     tab: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', border: 'none', background: 'transparent', color: '#64748B', fontWeight: 600, cursor: 'pointer', borderRadius: 10 },
     tabActive: { 
         display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', 
@@ -43,7 +56,7 @@ export const styles = {
     rowTitle: { fontWeight: 700, color: '#0F172A', fontSize: '0.95rem' },
     moneyBadge: { display: 'inline-block', fontSize: '0.75rem', background: '#ecfdf5', color: '#059669', padding: '2px 8px', borderRadius: 4, marginTop: 4, fontWeight: 700 },
     
-    btnActionSmall: { background: '#FFF', color: '#0F172A', border: '1px solid #E2E8F0', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, display:'flex', alignItems:'center', gap:4, margin:'0 auto' },
+    btnActionSmall: { background: '#FFF', color: '#0F172A', border: '1px solid #E2E8F0', minHeight: 32, minWidth: 32, padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, display:'flex', alignItems:'center', gap:4, margin:'0 auto' },
     badgeSmall: { display: 'inline-flex', padding: '4px', borderRadius: 6, fontSize: '0.7rem', alignItems:'center', fontWeight:700 },
     
     btnUpload: { background: '#f59e0b', color: 'white', border: 'none', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 },
@@ -52,12 +65,12 @@ export const styles = {
     // Modal
     modalOverlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 },
     modalContent: { background: 'white', width: '90%', maxWidth: 1200, height: '90vh', borderRadius: 24, display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)', overflow:'hidden' },
-    modalContentSmall: { background: 'white', width: '450px', borderRadius: 16, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' },
+    modalContentSmall: { background: 'white', width: '450px', maxWidth: '94vw', maxHeight: '92vh', overflowY: 'auto', borderRadius: 16, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' },
     modalHeader: { padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom:'1px solid #E2E8F0' },
     modalTitle: { margin: 0, fontSize: '1.4rem', fontWeight: 800, color:'#0F172A' },
-    closeBtn: { background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' },
+    closeBtn: { background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8', minWidth: 40, minHeight: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
     
-    tabContainer: { display: 'flex', padding: '0 32px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', gap: 8 },
+    tabContainer: { display: 'flex', padding: '0 32px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', gap: 8, overflowX: 'auto' },
     modalBody: { padding: 32, overflowY: 'auto', flex: 1 },
     splitLayout: { display: 'flex', gap: 32, height: '100%' },
     

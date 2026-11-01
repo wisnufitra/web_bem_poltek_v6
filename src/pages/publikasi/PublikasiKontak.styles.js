@@ -26,7 +26,8 @@ export const INLINE_CSS_1 = `
         .contact-card h3 { margin: 0 0 8px; color: #0f172a; font-size: 1.2rem; }
         .contact-card p { color: #64748b; line-height: 1.5; margin-bottom: 24px; flex-grow: 1; }
         
-        .btn-contact { display: inline-block; padding: 10px 24px; background: #0f172a; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: 0.2s; }
+        .btn-contact:focus-visible, .back-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+        .btn-contact { max-width: 100%; overflow-wrap: anywhere; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 10px 24px; background: #0f172a; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: 0.2s; }
         .btn-contact:hover { background: #1e293b; }
 
         @media (max-width: 480px) {

@@ -19,6 +19,13 @@ export const getRoleLabel = (key) => {
     return labels[key] || key;
 };
 
+// Nama aksi riwayat yang ramah dibaca (nilai asli di basis data tetap kode huruf besar).
+const ACTION_LABEL = {
+    REVIEW_APPROVE: 'Review disetujui', REVIEW_REJECT: 'Review ditolak / butuh revisi', SYSTEM_FULL_APPROVAL: 'RKT disahkan penuh',
+    REVOKE_APPROVAL: 'Persetujuan dicabut', UPLOAD: 'Pengajuan awal diunggah', REVISION: 'Revisi diunggah'
+};
+export const getActionLabel = (action) => ACTION_LABEL[action] || String(action || 'Aktivitas').replace(/_/g, ' ');
+
 export const ChatBubble = ({ comment, isMe }) => {
     const roleColors = {
         'ORMAWA': { bg: '#EFF6FF', text: '#1E3A8A', border: '#BFDBFE', label: 'Pengaju' },
@@ -53,6 +60,7 @@ export const ChatBubble = ({ comment, isMe }) => {
 
 export const TimelineItem = ({ log, isLast }) => {
     const config = (act => {
+        if (act.includes('REVOKE')) return { icon: <XCircle size={16}/>, color: '#dc2626', bg: '#fee2e2', border: '#fecaca' };
         if (act.includes('APPROVE')) return { icon: <CheckCircle2 size={16}/>, color: '#16a34a', bg: '#dcfce7', border: '#bbf7d0' };
         if (act.includes('REJECT') || act.includes('REVISION')) return { icon: <XCircle size={16}/>, color: '#dc2626', bg: '#fee2e2', border: '#fecaca' };
         if (act.includes('UPLOAD')) return { icon: <UploadCloud size={16}/>, color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' };
@@ -73,9 +81,9 @@ export const TimelineItem = ({ log, isLast }) => {
             <div style={{flex:1, paddingBottom: 28}}>
                 <div className="timeline-header-responsive" style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 6, gap: 12}}>
                     <div>
-                        <div style={{fontSize:'0.95rem', fontWeight: 800, color:'#0f172a', letterSpacing: '0.5px'}}>{log.action}</div>
+                        <div style={{fontSize:'0.95rem', fontWeight: 800, color:'#0f172a'}}>{getActionLabel(log.action)}</div>
                         <div style={{fontSize:'0.85rem', color:'#64748b', marginTop: 4}}>
-                            <span style={{fontWeight: 700, color: '#334155'}}>{log.actor}</span> • {log.role || 'System'}
+                            <span style={{fontWeight: 700, color: '#334155'}}>{log.actor}</span> • {log.role || 'Sistem'}
                         </div>
                     </div>
                     <div className="timeline-date-responsive" style={{fontSize:'0.75rem', color:'#94a3b8', textAlign:'right', flexShrink: 0}}>
@@ -104,7 +112,7 @@ export const TimelineItem = ({ log, isLast }) => {
 
 export const RevisionHistoryWidget = ({ history }) => {
     const [isExpanded, setIsExpanded] = useState(false);
-    const revisions = history?.filter(h => (h.action.includes('REJECT') || h.action.includes('REVISION')) && h.note).reverse() || [];
+    const revisions = history?.filter(h => ((h.action || '').includes('REJECT') || (h.action || '').includes('REVISION') || (h.action || '').includes('REVOKE')) && h.note).reverse() || [];
     
     if (revisions.length === 0) return null;
 
@@ -127,7 +135,7 @@ export const RevisionHistoryWidget = ({ history }) => {
                                     <div style={{fontSize: '0.7rem', color: '#9a3412', marginTop: 2, fontWeight: 600}}>{getRoleLabel(rev.role)}</div>
                                 </div>
                                 <div style={{fontSize: '0.7rem', color: '#c2410c', opacity: 0.8, fontWeight: 600, textAlign: 'right'}}>
-                                    {new Date(rev.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short'})}
+                                    {new Date(rev.timestamp).toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'})}
                                 </div>
                             </div>
                             <div style={{fontSize: '0.85rem', color: '#431407', background:'rgba(255, 255, 255, 0.6)', padding: '12px', borderRadius: 8, borderLeft: '3px solid #f97316', lineHeight: 1.4}}>
@@ -149,15 +157,15 @@ export const RevisionHistoryWidget = ({ history }) => {
 export const QuickStats = ({ uploadedAt, history }) => {
     const today = new Date();
     const upDate = new Date(uploadedAt);
-    const diffTime = Math.abs(today - upDate);
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-    const revCount = history?.filter(h => h.action.includes('REVISION') || h.action.includes('REJECT')).length || 0;
+    const validDate = !!uploadedAt && !isNaN(upDate.getTime());
+    const diffDays = validDate ? Math.max(Math.ceil(Math.abs(today - upDate) / (1000 * 60 * 60 * 24)), 0) : null;
+    const revCount = history?.filter(h => (h.action || '').includes('REVISION') || (h.action || '').includes('REJECT')).length || 0;
 
     return (
         <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:24}}>
             <div style={{background: '#EFF6FF', padding: '16px 12px', borderRadius: 12, border: '1px solid #BFDBFE', textAlign:'center'}}>
-                <div style={{fontSize:'0.7rem', color:'#1E40AF', fontWeight:800, textTransform:'uppercase'}}>Durasi Review</div>
-                <div style={{fontSize:'1.3rem', fontWeight:800, color:'#1E40AF', marginTop:4}}>{diffDays} Hari</div>
+                <div style={{fontSize:'0.7rem', color:'#1E40AF', fontWeight:800, textTransform:'uppercase'}}>Lama Menunggu</div>
+                <div style={{fontSize:'1.3rem', fontWeight:800, color:'#1E40AF', marginTop:4}}>{diffDays === null ? '-' : `${diffDays} hari`}</div>
             </div>
             <div style={{background: '#FFF7ED', padding: '16px 12px', borderRadius: 12, border: '1px solid #FFEDD5', textAlign:'center'}}>
                 <div style={{fontSize:'0.7rem', color:'#C2410C', fontWeight:800, textTransform:'uppercase'}}>Total Revisi</div>

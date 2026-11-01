@@ -32,8 +32,28 @@ import { reportSnapshotError } from '../../../utils/snapshotError';
 import InlineCss from '../../../components/common/InlineCss';
 import { globalCss } from './RktProgramList.styles';
 import { Toast } from '../../../components/common/Toast';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
 
-// --- COMPONENT TOAST ---
+// Label status penanggalan (Dagri) berbahasa Indonesia.
+const DAGRI_LABEL = {
+    WAITING_DAGRI: 'Menunggu Dagri',
+    WAITING_RESCHEDULE_DAGRI: 'Menunggu Persetujuan Perubahan',
+    APPROVED_DAGRI: 'Jadwal Disetujui',
+    REJECTED_DAGRI: 'Ditolak Dagri'
+};
+const getDagriLabel = (s) => DAGRI_LABEL[s] || 'Menunggu Dagri';
+const getDagriTone = (s) => {
+    if (s === 'APPROVED_DAGRI') return { background: '#dcfce7', color: '#166534', border: '1px solid #bbf7d0' };
+    if (s === 'REJECTED_DAGRI') return { background: '#fee2e2', color: '#991b1b', border: '1px solid #fecaca' };
+    return { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' };
+};
+
+// Pesan galat tulis yang jujur: aturan basis data menolak (permission-denied) bukan "kesalahan server".
+const describeWriteError = (error, fallback) => {
+    if (error?.code === 'permission-denied') return "Akun Anda tidak berwenang melakukan perubahan ini (ditolak aturan basis data). Hubungi admin pusat.";
+    if (error?.code === 'unavailable') return "Koneksi bermasalah. Periksa internet Anda lalu coba lagi.";
+    return fallback;
+};
 
 const RktProgramList = () => {
     const { sysConfig, activeRole } = useAdmin(); 
@@ -70,6 +90,7 @@ const RktProgramList = () => {
     const [isSaving, setIsSaving] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [deleteModal, setDeleteModal] = useState(null);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     const [form, setForm] = useState({
         namaKegiatan: '', kategori: 'Rapat', penanggungJawab: '', 
@@ -77,6 +98,14 @@ const RktProgramList = () => {
         tglMulai: '', jamMulai: '', tglSelesai: '', jamSelesai: '',
         jadwalSeries: [], estimasiBiayaStr: '', lokasi: '', targetPeserta: '', deskripsi: ''
     });
+
+    // Esc menutup formulir proker (kecuali saat menyimpan; dialog hapus ditangani ConfirmDialog sendiri)
+    useEffect(() => {
+        if (!isModalOpen) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape' && !isSaving && !deleteModal) setIsModalOpen(false); };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [isModalOpen, isSaving, deleteModal]);
 
     const showToast = (msg, type = 'success') => setToast({ message: msg, type });
     const formatRp = (num) => "Rp " + new Intl.NumberFormat('id-ID').format(num || 0);
@@ -94,6 +123,8 @@ const RktProgramList = () => {
         const stats = { 'Rapat': 0, 'Event': 0, 'Lomba': 0, 'Sosialisasi': 0, 'Lainnya': 0 };
         let maxVal = 0;
         programs.forEach(p => {
+            // Selaras dengan usedBudget: proker yang ditolak Dagri tidak menyerap pagu, jadi jangan ikut persentase.
+            if (p.statusPenanggalan === 'REJECTED_DAGRI') return;
             const cat = stats[p.kategori] !== undefined ? p.kategori : 'Lainnya';
             stats[cat] += (p.estimasiBiaya || 0);
             if (stats[cat] > maxVal) maxVal = stats[cat];
@@ -123,18 +154,25 @@ const RktProgramList = () => {
 
     // --- 1. FETCH DATA ---
     useEffect(() => {
-        if (!myOrgId || !selectedPeriod) return;
+        // Akun tanpa jabatan organisasi (mis. mahasiswa biasa): tidak ada yang dimuat. Dulu 'loading' dibiarkan true
+        // sehingga halaman macet di "Memuat Data Program Kerja..." selamanya.
+        if (!myOrgId) { setLoading(false); return; }
+        if (!selectedPeriod) return;
         setLoading(true);
 
         const qRkt = query(collection(db, 'rkt_submissions'), where('orgId', '==', myOrgId), where('periode', '==', selectedPeriod));
 
+        // Listener proker disimpan agar dilepas saat RKT berubah / komponen ditutup (dulu bocor: tiap snapshot RKT menambah listener baru).
+        let unsubProg = null;
+        let cancelled = false;
         const unsubRkt = onSnapshot(qRkt, (snap) => {
+            if (unsubProg) { unsubProg(); unsubProg = null; }
             if (!snap.empty) {
                 const data = { id: snap.docs[0].id, ...snap.docs[0].data() };
                 setRktData(data);
-                
+
                 const qProg = query(collection(db, 'programs'), where('rktId', '==', data.id));
-                onSnapshot(qProg, (snapProg) => {
+                unsubProg = onSnapshot(qProg, (snapProg) => {
                     const list = snapProg.docs.map(d => ({ id: d.id, ...d.data() }));
                     list.sort((a,b) => (a.timestampSort || '').localeCompare(b.timestampSort || ''));
                     setPrograms(list);
@@ -143,20 +181,22 @@ const RktProgramList = () => {
             } else {
                 setRktData(null);
                 setPrograms([]);
-                setLoading(false); 
+                setLoading(false);
             }
         }, (error) => { reportSnapshotError(error, 'pages/admin/manajemen-rkt/RktProgramList'); setLoading(false); });
 
         const fetchDivs = async () => {
-            const metaRef = doc(db, 'master_metadata', 'organization_structure');
-            const metaSnap = await getDoc(metaRef);
-            if (metaSnap.exists() && metaSnap.data().entities[myOrgId]) {
-                setDivisions(metaSnap.data().entities[myOrgId].divisions || []);
-            }
+            try {
+                const metaRef = doc(db, 'master_metadata', 'organization_structure');
+                const metaSnap = await getDoc(metaRef);
+                if (!cancelled && metaSnap.exists() && metaSnap.data().entities?.[myOrgId]) {
+                    setDivisions(metaSnap.data().entities[myOrgId].divisions || []);
+                }
+            } catch (e) { console.error('Gagal memuat daftar divisi:', e); }
         };
         fetchDivs();
 
-        return () => unsubRkt();
+        return () => { cancelled = true; unsubRkt(); if (unsubProg) unsubProg(); };
     }, [myOrgId, selectedPeriod]);
 
     // --- 3. FILTER LOGIC ---
@@ -170,17 +210,25 @@ const RktProgramList = () => {
 
     // --- 4. ACTIONS ---
     const handleExportCSV = () => {
-        if (programs.length === 0) return showToast("Tidak ada data untuk diexport", "error");
-        const headers = ["Nama Kegiatan,Kategori,Divisi,Jadwal,Lokasi,Estimasi Biaya,Target Peserta"];
-        const rows = programs.map(p => `"${p.namaKegiatan}","${p.kategori}","${p.penanggungJawab}","${p.dateDisplay}","${p.lokasi || '-'}","${p.estimasiBiaya}","${p.targetPeserta || '-'}"`);
-        const csvContent = "data:text/csv;charset=utf-8," + headers.concat(rows).join("\n");
-        const encodedUri = encodeURI(csvContent);
+        if (programs.length === 0) return showToast("Tidak ada data untuk diekspor.", "error");
+        // Tanda kutip di dalam sel digandakan; sel yang diawali = + - @ diberi awalan agar tidak dibaca sebagai rumus oleh Excel.
+        const cell = (v) => {
+            let s = String(v ?? '');
+            if (/^[=+\-@]/.test(s)) s = "'" + s;
+            return `"${s.replace(/"/g, '""')}"`;
+        };
+        const headers = ["Nama Kegiatan,Kategori,Divisi,Jadwal,Lokasi,Estimasi Biaya (Rp),Target Peserta,Status Jadwal"];
+        const rows = programs.map(p => [p.namaKegiatan, p.kategori, p.penanggungJawab, p.dateDisplay, p.lokasi || '-', p.estimasiBiaya || 0, p.targetPeserta || '-', getDagriLabel(p.statusPenanggalan)].map(cell).join(','));
+        // Blob (bukan data: URI) agar karakter '#' dan baris baru di dalam sel tidak memotong berkas; BOM supaya Excel membaca UTF-8.
+        const blob = new Blob(["﻿" + headers.concat(rows).join("\r\n")], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `Proker_${myOrgName}_${selectedPeriod.replace('/','-')}.csv`);
+        link.setAttribute("href", url);
+        link.setAttribute("download", `Proker_${(myOrgName || 'organisasi').replace(/[\\/:*?"<>|\s]+/g, '_')}_${selectedPeriod.replace('/','-')}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     const handleDuplicate = async (program) => {
@@ -189,15 +237,20 @@ const RktProgramList = () => {
             return showToast("Gagal duplikasi: Sisa anggaran tidak cukup.", "error");
         }
         try {
-            const { id, ...rest } = program; 
+            const { id, catatanReschedule, ...rest } = program;
             const newProgram = {
                 ...rest,
-                namaKegiatan: `${program.namaKegiatan} (Copy)`,
-                createdAt: new Date().toISOString()
+                namaKegiatan: `${program.namaKegiatan} (Salinan)`,
+                createdAt: new Date().toISOString(),
+                // Salinan adalah kegiatan baru: jadwalnya wajib menunggu persetujuan Dagri lagi. Dulu status "disetujui"/"ditolak"
+                // dan gembok jadwal ikut tersalin sehingga salinan lolos tanpa pernah diperiksa Dagri.
+                statusPenanggalan: 'WAITING_DAGRI',
+                isScheduleLocked: false,
+                catatanDagri: ''
             };
             await addDoc(collection(db, 'programs'), newProgram);
-            showToast("Kegiatan berhasil diduplikasi!");
-        } catch (error) { showToast("Gagal menduplikasi.", "error"); }
+            showToast("Kegiatan berhasil diduplikasi. Jadwalnya perlu disetujui Dagri.");
+        } catch (error) { showToast(describeWriteError(error, "Gagal menduplikasi."), "error"); }
     };
 
     const handleEdit = (program) => {
@@ -213,7 +266,7 @@ const RktProgramList = () => {
             jadwalSeries: (program.jadwalSeries || []).map(item => ({
                 tgl: item.tgl || '', jamMulai: item.jamMulai || '', jamSelesai: item.jamSelesai || '', lokasi: item.lokasi || ''
             })),
-            estimasiBiayaStr: formatRp(program.estimasiBiaya || 0),
+            estimasiBiayaStr: program.estimasiBiaya ? new Intl.NumberFormat('id-ID').format(program.estimasiBiaya) : '',
             lokasi: program.lokasi || '', targetPeserta: program.targetPeserta || '', deskripsi: program.deskripsi || ''
         });
         setActiveTab(1);
@@ -222,7 +275,10 @@ const RktProgramList = () => {
 
     const handleSave = async () => {
         if (sysConfig?.allowProgramInput === false) return showToast("Sesi input ditutup oleh Admin Pusat.", "error");
-        if (!form.namaKegiatan || !form.estimasiBiayaStr || !form.penanggungJawab) return showToast("Lengkapi Nama, Divisi, dan Biaya!", "error");
+        if (!form.namaKegiatan.trim() || !form.estimasiBiayaStr || !form.penanggungJawab) return showToast("Lengkapi nama kegiatan, divisi, dan biaya.", "error");
+        if (form.dateMode === 'RANGE' && form.tglMulai && form.tglSelesai && form.tglSelesai < form.tglMulai) return showToast("Hari terakhir tidak boleh lebih awal dari hari pertama.", "error");
+        if (form.dateMode === 'SINGLE' && form.tglMulai && form.jamMulai && form.jamSelesai && form.jamSelesai < form.jamMulai) return showToast("Jam selesai tidak boleh lebih awal dari jam mulai.", "error");
+        if (form.dateMode === 'SERIES' && form.jadwalSeries.some(s => !s.tgl)) return showToast("Ada pertemuan yang tanggalnya belum diisi.", "error");
 
         const cost = parseRp(form.estimasiBiayaStr);
         let projectedTotal = usedBudget;
@@ -248,18 +304,18 @@ const RktProgramList = () => {
                 finalDateDisplay = `${monthName} ${year}`;
                 timestampSort = `${form.bulanTentatif}-01`; 
             } else if (form.dateMode === 'SINGLE' && form.tglMulai) {
-                const d = new Date(form.tglMulai).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'});
-                const time = form.jamMulai ? ` (${form.jamMulai} ${form.jamSelesai ? '- '+form.jamSelesai : ''})` : '';
+                const d = new Date(form.tglMulai + 'T00:00:00').toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'});
+                const time = form.jamMulai ? ` (${form.jamMulai}${form.jamSelesai ? ' - '+form.jamSelesai : ''})` : '';
                 finalDateDisplay = `${d}${time}`;
                 timestampSort = form.tglMulai;
             } else if (form.dateMode === 'RANGE' && form.tglMulai && form.tglSelesai) {
-                const d1 = new Date(form.tglMulai).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
-                const d2 = new Date(form.tglSelesai).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'});
+                const d1 = new Date(form.tglMulai + 'T00:00:00').toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
+                const d2 = new Date(form.tglSelesai + 'T00:00:00').toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'});
                 finalDateDisplay = `${d1} s.d. ${d2}`;
                 timestampSort = form.tglMulai;
             } else if (form.dateMode === 'SERIES' && form.jadwalSeries.length > 0) {
                 const sortedSeries = [...form.jadwalSeries].sort((a,b) => a.tgl.localeCompare(b.tgl));
-                const firstDate = new Date(sortedSeries[0].tgl).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
+                const firstDate = new Date(sortedSeries[0].tgl + 'T00:00:00').toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
                 finalDateDisplay = `${sortedSeries.length} Hari (Mulai: ${firstDate})`;
                 timestampSort = sortedSeries[0].tgl;
             }
@@ -279,9 +335,9 @@ const RktProgramList = () => {
                 // Jika MENGEDIT proker yang sudah ada
                 const oldItem = programs.find(p => p.id === editingId);
                 // Cek apakah tanggal/waktu diubah
-                const isDateChanged = oldItem.dateDisplay !== finalDateDisplay; 
-                
-                if (isDateChanged && oldItem.statusPenanggalan === 'APPROVED_DAGRI') {
+                const isDateChanged = oldItem?.dateDisplay !== finalDateDisplay;
+
+                if (isDateChanged && oldItem?.statusPenanggalan === 'APPROVED_DAGRI') {
                     // Jika tanggal diubah dan sebelumnya sudah di-ACC, masukkan antrean reschedule
                     finalStatusData = {
                         statusPenanggalan: 'WAITING_RESCHEDULE_DAGRI',
@@ -351,18 +407,21 @@ const RktProgramList = () => {
             if (error.message === 'BUDGET_EXCEEDED') {
                 showToast(`Gagal Simpan! Total melebihi Sisa Pagu.`, "error");
             } else {
-                showToast("Terjadi kesalahan server.", "error");
+                showToast(describeWriteError(error, "Gagal menyimpan proker. Coba lagi beberapa saat lagi."), "error");
             }
         } finally { setIsSaving(false); }
     };
 
     const handleDelete = async () => {
-        if (!deleteModal) return;
+        if (!deleteModal || isDeleting) return;
+        if (sysConfig?.allowProgramInput === false) { setDeleteModal(null); return showToast("Sesi input ditutup oleh Admin Pusat, proker tidak dapat dihapus.", "error"); }
+        setIsDeleting(true);
         try {
             await deleteDoc(doc(db, 'programs', deleteModal.id));
             showToast("Proker berhasil dihapus.");
             setDeleteModal(null);
-        } catch (error) { showToast("Gagal menghapus proker.", "error"); }
+        } catch (error) { showToast(describeWriteError(error, "Gagal menghapus proker."), "error"); }
+        finally { setIsDeleting(false); }
     };
 
     const resetForm = () => {
@@ -377,7 +436,8 @@ const RktProgramList = () => {
 
     const handleMoneyChange = (e) => {
         const raw = e.target.value.replace(/\D/g, '');
-        setForm({...form, estimasiBiayaStr: raw ? formatRp(raw) : ''});
+        // Tanpa awalan "Rp": kotak isian sudah punya label "Rp" di sisi kirinya (dulu tampil ganda "Rp Rp 1.000").
+        setForm({...form, estimasiBiayaStr: raw ? new Intl.NumberFormat('id-ID').format(Number(raw)) : ''});
     };
 
     const addSeriesDate = () => setForm(prev => ({...prev, jadwalSeries: [...prev.jadwalSeries, { tgl: '', jamMulai: '', jamSelesai: '', lokasi: '' }]}));
@@ -385,7 +445,23 @@ const RktProgramList = () => {
     const updateSeriesDate = (index, field, value) => { const n = [...form.jadwalSeries]; n[index][field] = value; setForm({ ...form, jadwalSeries: n }); };
 
     // --- VIEW LOGIC ---
-    if (loading) return <div style={styles.loadingContainer}><Loader2 className="spin" size={40} color="#2563eb"/><p style={{fontWeight:600, color:'#64748b'}}>Memuat Data Program Kerja...</p></div>;
+    if (loading) return <div style={styles.loadingContainer}><InlineCss css={globalCss} /><Loader2 className="spin" size={40} color="#2563eb"/><p style={{fontWeight:600, color:'#64748b'}}>Memuat Data Program Kerja...</p></div>;
+
+    // Akun tanpa jabatan di organisasi mana pun (mis. mahasiswa biasa): halaman ini memang bukan untuknya.
+    if (!myOrgId) {
+        return (
+            <div style={styles.pageBackground}>
+                <div style={styles.container}>
+                    <div style={styles.lockedState}>
+                        <div style={{background: '#f1f5f9', padding: 24, borderRadius: '50%', marginBottom: 16}}><Lock size={64} color="#94a3b8"/></div>
+                        <h2 style={{color: '#0f172a', margin:0}}>Halaman Khusus Pengurus Organisasi</h2>
+                        <p style={{maxWidth: 500, lineHeight: 1.6, marginTop: 8}}>Anda belum memiliki jabatan di organisasi mana pun, sehingga belum dapat menyusun program kerja. Jika ini keliru, hubungi pengurus organisasi Anda agar jabatan Anda dicatat di Manajemen Pengguna, atau pilih jabatan yang sesuai di menu samping.</p>
+                        <button onClick={() => navigate('/admin')} style={{...styles.primaryBtn, marginTop: 24, flex: '0 0 auto'}}>Kembali ke Ringkasan</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     if (!rktData || rktData.status !== 'APPROVED') {
         return (
@@ -395,11 +471,11 @@ const RktProgramList = () => {
                         <div style={{background: '#f1f5f9', padding: 24, borderRadius: '50%', marginBottom: 16}}><Lock size={64} color="#94a3b8"/></div>
                         <h2 style={{color: '#0f172a', margin:0}}>Akses Input Proker Terkunci</h2>
                         <p style={{maxWidth: 500, lineHeight: 1.6, marginTop: 8}}>Anda belum dapat menginput rincian program kerja karena <strong>Proposal RKT Tahunan</strong> organisasi Anda belum disetujui sepenuhnya oleh Banggar.</p>
-                        <div style={styles.statusBadge}>Status RKT: {rktData ? (rktData.status === 'PENDING_REVIEW' ? 'Menunggu Verifikasi' : 'Butuh Revisi') : 'Belum Mengajukan'} • Periode {selectedPeriod}</div>
+                        <div style={styles.statusBadge}>Status RKT: {rktData ? (Object.values(rktData.approvals || {}).some(a => a?.status === 'REJECTED') ? 'Butuh Revisi' : 'Menunggu Verifikasi') : 'Belum Mengajukan'} • Periode {selectedPeriod}</div>
                         {/* PERBAIKAN (audit menyeluruh 2026-07-30): jika periode yang sedang dipilih belum
                             punya RKT yang sah, admin tetap bisa pindah ke periode lama yang datanya masih ada. */}
                         {periodOptions.length > 1 && (
-                            <select value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)} style={{...styles.selectFilter, marginTop: 16, maxWidth: 220}}>
+                            <select aria-label="Pilih periode" value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)} style={{...styles.selectFilter, marginTop: 16, maxWidth: 220}}>
                                 {periodOptions.map(p => <option key={p} value={p}>Periode {p}</option>)}
                             </select>
                         )}
@@ -435,7 +511,7 @@ const RktProgramList = () => {
                                 {/* PERBAIKAN (audit menyeluruh 2026-07-30): selector periode agar data RKT/proker
                                     periode lama tetap terjangkau setelah activePeriod berganti di SystemConfig. */}
                                 {periodOptions.length > 1 ? (
-                                    <select value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)} style={{...styles.selectFilter, height: 32, padding: '0 10px', fontSize: '0.8rem', minWidth: 'auto'}}>
+                                    <select aria-label="Pilih periode" value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)} style={{...styles.selectFilter, height: 32, padding: '0 10px', fontSize: '0.8rem', minWidth: 'auto'}}>
                                         {periodOptions.map(p => <option key={p} value={p}>{p}{p === activePeriod ? ' (Aktif)' : ''}</option>)}
                                     </select>
                                 ) : (
@@ -511,24 +587,25 @@ const RktProgramList = () => {
                         </div>
                         
                         <div style={styles.filterGroup}>
-                            <button onClick={() => setShowAnalytics(!showAnalytics)} style={{...styles.btnSecondary, background: showAnalytics ? '#eff6ff' : 'white', borderColor: showAnalytics ? '#bfdbfe' : '#e2e8f0'}} title="Analitik Kategori">
+                            <button onClick={() => setShowAnalytics(!showAnalytics)} aria-pressed={showAnalytics} aria-label="Tampilkan analitik per kategori" style={{...styles.btnSecondary, background: showAnalytics ? '#eff6ff' : 'white', borderColor: showAnalytics ? '#bfdbfe' : '#e2e8f0'}} title="Analitik Kategori">
                                 <PieChart size={18} color={showAnalytics ? '#2563eb' : '#64748b'}/>
                             </button>
 
-                            <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} style={styles.selectFilter}>
+                            <select aria-label="Saring menurut kategori" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} style={styles.selectFilter}>
                                 <option value="ALL">Semua Kategori</option>
                                 <option value="Rapat">Rapat</option>
                                 <option value="Event">Event</option>
                                 <option value="Lomba">Lomba</option>
                                 <option value="Sosialisasi">Sosialisasi</option>
+                                <option value="Lainnya">Lainnya</option>
                             </select>
-                            
+
                             <div style={styles.toggleGroup}>
-                                <button aria-label="Daftar" onClick={() => setViewMode('list')} style={viewMode === 'list' ? styles.toggleBtnActive : styles.toggleBtn}><List size={18}/></button>
-                                <button onClick={() => setViewMode('grid')} style={viewMode === 'grid' ? styles.toggleBtnActive : styles.toggleBtn}><LayoutGrid size={18}/></button>
+                                <button aria-label="Tampilan daftar" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} style={viewMode === 'list' ? styles.toggleBtnActive : styles.toggleBtn}><List size={18}/></button>
+                                <button aria-label="Tampilan kartu" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')} style={viewMode === 'grid' ? styles.toggleBtnActive : styles.toggleBtn}><LayoutGrid size={18}/></button>
                             </div>
 
-                            <button onClick={handleExportCSV} style={styles.btnSecondary} title="Download Excel"><Download size={18}/> Export</button>
+                            <button onClick={handleExportCSV} style={styles.btnSecondary} title="Unduh daftar proker (CSV, dapat dibuka di Excel)"><Download size={18}/> Ekspor</button>
 
                             {sysConfig?.allowProgramInput === false ? (
                                 <div style={styles.lockedBtn}><Lock size={16}/> Input Ditutup</div>
@@ -546,8 +623,17 @@ const RktProgramList = () => {
                     {filteredPrograms.length === 0 ? (
                         <div style={styles.emptyState}>
                             <div style={styles.emptyIcon}>🚀</div>
-                            <h3 style={{color: '#1e293b', marginBottom: 8}}>Ruang Kendali Masih Kosong</h3>
-                            <p style={{color: '#64748b', maxWidth: 400, margin: '0 auto'}}>Klik tombol <strong>Tambah Proker</strong> di atas untuk mulai menyusun timeline kegiatan organisasi Anda.</p>
+                            {programs.length > 0 ? (
+                                <>
+                                    <h3 style={{color: '#1e293b', marginBottom: 8}}>Tidak Ada Proker yang Cocok</h3>
+                                    <p style={{color: '#64748b', maxWidth: 400, margin: '0 auto'}}>Tidak ada kegiatan yang sesuai dengan pencarian atau kategori yang dipilih. Ubah kata kunci atau pilih "Semua Kategori".</p>
+                                </>
+                            ) : (
+                                <>
+                                    <h3 style={{color: '#1e293b', marginBottom: 8}}>Ruang Kendali Masih Kosong</h3>
+                                    <p style={{color: '#64748b', maxWidth: 400, margin: '0 auto'}}>Klik tombol <strong>Tambah Proker</strong> di atas untuk mulai menyusun timeline kegiatan organisasi Anda.</p>
+                                </>
+                            )}
                         </div>
                     ) : (
                         <>
@@ -573,6 +659,7 @@ const RktProgramList = () => {
                                                                 <div style={{display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap'}}>
                                                                     <span style={styles.rowTitle}>{p.namaKegiatan}</span>
                                                                     <span style={{...styles.categoryBadge, ...getBadgeStyle(p.kategori)}}>{p.kategori}</span>
+                                                                    <span style={{...styles.categoryBadge, ...getDagriTone(p.statusPenanggalan)}} title="Status persetujuan jadwal oleh Kementerian Dalam Negeri">{getDagriLabel(p.statusPenanggalan)}</span>
                                                                 </div>
                                                                 <div style={styles.rowDesc}>{p.deskripsi || <em style={{opacity: 0.5}}>Tidak ada deskripsi</em>}</div>
                                                                 <div style={{marginTop: 8}}><span style={styles.divisiBadge}>{p.penanggungJawab}</span></div>
@@ -596,9 +683,9 @@ const RktProgramList = () => {
                                                     </td>
                                                     <td>
                                                         <div style={styles.actionGroup}>
-                                                            <button onClick={() => handleDuplicate(p)} style={styles.actionBtnCopy} title="Duplikasi Proker"><Copy size={16}/></button>
-                                                            <button onClick={() => handleEdit(p)} style={styles.actionBtnEdit} title="Lihat/Edit Detail"><Pencil size={16}/></button>
-                                                            <button onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan})} style={styles.actionBtnDelete} title="Hapus Data"><Trash2 size={16}/></button>
+                                                            <button onClick={() => handleDuplicate(p)} style={styles.actionBtnCopy} title="Duplikasi proker" aria-label={`Duplikasi proker ${p.namaKegiatan}`}><Copy size={16}/></button>
+                                                            <button onClick={() => handleEdit(p)} style={styles.actionBtnEdit} title="Lihat/ubah detail" aria-label={`Lihat atau ubah proker ${p.namaKegiatan}`}><Pencil size={16}/></button>
+                                                            <button onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan, approved: p.statusPenanggalan === 'APPROVED_DAGRI'})} style={styles.actionBtnDelete} title="Hapus proker" aria-label={`Hapus proker ${p.namaKegiatan}`}><Trash2 size={16}/></button>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -613,11 +700,12 @@ const RktProgramList = () => {
                                             <div style={styles.cardHeader}>
                                                 <span style={{...styles.categoryBadge, ...getBadgeStyle(p.kategori), width:'fit-content'}}>{p.kategori}</span>
                                                 <div style={styles.cardActions}>
-                                                    <button aria-label="Salin" onClick={() => handleDuplicate(p)} style={styles.iconBtn}><Copy size={14}/></button>
-                                                    <button aria-label="Edit" onClick={() => handleEdit(p)} style={styles.iconBtn}><Pencil size={14}/></button>
-                                                    <button aria-label="Hapus" onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan})} style={{...styles.iconBtn, color: '#ef4444'}}><Trash2 size={14}/></button>
+                                                    <button aria-label={`Duplikasi proker ${p.namaKegiatan}`} title="Duplikasi proker" onClick={() => handleDuplicate(p)} style={styles.iconBtn}><Copy size={14}/></button>
+                                                    <button aria-label={`Lihat atau ubah proker ${p.namaKegiatan}`} title="Lihat/ubah detail" onClick={() => handleEdit(p)} style={styles.iconBtn}><Pencil size={14}/></button>
+                                                    <button aria-label={`Hapus proker ${p.namaKegiatan}`} title="Hapus proker" onClick={() => setDeleteModal({id: p.id, name: p.namaKegiatan, approved: p.statusPenanggalan === 'APPROVED_DAGRI'})} style={{...styles.iconBtn, color: '#ef4444'}}><Trash2 size={14}/></button>
                                                 </div>
                                             </div>
+                                            <span style={{...styles.categoryBadge, ...getDagriTone(p.statusPenanggalan), width: 'fit-content', marginBottom: 10}}>{getDagriLabel(p.statusPenanggalan)}</span>
                                             <h3 style={styles.cardTitle}>{p.namaKegiatan}</h3>
                                             <div style={styles.cardMeta}><Calendar size={14} color="#94a3b8"/> {p.dateDisplay}</div>
                                             <div style={styles.cardMeta}><Users size={14} color="#94a3b8"/> {p.penanggungJawab}</div>
@@ -636,7 +724,7 @@ const RktProgramList = () => {
             {/* --- MODAL FORM PROKER --- */}
             {isModalOpen && (
                 <div style={styles.modalOverlay}>
-                    <div style={styles.modalContent}>
+                    <div style={styles.modalContent} role="dialog" aria-modal="true" aria-label={editingId ? 'Detail Program Kerja' : 'Tambah Program Kerja'}>
                         <div style={styles.modalHeader}>
                             <h2 style={styles.modalTitle}>{editingId ? 'Detail Program Kerja' : 'Tambah Program Kerja'}</h2>
                             <button aria-label="Tutup" onClick={() => setIsModalOpen(false)} style={styles.closeBtn}><X size={24}/></button>
@@ -644,7 +732,7 @@ const RktProgramList = () => {
 
                         <div style={styles.tabContainer}>
                             {[1, 2, 3].map(step => (
-                                <button key={step} onClick={() => setActiveTab(step)} style={activeTab === step ? styles.tabActive : styles.tabItem}>
+                                <button key={step} onClick={() => setActiveTab(step)} aria-current={activeTab === step ? 'step' : undefined} style={activeTab === step ? styles.tabActive : styles.tabItem}>
                                     {step === 1 ? '1. Info Dasar' : step === 2 ? '2. Waktu & Lokasi' : '3. Biaya & Target'}
                                 </button>
                             ))}
@@ -783,7 +871,7 @@ const RktProgramList = () => {
                                         <label style={styles.label}>Dana yang Dibutuhkan (Rp) <span style={styles.req}>*</span></label>
                                         <div style={{...styles.inputIconWrapper, borderColor: '#3b82f6', boxShadow: '0 0 0 3px rgba(59,130,246,0.1)'}}>
                                             <div style={{background:'#eff6ff', padding:'14px 16px', color:'#2563eb', fontWeight:800, borderRight:'1px solid #bfdbfe'}}>Rp</div>
-                                            <input maxLength={300} style={{...styles.inputNoBorder, fontSize: '1.2rem'}} value={form.estimasiBiayaStr} onChange={handleMoneyChange} placeholder="0"/>
+                                            <input maxLength={300} inputMode="numeric" aria-label="Dana yang dibutuhkan (Rp)" style={{...styles.inputNoBorder, fontSize: '1.2rem'}} value={form.estimasiBiayaStr} onChange={handleMoneyChange} placeholder="0"/>
                                         </div>
                                         {budgetLimit > 0 && (
                                             <div style={{display:'flex', justifyContent:'space-between', marginTop: 8, fontSize:'0.85rem', fontWeight:600, color:'#64748b', background:'#f8fafc', padding:'8px 12px', borderRadius:8}}>
@@ -808,7 +896,7 @@ const RktProgramList = () => {
                         </div>
                         
                         <div style={styles.modalFooter}>
-                            <button onClick={() => setIsModalOpen(false)} style={styles.btnSecondary}>Batalkan</button>
+                            <button onClick={() => setIsModalOpen(false)} disabled={isSaving} style={styles.btnSecondary}>Batalkan</button>
                             <div style={{display:'flex', gap: 12}}>
                                 {activeTab > 1 && <button onClick={() => setActiveTab(p => p-1)} style={styles.btnSecondary}>Sebelumnya</button>}
                                 {activeTab < 3 ? (
@@ -826,21 +914,17 @@ const RktProgramList = () => {
             )}
 
             {/* DELETE MODAL */}
-            {deleteModal && (
-                <div style={styles.modalOverlay}>
-                    <div style={{...styles.modalContent, maxWidth: 400}}>
-                        <div style={{padding: 32, textAlign: 'center'}}>
-                            <div style={{width:80, height:80, borderRadius:'50%', background:'#fef2f2', color:'#dc2626', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 20px'}}><Trash2 size={40}/></div>
-                            <h3 style={{margin:'0 0 12px', color:'#1e293b', fontSize:'1.4rem'}}>Hapus Proker?</h3>
-                            <p style={{margin:0, color:'#64748b', fontSize:'1rem', lineHeight:1.5}}>Anda yakin ingin menghapus kegiatan <strong>"{deleteModal.name}"</strong>? Data yang dihapus tidak dapat dikembalikan dan pagu akan direkalkulasi ulang.</p>
-                            <div style={{display:'flex', gap:16, marginTop:32}}>
-                                <button onClick={()=>setDeleteModal(null)} style={{...styles.btnSecondary, flex:1, padding:'14px', justifyContent:'center'}}>Batal</button>
-                                <button onClick={handleDelete} style={{...styles.btnPrimary, background:'#dc2626', flex:1, padding:'14px', boxShadow:'none'}}>Hapus Permanen</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
+            <ConfirmDialog
+                open={!!deleteModal}
+                title="Hapus Proker?"
+                danger
+                isProcessing={isDeleting}
+                confirmLabel="Hapus Permanen"
+                cancelLabel="Batal"
+                onCancel={() => { if (!isDeleting) setDeleteModal(null); }}
+                onConfirm={handleDelete}
+                message={deleteModal ? `Anda yakin ingin menghapus kegiatan "${deleteModal.name}"? Data yang dihapus tidak dapat dikembalikan dan pagu akan dihitung ulang.${deleteModal.approved ? ' Jadwal kegiatan ini sudah disetujui Dagri; pengajuan proposal yang mungkin sudah dibuat divisi tidak ikut terhapus.' : ''}` : ''}
+            />
         </div>
     );
 };

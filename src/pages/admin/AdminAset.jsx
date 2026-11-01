@@ -712,10 +712,10 @@ const AdminAset = () => {
                                 {/* KOLOM 4: ACTIONS */}
                                 <div className="item-actions">
                                     {/* Tombol Quick Toggle isPublic (Sudah Ada) */}
-                                    <button onClick={() => handleQuickToggle(item.id, 'isPublic', item.isPublic)} className="button-icon" title={item.isPublic ? 'Publik' : 'Privat'}>{item.isPublic ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+                                    <button aria-label={item.isPublic ? 'Publik' : 'Privat'} onClick={() => handleQuickToggle(item.id, 'isPublic', item.isPublic)} className="button-icon" title={item.isPublic ? 'Publik' : 'Privat'}>{item.isPublic ? <Eye size={16} /> : <EyeOff size={16} />}</button>
                                     
                                     {/* TOMBOL QUICK TOGGLE "DAPAT DIPINJAMKAN" (BARU) */}
-                                    <button 
+                                    <button aria-label={item.dapatDipinjamkan ? 'Dapat Dipinjamkan' : 'Tidak Dipinjamkan'} 
                                         onClick={() => handleQuickToggle(item.id, 'dapatDipinjamkan', item.dapatDipinjamkan)} 
                                         className="button-icon primary-hover" 
                                         title={item.dapatDipinjamkan ? 'Dapat Dipinjamkan' : 'Tidak Dipinjamkan'}
@@ -726,11 +726,11 @@ const AdminAset = () => {
                                     {/* CATATAN: Anda mungkin perlu mengimpor ikon Check jika belum ada */}
 
                                     {/* Tombol Quick Toggle statusPeminjaman (Sudah Ada) */}
-                                    <button onClick={() => handleQuickToggle(item.id, 'statusPeminjaman', item.statusPeminjaman, statusPinjamOptions)} className="button-icon" title="Ubah Status Pinjam"><ArrowRightLeft size={16}/></button>
+                                    <button aria-label="Ubah Status Pinjam" onClick={() => handleQuickToggle(item.id, 'statusPeminjaman', item.statusPeminjaman, statusPinjamOptions)} className="button-icon" title="Ubah Status Pinjam"><ArrowRightLeft size={16}/></button>
 
-                                    <button onClick={() => setQrModalData(item)} className="button-icon" title="Tampilkan QR Code"><QrCode size={16}/></button>
+                                    <button aria-label="Tampilkan QR Code" onClick={() => setQrModalData(item)} className="button-icon" title="Tampilkan QR Code"><QrCode size={16}/></button>
                                     <button aria-label="Edit" onClick={() => handleEdit(item)} className="button-icon primary-hover"><Pencil size={16}/></button>
-                                    <button onClick={() => handleHapus(item.id, item.namaAset)} className="button-icon danger-hover" title="Hapus"><Trash2 size={16}/></button>
+                                    <button aria-label="Hapus" onClick={() => handleHapus(item.id, item.namaAset)} className="button-icon danger-hover" title="Hapus"><Trash2 size={16}/></button>
                                 </div>
                             </div>
                         )) : <EmptyState text="Tidak Ada Aset Ditemukan" subtext="Coba ubah filter pencarian atau pastikan ada aset."/>

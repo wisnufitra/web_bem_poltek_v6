@@ -107,6 +107,70 @@ async function main() {
   await check('audit: panitia menghapus log -> DITOLAK', () => assertFails(authed('panitia').doc('poster_audit_logs/a1').delete()));
   await check('audit: Master menghapus log -> BERHASIL', () => assertSucceeds(authed('master').doc('poster_audit_logs/a1').delete()));
 
+  // ---- pengumuman ----
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const dbx = ctx.firestore();
+    // role:'admin' disertakan karena isAdminOnly() GALAT (=> ditolak) bagi admin tanpa kolom role; itu keterbatasan lama, bukan bagian uji ini
+    await dbx.doc('users/adminA').set({ role_global: 'admin', role: 'admin' });
+    await dbx.doc('users/adminB').set({ role_global: 'admin', role: 'admin' });
+    const p = (isPublished, targetType, pembuatUid) => ({ judul: 'J', isi: 'I', isPublished, targetType, pembuatUid, createdAt: new Date() });
+    await dbx.doc('pengumuman/umumTerbit').set(p(true, 'umum', 'master'));
+    await dbx.doc('pengumuman/umumDraft').set(p(false, 'umum', 'master'));
+    await dbx.doc('pengumuman/mhsTerbit').set(p(true, 'mahasiswa', 'master'));
+    await dbx.doc('pengumuman/mhsDraft').set(p(false, 'mahasiswa', 'master'));
+    await dbx.doc('pengumuman/semuaTerbit').set(p(true, 'semua', 'master'));
+    await dbx.doc('pengumuman/pengurusTerbit').set(p(true, 'pengurus', 'master'));
+    await dbx.doc('pengumuman/orgTerbit').set(p(true, 'organisasi', 'adminA'));
+    await dbx.doc('pengumuman/orgDraftA').set(p(false, 'organisasi', 'adminA'));
+  });
+  const peng = (db) => db.collection('pengumuman');
+  const newOrg = (uid, over = {}) => ({ judul: 'J', isi: 'I', isPublished: true, targetType: 'organisasi', targetEntityIds: ['ukm1'], pembuatUid: uid, createdAt: FV.serverTimestamp(), ...over });
+
+  // baca satu dokumen: tamu
+  await check('pengumuman: tamu baca umum terbit -> BERHASIL', () => assertSucceeds(pub().doc('pengumuman/umumTerbit').get()));
+  await check('pengumuman: tamu baca umum DRAFT -> DITOLAK', () => assertFails(pub().doc('pengumuman/umumDraft').get()));
+  await check('pengumuman: tamu baca mahasiswa terbit -> DITOLAK', () => assertFails(pub().doc('pengumuman/mhsTerbit').get()));
+  await check('pengumuman: tamu baca alias lama "semua" -> DITOLAK', () => assertFails(pub().doc('pengumuman/semuaTerbit').get()));
+  await check('pengumuman: tamu baca pengurus terbit -> DITOLAK', () => assertFails(pub().doc('pengumuman/pengurusTerbit').get()));
+  await check('pengumuman: tamu baca organisasi terbit -> DITOLAK', () => assertFails(pub().doc('pengumuman/orgTerbit').get()));
+  // baca satu dokumen: login
+  await check('pengumuman: mahasiswa baca mahasiswa terbit -> BERHASIL', () => assertSucceeds(authed('maba1').doc('pengumuman/mhsTerbit').get()));
+  await check('pengumuman: mahasiswa baca alias lama "semua" -> BERHASIL', () => assertSucceeds(authed('maba1').doc('pengumuman/semuaTerbit').get()));
+  await check('pengumuman: mahasiswa baca umum DRAFT -> DITOLAK', () => assertFails(authed('maba1').doc('pengumuman/umumDraft').get()));
+  await check('pengumuman: mahasiswa baca draft orang -> DITOLAK', () => assertFails(authed('maba1').doc('pengumuman/orgDraftA').get()));
+  await check('pengumuman: admin baca draft sendiri -> BERHASIL', () => assertSucceeds(authed('adminA').doc('pengumuman/orgDraftA').get()));
+  await check('pengumuman: admin baca draft admin lain -> DITOLAK', () => assertFails(authed('adminB').doc('pengumuman/orgDraftA').get()));
+  await check('pengumuman: Master baca draft siapa pun -> BERHASIL', () => assertSucceeds(authed('master').doc('pengumuman/orgDraftA').get()));
+  await check('pengumuman: Master baca draft sendiri -> BERHASIL', () => assertSucceeds(authed('master').doc('pengumuman/mhsDraft').get()));
+
+  // kueri yang benar-benar dipakai aplikasi
+  await check('pengumuman: kueri tamu (terbit+umum, urut createdAt) -> BERHASIL', () => assertSucceeds(peng(pub()).where('isPublished', '==', true).where('targetType', '==', 'umum').orderBy('createdAt', 'desc').limit(100).get()));
+  await check('pengumuman: kueri login (terbit, urut createdAt) -> BERHASIL', () => assertSucceeds(peng(authed('maba1')).where('isPublished', '==', true).orderBy('createdAt', 'desc').limit(100).get()));
+  await check('pengumuman: kueri Master tanpa filter -> BERHASIL', () => assertSucceeds(peng(authed('master')).orderBy('createdAt', 'desc').get()));
+  await check('pengumuman: kueri admin (pembuatUid sendiri) -> BERHASIL', () => assertSucceeds(peng(authed('adminA')).where('pembuatUid', '==', 'adminA').orderBy('createdAt', 'desc').get()));
+  // kueri yang bisa mengikutkan dokumen terlarang harus ditolak utuh
+  await check('pengumuman: tamu kueri terbit tanpa filter target -> DITOLAK', () => assertFails(peng(pub()).where('isPublished', '==', true).get()));
+  await check('pengumuman: tamu kueri umum tanpa filter terbit -> DITOLAK', () => assertFails(peng(pub()).where('targetType', '==', 'umum').get()));
+  await check('pengumuman: tamu kueri tanpa filter -> DITOLAK', () => assertFails(peng(pub()).get()));
+  await check('pengumuman: mahasiswa kueri tanpa filter -> DITOLAK', () => assertFails(peng(authed('maba1')).get()));
+  await check('pengumuman: mahasiswa kueri draft -> DITOLAK', () => assertFails(peng(authed('maba1')).where('isPublished', '==', false).get()));
+  await check('pengumuman: admin kueri pembuatUid admin lain -> DITOLAK', () => assertFails(peng(authed('adminB')).where('pembuatUid', '==', 'adminA').get()));
+
+  // tulis
+  await check('pengumuman: admin buat untuk organisasi -> BERHASIL', () => assertSucceeds(peng(authed('adminA')).add(newOrg('adminA'))));
+  await check('pengumuman: admin buat tipe umum lewat SDK -> DITOLAK', () => assertFails(peng(authed('adminA')).add(newOrg('adminA', { targetType: 'umum' }))));
+  await check('pengumuman: admin buat atas nama orang lain -> DITOLAK', () => assertFails(peng(authed('adminA')).add(newOrg('adminB'))));
+  await check('pengumuman: mahasiswa buat pengumuman -> DITOLAK', () => assertFails(peng(authed('maba1')).add(newOrg('maba1'))));
+  await check('pengumuman: tamu buat pengumuman -> DITOLAK', () => assertFails(peng(pub()).add(newOrg('x'))));
+  await check('pengumuman: Master buat tipe pengurus -> BERHASIL', () => assertSucceeds(peng(authed('master')).add(newOrg('master', { targetType: 'pengurus', targetEntityIds: [] }))));
+  await check('pengumuman: admin ubah status terbit miliknya -> BERHASIL', () => assertSucceeds(authed('adminA').doc('pengumuman/orgDraftA').update({ isPublished: true })));
+  await check('pengumuman: admin ubah target miliknya jadi umum -> DITOLAK', () => assertFails(authed('adminA').doc('pengumuman/orgTerbit').update({ targetType: 'umum' })));
+  await check('pengumuman: admin alihkan pembuatUid -> DITOLAK', () => assertFails(authed('adminA').doc('pengumuman/orgTerbit').update({ pembuatUid: 'adminB' })));
+  await check('pengumuman: admin ubah milik admin lain -> DITOLAK', () => assertFails(authed('adminB').doc('pengumuman/orgTerbit').update({ judul: 'x' })));
+  await check('pengumuman: Master ubah target -> BERHASIL', () => assertSucceeds(authed('master').doc('pengumuman/orgTerbit').update({ targetType: 'pengurus', targetEntityIds: [], targetEntityNames: [] })));
+  await check('pengumuman: admin hapus milik admin lain -> DITOLAK', () => assertFails(authed('adminB').doc('pengumuman/orgDraftA').delete()));
+  await check('pengumuman: admin hapus miliknya -> BERHASIL', () => assertSucceeds(authed('adminA').doc('pengumuman/orgDraftA').delete()));
+
   console.log(results.join('\n'));
   console.log(`\n${pass} lulus, ${fail} gagal`);
   await testEnv.cleanup();

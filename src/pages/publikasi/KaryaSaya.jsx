@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { db } from "../../firebase/firebaseConfig"; 
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { db, auth } from "../../firebase/firebaseConfig";
+import { QRCodeSVG } from 'qrcode.react';
 import { collection, query, where, onSnapshot, writeBatch, doc, deleteDoc, updateDoc } from "firebase/firestore";
 import { Link } from "react-router-dom";
 import { useAdmin } from '../../layouts/AdminLayout'; 
@@ -29,6 +30,8 @@ import {
 } from 'lucide-react';
 import logo from "../../assets/logo-bempoltek.png";
 import { notify, confirmAsync } from '../../utils/notify';
+import { useI18n } from '../../i18n/I18nProvider';
+import { rich } from '../../utils/richText';
 import InlineCss from '../../components/common/InlineCss';
 import { styleSheet } from './KaryaSaya.styles';
 
@@ -55,7 +58,16 @@ const addDismissedClaimIds = (ids) => {
 };
 
 const KaryaSaya = () => {
+  const { t, formatDate } = useI18n();
+  // Pemuat data (efek di bawah) tidak boleh dipasang ulang ketika bahasa berganti, jadi galatnya memakai `t` terbaru lewat ref.
+  const tRef = useRef(t);
+  useEffect(() => { tRef.current = t; }, [t]);
   const { profil } = useAdmin();
+  // Dokumen profil lama bisa tidak punya kolom `uid` (sama seperti lonceng notifikasi di AdminLayout): jatuh ke akun yang sedang masuk.
+  // Tanpa ini halaman terjebak di spinner selamanya. Dependensi efek memakai nilai primitif ini (bukan objek `profil`, yang
+  // berganti identitas tiap dokumen profil berubah) supaya listener tidak dipasang ulang terus-menerus.
+  const uid = profil?.uid || auth.currentUser?.uid;
+  const emailAkun = auth.currentUser?.email || profil?.email;
 
   const [myDocs, setMyDocs] = useState([]);
   const [claimableDocs, setClaimableDocs] = useState([]);
@@ -132,8 +144,8 @@ const KaryaSaya = () => {
 
   // --- FETCH DATA & AUTO CLAIM ---
   useEffect(() => {
-    if (!profil?.uid) return;
-    const qMine = query(collection(db, "repository"), where("uploader_uid", "==", profil.uid));
+    if (!uid) { setLoading(false); return undefined; }
+    const qMine = query(collection(db, "repository"), where("uploader_uid", "==", uid));
     const unsubMine = onSnapshot(qMine, (snap) => {
       const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
@@ -149,15 +161,18 @@ const KaryaSaya = () => {
     }, (error) => {
       console.error("Gagal memuat karya saya:", error);
       setLoading(false);
-      notify("Gagal memuat daftar karya Anda: " + error.message + ". Coba muat ulang halaman.");
+      notify(tRef.current('karya.my.loadFail'), 'error');
     });
 
-    const qClaim = query(collection(db, "repository"), where("email_kontak", "==", profil.email));
+    // Kueri klaim harus "terbukti" lolos firestore.rules: aturan baca karya tanpa pemilik mensyaratkan uploader_uid ==
+    // 'anonymous_guest' DAN email_kontak == email terverifikasi di token, jadi kedua kondisi itu dipasang sebagai filter kueri.
+    // (Kueri lama hanya memfilter email, selalu ditolak aturan untuk non-admin, sehingga fitur klaim tidak pernah jalan.)
+    const qClaim = query(collection(db, "repository"), where("uploader_uid", "==", "anonymous_guest"), where("email_kontak", "==", emailAkun || ''));
     const unsubClaim = onSnapshot(qClaim, (snap) => {
       const dismissed = getDismissedClaimIds();
       const claimable = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))
-        .filter(d => d.uploader_uid !== profil.uid && (d.uploader_uid === "anonymous_guest" || !d.uploader_uid))
+        .filter(d => d.uploader_uid !== uid &&(d.uploader_uid === "anonymous_guest" || !d.uploader_uid))
         .filter(d => !dismissed.includes(d.id));
       setClaimableDocs(claimable);
       // Jika ditemukan dan belum pernah ditolak/diklaim secara permanen
@@ -168,7 +183,7 @@ const KaryaSaya = () => {
     });
 
     return () => { unsubMine(); unsubClaim(); };
-  }, [profil]);
+  }, [uid, emailAkun]);
 
   // --- STATISTIK ---
   const stats = useMemo(() => {
@@ -183,9 +198,10 @@ const KaryaSaya = () => {
     const totalSubmitted = approved + pending + rejected;
     const successRate = totalSubmitted > 0 ? Math.round((approved / totalSubmitted) * 100) : 0;
 
-    let gelar = "Peneliti Pemula"; let iconGelar = <Shield size={16}/>; let colorGelar = "#64748b";
-    if (approved >= 5) { gelar = "Top Contributor"; iconGelar = <Award size={16}/>; colorGelar = "#f59e0b"; }
-    else if (approved >= 1) { gelar = "Scholar Aktif"; iconGelar = <BookOpen size={16}/>; colorGelar = "#2563eb"; }
+    // `gelar` berisi KUNCI kamus (diterjemahkan saat render), bukan teks.
+    let gelar = "karya.my.rankNovice"; let iconGelar = <Shield size={16}/>; let colorGelar = "#64748b";
+    if (approved >= 5) { gelar = "karya.my.rankTop"; iconGelar = <Award size={16}/>; colorGelar = "#f59e0b"; }
+    else if (approved >= 1) { gelar = "karya.my.rankActive"; iconGelar = <BookOpen size={16}/>; colorGelar = "#2563eb"; }
 
     return { total: myDocs.length, views, downloads, approved, successRate, gelar, iconGelar, colorGelar };
   }, [myDocs]);
@@ -205,10 +221,10 @@ const KaryaSaya = () => {
     setClaiming(true);
     try {
       const batch = writeBatch(db);
-      claimableDocs.forEach(docItem => { batch.update(doc(db, "repository", docItem.id), { uploader_uid: profil.uid }); });
+      claimableDocs.forEach(docItem => { batch.update(doc(db, "repository", docItem.id), { uploader_uid: uid }); });
       await batch.commit();
-      notify(`Berhasil mengklaim ${claimableDocs.length} karya tulis!`);
-    } catch (err) { notify("Gagal mengklaim: " + err.message); }
+      notify(t('karya.my.claimOk', { n: claimableDocs.length }), 'success');
+    } catch (err) { notify(t('karya.my.claimFail', { msg: err.message ?? '' }), 'error'); }
     finally { setClaiming(false); }
   };
 
@@ -240,7 +256,7 @@ const KaryaSaya = () => {
       }
       setConfirmModal({ ...confirmModal, show: false });
     } catch (error) {
-      notify("Gagal memproses: " + error.message);
+      notify(t('karya.my.actionFail', { msg: error.message ?? '' }), 'error');
     } finally {
       setSavingEdit(false);
     }
@@ -277,7 +293,7 @@ const KaryaSaya = () => {
   };
 
   const handleSaveEdit = async () => {
-      if (!editForm.judul || !editForm.abstrak) return notify("Judul dan Abstrak tidak boleh kosong!");
+      if (!editForm.judul || !editForm.abstrak) return notify(t('karya.my.titleAbstractRequired'), 'info');
 
       // Karya yang sudah 'approved' sudah tampil di halaman publik. Mengedit judul/abstrak/dll
       // tanpa verifikasi ulang berarti konten publik berubah diam-diam. Jadi edit pada dokumen
@@ -285,9 +301,10 @@ const KaryaSaya = () => {
       // mahasiswa harus mengonfirmasi dulu supaya tidak kaget karyanya balik ke antrean.
       const wasApproved = editModalData.status === 'approved';
       if (wasApproved) {
-          const confirmed = await confirmAsync(
-              "Naskah ini berstatus Approved (sudah publik). Menyimpan perubahan akan mengembalikan status naskah menjadi Pending dan perlu diverifikasi ulang oleh admin sebelum tampil kembali sebagai Approved. Lanjutkan simpan perubahan?"
-          );
+          // `danger` dinyatakan eksplisit (dulu dideteksi dari kata Indonesia pada teks) karena teks bisa berbahasa Inggris.
+          const confirmed = await confirmAsync(t('karya.my.confirmReapprove'), {
+              danger: false, title: t('karya.common.confirmTitle'), confirmLabel: t('karya.common.yes'), cancelLabel: t('karya.common.cancel'),
+          });
           if (!confirmed) return;
       }
 
@@ -302,10 +319,10 @@ const KaryaSaya = () => {
               ...(wasApproved ? { status: 'pending' } : {})
           });
           notify(wasApproved
-              ? "Detail karya berhasil diperbarui dan dikirim ulang untuk verifikasi admin (status: Pending)."
-              : "Detail karya berhasil diperbarui!");
+              ? t('karya.my.updatedResubmitted')
+              : t('karya.my.updated'), 'success');
           setEditModalData(null);
-      } catch (err) { notify("Gagal menyimpan perubahan: " + err.message); }
+      } catch (err) { notify(t('karya.my.saveFail', { msg: err.message ?? '' }), 'error'); }
       finally { setSavingEdit(false); }
   };
 
@@ -323,23 +340,23 @@ const KaryaSaya = () => {
           <div style={{display:'flex', gap: 20, alignItems:'center'}}>
               <div className="avatar-placeholder">{profil?.namaTampilan?.charAt(0) || 'U'}</div>
               <div>
-                  <h1 className="page-title">{profil?.namaTampilan || "Portofolio Saya"}</h1>
+                  <h1 className="page-title">{profil?.namaTampilan || t('karya.my.portfolioFallback')}</h1>
                   <div className="gelar-badge" style={{color: stats.colorGelar, background: `${stats.colorGelar}15`, border: `1px solid ${stats.colorGelar}30`}}>
-                      {stats.iconGelar} {stats.gelar}
+                      {stats.iconGelar} {t(stats.gelar)}
                   </div>
               </div>
           </div>
           <Link to="/admin/publikasi/submit" className="btn-upload-new">
-            <FileText size={18}/> Upload Karya Baru
+            <FileText size={18}/> {t('karya.my.uploadNew')}
           </Link>
         </div>
 
         {/* STATS */}
         <div className="stats-grid">
-          <div className="stat-card"><div className="icon-wrap blue"><BookOpen size={24}/></div><div><div className="stat-val">{stats.total}</div><div className="stat-lbl">Total Naskah</div></div></div>
-          <div className="stat-card"><div className="icon-wrap green"><CheckCircle2 size={24}/></div><div><div className="stat-val">{stats.approved}</div><div className="stat-lbl">Telah Terbit</div></div></div>
-          <div className="stat-card"><div className="icon-wrap purple"><Eye size={24}/></div><div><div className="stat-val">{stats.views}</div><div className="stat-lbl">Total Pembaca</div></div></div>
-          <div className="stat-card"><div className="icon-wrap orange"><TrendingUp size={24}/></div><div><div className="stat-val">{stats.successRate}%</div><div className="stat-lbl">Success Rate</div></div></div>
+          <div className="stat-card"><div className="icon-wrap blue"><BookOpen size={24}/></div><div><div className="stat-val">{stats.total}</div><div className="stat-lbl">{t('karya.my.statTotal')}</div></div></div>
+          <div className="stat-card"><div className="icon-wrap green"><CheckCircle2 size={24}/></div><div><div className="stat-val">{stats.approved}</div><div className="stat-lbl">{t('karya.my.statPublished')}</div></div></div>
+          <div className="stat-card"><div className="icon-wrap purple"><Eye size={24}/></div><div><div className="stat-val">{stats.views}</div><div className="stat-lbl">{t('karya.my.statReaders')}</div></div></div>
+          <div className="stat-card"><div className="icon-wrap orange"><TrendingUp size={24}/></div><div><div className="stat-val">{stats.successRate}%</div><div className="stat-lbl">{t('karya.my.statSuccess')}</div></div></div>
         </div>
 
         {/* AUTO CLAIM BANNER */}
@@ -347,18 +364,20 @@ const KaryaSaya = () => {
           <div className="claim-modal-backdrop">
               <div className="claim-modal-card">
                   <div className="claim-modal-shimmer"></div>
-                  <button className="claim-close-x" onClick={dismissClaimModalPermanently} title="Jangan tampilkan lagi untuk karya ini"><X size={20}/></button>
-                  
+                  <button className="claim-close-x" onClick={dismissClaimModalPermanently} title={t('karya.my.claimDismissTitle')}><X size={20}/></button>
+
                   <div className="claim-modal-body">
                       <div className="claim-icon-pulse">
                           <Sparkles size={40} />
                       </div>
-                      
-                      <h2>Karya Anda Ditemukan!</h2>
+
+                      <h2>{t('karya.my.claimTitle')}</h2>
                       <p>
-                          Halo <strong>{profil.namaTampilan}</strong>, sistem kami mendeteksi 
-                          <span className="claim-highlight"> {claimableDocs.length} publikasi ilmiah </span> 
-                          lama yang terdaftar dengan email Anda namun belum terhubung ke portofolio ini.
+                          {/* Penanda kosong [[nama]][[/nama]]: nama pengguna tidak ikut diurai sebagai penanda; isi elemen tetap dipakai. */}
+                          {rich(t('karya.my.claimBody', { n: claimableDocs.length }), {
+                              nama: <strong>{profil.namaTampilan}</strong>,
+                              hl: <span className="claim-highlight" />,
+                          })}
                       </p>
 
                       <div className="claim-preview-list">
@@ -368,14 +387,14 @@ const KaryaSaya = () => {
                                   <span>{doc.judul}</span>
                               </div>
                           ))}
-                          {claimableDocs.length > 2 && <div className="claim-more">+{claimableDocs.length - 2} karya lainnya...</div>}
+                          {claimableDocs.length > 2 && <div className="claim-more">{t('karya.my.claimMore', { n: claimableDocs.length - 2 })}</div>}
                       </div>
 
                       <div className="claim-modal-actions">
-                          <button className="btn-ignore" onClick={dismissClaimModalPermanently}>Nanti Saja</button>
+                          <button className="btn-ignore" onClick={dismissClaimModalPermanently}>{t('karya.my.claimLater')}</button>
                           <button className="btn-claim-now" onClick={handleClaimDocs} disabled={claiming}>
                               {claiming ? <Loader2 className="spin" size={18}/> : <CheckCircle2 size={18}/>}
-                              {claiming ? 'Memproses...' : 'Klaim Sekarang'}
+                              {claiming ? t('karya.my.processing') : t('karya.my.claimNow')}
                           </button>
                       </div>
                   </div>
@@ -386,14 +405,14 @@ const KaryaSaya = () => {
         {/* TABS & SEARCH */}
         <div className="control-bar">
             <div className="custom-tabs">
-                <button className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`} onClick={() => setActiveTab('all')}>Semua</button>
-                <button className={`tab-btn ${activeTab === 'draft' ? 'active' : ''}`} onClick={() => setActiveTab('draft')}>Draft</button>
-                <button className={`tab-btn ${activeTab === 'proses' ? 'active' : ''}`} onClick={() => setActiveTab('proses')}>Diproses</button>
-                <button className={`tab-btn ${activeTab === 'selesai' ? 'active' : ''}`} onClick={() => setActiveTab('selesai')}>Terbit</button>
+                <button className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`} onClick={() => setActiveTab('all')}>{t('karya.my.tabAll')}</button>
+                <button className={`tab-btn ${activeTab === 'draft' ? 'active' : ''}`} onClick={() => setActiveTab('draft')}>{t('karya.my.tabDraft')}</button>
+                <button className={`tab-btn ${activeTab === 'proses' ? 'active' : ''}`} onClick={() => setActiveTab('proses')}>{t('karya.my.tabProcess')}</button>
+                <button className={`tab-btn ${activeTab === 'selesai' ? 'active' : ''}`} onClick={() => setActiveTab('selesai')}>{t('karya.my.tabPublished')}</button>
             </div>
             <div className="search-box">
                 <Search size={18} className="icon-search"/>
-                <input maxLength={300} type="text" placeholder="Cari judul..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                <input maxLength={300} type="text" placeholder={t('karya.my.searchPlaceholder')} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
             </div>
         </div>
 
@@ -402,8 +421,8 @@ const KaryaSaya = () => {
           {filteredDocs.length === 0 ? (
             <div className="empty-state">
               <BookOpen size={48} color="#cbd5e1"/>
-              <h4>Tidak ada karya yang sesuai</h4>
-              <p>Mulai bangun portofolio akademik Anda atau ubah filter pencarian.</p>
+              <h4>{t('karya.my.emptyTitle')}</h4>
+              <p>{t('karya.my.emptyDesc')}</p>
             </div>
           ) : (
             <div className="docs-list">
@@ -415,23 +434,23 @@ const KaryaSaya = () => {
                   <div className="doc-main-content">
                     <div className="doc-meta-top">
                       <span className="doc-type">{docItem.jenis_karya}</span>
-                      <span className="doc-id">ID: {docItem.submission_id}</span>
+                      <span className="doc-id">{t('karya.my.docId', { id: docItem.submission_id ?? '' })}</span>
                     </div>
-                    
-                    <h4 className="doc-title">{docItem.judul || "Draft Tanpa Judul"}</h4>
+
+                    <h4 className="doc-title">{docItem.judul || t('karya.my.untitledDraft')}</h4>
                     
                     <div className="doc-metrics">
                       <span className={`status-badge ${docItem.status}`}>
                         {docItem.status === 'approved' ? <CheckCircle2 size={14}/> : docItem.status === 'rejected' ? <AlertCircle size={14}/> : docItem.status === 'draft' ? <FileText size={14}/> : <Clock size={14}/>}
-                        {docItem.status === 'pending' ? 'Verifikasi' : docItem.status === 'rejected' ? 'Ditolak' : docItem.status}
+                        {docItem.status === 'pending' ? t('karya.my.statusVerifying') : docItem.status === 'rejected' ? t('karya.my.statusRejected') : docItem.status === 'approved' ? t('karya.my.statusPublished') : docItem.status === 'draft' ? t('karya.my.statusDraft') : docItem.status}
                       </span>
-                      
-                      <span className="doc-date">Tanggal Submit: {formatTanggalSafe(docItem.created_at, 'short')}</span>
+
+                      <span className="doc-date">{t('karya.my.submitDate', { date: formatDate(docItem.created_at, { day: 'numeric', month: 'short', year: 'numeric' }) || '-' })}</span>
 
                       {(docItem.status === 'approved' || docItem.views > 0) && (
                         <div className="metrics-counts">
-                          <span title="Dilihat"><Eye size={14}/> {docItem.views || 0}</span>
-                          <span title="Diunduh"><Download size={14}/> {docItem.downloads || 0}</span>
+                          <span title={t('karya.my.views')}><Eye size={14}/> {docItem.views || 0}</span>
+                          <span title={t('karya.my.downloads')}><Download size={14}/> {docItem.downloads || 0}</span>
                         </div>
                       )}
                     </div>
@@ -439,7 +458,7 @@ const KaryaSaya = () => {
                         <div className="rejection-note">
                             <AlertCircle size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
                             <div>
-                                <strong>Catatan Revisi dari Admin:</strong>
+                                <strong>{t('karya.my.revisionNote')}</strong>
                                 <p>{docItem.rejection_reason}</p>
                             </div>
                         </div>
@@ -450,18 +469,18 @@ const KaryaSaya = () => {
                     {/* BUTTONS JIKA DRAFT/REJECTED */}
                     {(docItem.status === 'draft' || docItem.status === 'rejected') && (
                       <>
-                          <Link to="/admin/publikasi/submit" state={{ editData: docItem }} className="btn-action edit"><FileText size={16}/> Lanjut Edit Form</Link>
-                          <button aria-label="Hapus" onClick={() => triggerDelete(docItem.id, docItem.judul)} className="btn-action danger"><Trash2 size={16}/></button>
+                          <Link to="/admin/publikasi/submit" state={{ editData: docItem }} className="btn-action edit"><FileText size={16}/> {t('karya.my.continueEdit')}</Link>
+                          <button aria-label={t('karya.common.delete')} onClick={() => triggerDelete(docItem.id, docItem.judul)} className="btn-action danger"><Trash2 size={16}/></button>
                       </>
                     )}
 
                     {/* BUTTONS JIKA PENDING */}
                     {docItem.status === 'pending' && (
                       <>
-                          <button onClick={() => handlePrint(docItem, 'receipt')} className="btn-action outline"><Printer size={16}/> Cetak Resi Submit</button>
-                          <button onClick={() => openEditModal(docItem)} className="btn-action edit"><Edit3 size={16}/> Edit Minor</button>
+                          <button onClick={() => handlePrint(docItem, 'receipt')} className="btn-action outline"><Printer size={16}/> {t('karya.my.printReceipt')}</button>
+                          <button onClick={() => openEditModal(docItem)} className="btn-action edit"><Edit3 size={16}/> {t('karya.my.editMinor')}</button>
                           <button onClick={() => triggerRetract(docItem.id, docItem.judul)} className="btn-action warning">
-                             <RotateCcw size={16}/> Tarik Draf
+                             <RotateCcw size={16}/> {t('karya.my.retract')}
                           </button>
                       </>
                     )}
@@ -469,12 +488,12 @@ const KaryaSaya = () => {
                     {/* BUTTONS JIKA APPROVED (SEKARANG ADA 2 TOMBOL PRINT BERBEDA) */}
                     {docItem.status === 'approved' && (
                       <div className="action-stack-approved">
-                        <button onClick={() => handlePrint(docItem, 'certificate')} className="btn-action loa full"><Award size={16}/> Unduh LoA (Diterima)</button>
-                        <button onClick={() => handlePrint(docItem, 'receipt')} className="btn-action outline full"><Printer size={16}/> Unduh Bukti Submit</button>
+                        <button onClick={() => handlePrint(docItem, 'certificate')} className="btn-action loa full"><Award size={16}/> {t('karya.my.downloadLoa')}</button>
+                        <button onClick={() => handlePrint(docItem, 'receipt')} className="btn-action outline full"><Printer size={16}/> {t('karya.my.downloadReceipt')}</button>
                         
                         <div className="action-row-split">
-                            <button onClick={() => openEditModal(docItem)} className="btn-action outline split" title="Edit Detail Kecil"><Edit3 size={16}/></button>
-                            <Link to={`/publikasi/${encodeURIComponent(docItem.submission_id)}`} className="btn-action view split" title="Lihat Publik"><ChevronRight size={18}/></Link>
+                            <Link to="/publikasi/kontak" className="btn-action outline split" title={t('karya.my.requestCorrection')} aria-label={t('karya.my.requestCorrection')}><Edit3 size={16}/></Link>
+                            <Link to={`/publikasi/${encodeURIComponent(docItem.submission_id)}`} className="btn-action view split" title={t('karya.my.viewPublic')} aria-label={t('karya.my.viewPublicAria')}><ChevronRight size={18}/></Link>
                         </div>
                       </div>
                     )}
@@ -494,31 +513,31 @@ const KaryaSaya = () => {
               <div className="modal-panel-edit" onClick={e => e.stopPropagation()}>
                   <div className="modal-head-edit">
                       <div>
-                          <h3 style={{margin:0, color:'#0f172a'}}>Edit Detail Karya</h3>
-                          <p style={{margin:0, fontSize:'0.8rem', color:'#64748b'}}>Hanya edit detail teks. File PDF tetap terkunci.</p>
+                          <h3 style={{margin:0, color:'#0f172a'}}>{t('karya.my.editTitle')}</h3>
+                          <p style={{margin:0, fontSize:'0.8rem', color:'#64748b'}}>{t('karya.my.editNote')}</p>
                       </div>
-                      <button aria-label="Tutup" onClick={() => setEditModalData(null)} className="btn-close-modal"><X size={20}/></button>
+                      <button aria-label={t('karya.my.close')} onClick={() => setEditModalData(null)} className="btn-close-modal"><X size={20}/></button>
                   </div>
                   <div className="modal-body-edit">
                       <div className="form-group">
-                          <label>Judul Karya</label>
+                          <label>{t('karya.my.fTitle')}</label>
                           <textarea className="input-text area-sm" value={editForm.judul} onChange={e => setEditForm({...editForm, judul: e.target.value})} />
                       </div>
                       <div className="form-group">
-                          <label>Abstrak</label>
+                          <label>{t('karya.my.fAbstract')}</label>
                           <textarea className="input-text area-lg" value={editForm.abstrak} onChange={e => setEditForm({...editForm, abstrak: e.target.value})} />
                       </div>
                       <div className="form-group">
-                          <label>Kata Kunci (Pisahkan dengan koma)</label>
+                          <label>{t('karya.my.fKeywords')}</label>
                           <input maxLength={300} type="text" className="input-text" value={editForm.kata_kunci_str} onChange={e => setEditForm({...editForm, kata_kunci_str: e.target.value})} />
                       </div>
                       <div className="form-row-edit">
                           <div className="form-group">
-                              <label>DOI / Link Jurnal Asli</label>
+                              <label>{t('karya.my.fDoi')}</label>
                               <input maxLength={500} type="url" className="input-text" value={editForm.doi} onChange={e => setEditForm({...editForm, doi: e.target.value})} />
                           </div>
                           <div className="form-group">
-                              <label>Link Dataset / Source Code</label>
+                              <label>{t('karya.my.fDataset')}</label>
                               <input maxLength={500} type="url" className="input-text" value={editForm.dataset_link} onChange={e => setEditForm({...editForm, dataset_link: e.target.value})} />
                           </div>
                       </div>
@@ -527,47 +546,47 @@ const KaryaSaya = () => {
                       
                       <div className="form-group">
                           <label style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
-                              Tim Penulis (Mahasiswa)
+                              {t('karya.my.fAuthors')}
                               <button type="button" onClick={() => addEditArrayItem('penulis', {nama:'', nim:'', peran:'Anggota', linkedin:''})} className="btn-add-mini">
-                                  <Plus size={14}/> Tambah
+                                  <Plus size={14}/> {t('karya.my.add')}
                               </button>
                           </label>
                           {editForm.penulis.map((p, idx) => (
                               <div key={`penulis-${idx}`} className="dynamic-row-edit">
-                                  <input maxLength={300} type="text" className={`input-text ${idx === 0 ? 'readonly-modal' : ''}`} placeholder="Nama" value={p.nama} disabled={idx===0} onChange={e => handleEditArrayChange('penulis', idx, 'nama', e.target.value)} />
-                                  <input maxLength={300} type="text" className="input-text" placeholder="NIM" style={{width:'100px'}} value={p.nim} onChange={e => handleEditArrayChange('penulis', idx, 'nim', e.target.value)} />
-                                  <select className="input-text" style={{width:'130px'}} value={p.peran} onChange={e => handleEditArrayChange('penulis', idx, 'peran', e.target.value)}>
-                                      <option value="Penulis Utama">Utama</option>
-                                      <option value="Anggota">Anggota</option>
-                                      <option value="Co-Author">Co-Author</option>
+                                  <input maxLength={300} type="text" className={`input-text ${idx === 0 ? 'readonly-modal' : ''}`} placeholder={t('karya.my.phName')} value={p.nama} disabled={idx===0} onChange={e => handleEditArrayChange('penulis', idx, 'nama', e.target.value)} />
+                                  <input maxLength={300} type="text" placeholder={t('karya.my.phNim')} aria-label={t('karya.my.phNim')} className="input-text input-w-nim" value={p.nim} onChange={e => handleEditArrayChange('penulis', idx, 'nim', e.target.value)} />
+                                  <select className="input-text input-w-role" aria-label={t('karya.my.roleAria')} value={p.peran} onChange={e => handleEditArrayChange('penulis', idx, 'peran', e.target.value)}>
+                                      <option value="Penulis Utama">{t('karya.my.roleMain')}</option>
+                                      <option value="Anggota">{t('karya.my.roleMember')}</option>
+                                      <option value="Co-Author">{t('karya.my.roleCoAuthor')}</option>
                                   </select>
-                                  {idx > 0 && <button aria-label="Hapus" type="button" onClick={() => removeEditArrayItem('penulis', idx)} className="btn-del-mini"><X size={16}/></button>}
+                                  {idx > 0 && <button aria-label={t('karya.common.delete')} type="button" onClick={() => removeEditArrayItem('penulis', idx)} className="btn-del-mini"><X size={16}/></button>}
                               </div>
                           ))}
                       </div>
 
                       <div className="form-group">
                           <label style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
-                              Dosen Pembimbing / Kontributor
+                              {t('karya.my.fSupervisors')}
                               <button type="button" onClick={() => addEditArrayItem('kontributor', {nama:'', peran:'Pembimbing'})} className="btn-add-mini">
-                                  <Plus size={14}/> Tambah
+                                  <Plus size={14}/> {t('karya.my.add')}
                               </button>
                           </label>
                           {editForm.kontributor.map((k, idx) => (
                               <div key={`dosen-${idx}`} className="dynamic-row-edit">
-                                  <input maxLength={300} type="text" className="input-text" placeholder="Nama Lengkap & Gelar Dosen" value={k.nama} onChange={e => handleEditArrayChange('kontributor', idx, 'nama', e.target.value)} />
-                                  <select className="input-text" style={{width:'130px'}} value={k.peran} onChange={e => handleEditArrayChange('kontributor', idx, 'peran', e.target.value)}>
-                                      <option>Pembimbing 1</option><option>Pembimbing 2</option><option>Reviewer</option>
+                                  <input maxLength={300} type="text" className="input-text" placeholder={t('karya.my.phSupervisorName')} value={k.nama} onChange={e => handleEditArrayChange('kontributor', idx, 'nama', e.target.value)} />
+                                  <select className="input-text input-w-role" aria-label={t('karya.my.supRoleAria')} value={k.peran} onChange={e => handleEditArrayChange('kontributor', idx, 'peran', e.target.value)}>
+                                      <option value="Pembimbing 1">{t('karya.my.sup1')}</option><option value="Pembimbing 2">{t('karya.my.sup2')}</option><option value="Reviewer">{t('karya.my.reviewer')}</option>
                                   </select>
-                                  <button aria-label="Hapus" type="button" onClick={() => removeEditArrayItem('kontributor', idx)} className="btn-del-mini"><X size={16}/></button>
+                                  <button aria-label={t('karya.common.delete')} type="button" onClick={() => removeEditArrayItem('kontributor', idx)} className="btn-del-mini"><X size={16}/></button>
                               </div>
                           ))}
                       </div>
                   </div>
                   <div className="modal-footer-edit">
-                      <button onClick={() => setEditModalData(null)} className="btn-sec">Batal</button>
+                      <button onClick={() => setEditModalData(null)} className="btn-sec">{t('karya.common.cancel')}</button>
                       <button onClick={handleSaveEdit} disabled={savingEdit} className="btn-pri">
-                          {savingEdit ? <Loader2 className="spin" size={16}/> : <Save size={16}/>} Simpan Perubahan
+                          {savingEdit ? <Loader2 className="spin" size={16}/> : <Save size={16}/>} {t('karya.my.saveChanges')}
                       </button>
                   </div>
               </div>
@@ -618,7 +637,7 @@ const KaryaSaya = () => {
 
                   <div className="doc-footer-grid">
                     <div className="qr-wrap">
-                      <img loading="lazy" decoding="async" src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(window.location.origin + "/publikasi/" + printData.submission_id)}`} alt="QR" />
+                      <QRCodeSVG value={window.location.origin + "/publikasi/" + encodeURIComponent(printData.submission_id || '')} size={120} level="M" />
                       <span>Scan untuk Cek Status</span>
                     </div>
                     <div className="sign-wrap">
@@ -653,7 +672,7 @@ const KaryaSaya = () => {
                     SURAT KETERANGAN PUBLIKASI ILMIAH
                   </p>
                   <p style={{ marginTop: '10px', fontSize: '11pt' }}>
-                    Nomor: {printData.submission_id.replace('repo.bem/', 'BEM-PUB/2026/')}
+                    Nomor: {String(printData.submission_id || '').replace('repo.bem/', 'BEM-PUB/2026/')}
                   </p>
                 </div>
 
@@ -682,7 +701,7 @@ const KaryaSaya = () => {
                 {/* 4. FOOTER & TANDA TANGAN */}
                 <div className="doc-footer-grid" style={{ marginTop: '60px' }}>
                   <div className="qr-wrap">
-                    <img loading="lazy" decoding="async" src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(window.location.origin + "/publikasi/" + printData.submission_id)}`} alt="QR" />
+                    <QRCodeSVG value={window.location.origin + "/publikasi/" + encodeURIComponent(printData.submission_id || '')} size={120} level="M" />
                     <span>Validasi Keaslian Dokumen</span>
                   </div>
                   <div className="sign-wrap">
@@ -717,20 +736,19 @@ const KaryaSaya = () => {
                   </div>
                   
                   <div className="confirm-content">
-                      <h3>{confirmModal.type === 'delete' ? 'Hapus Naskah?' : 'Tarik Kembali?'}</h3>
+                      <h3>{confirmModal.type === 'delete' ? t('karya.my.confirmDeleteTitle') : t('karya.my.confirmRetractTitle')}</h3>
                       <p>
-                          {confirmModal.type === 'delete' 
-                            ? 'Tindakan ini permanen. Naskah ' 
-                            : 'Naskah akan dikembalikan ke status Draft. '}
-                          <strong>"{confirmModal.title || 'Tanpa Judul'}"</strong> 
-                          {confirmModal.type === 'delete' ? ' akan dihapus selamanya dari sistem.' : ' akan ditarik dari antrean verifikasi.'}
+                          {rich(
+                            confirmModal.type === 'delete' ? t('karya.my.confirmDeleteBody') : t('karya.my.confirmRetractBody'),
+                            { judul: <strong>"{confirmModal.title || t('karya.my.untitled')}"</strong> }
+                          )}
                       </p>
                   </div>
 
                   <div className="confirm-actions">
-                      <button className="btn-cancel" onClick={() => setConfirmModal({...confirmModal, show: false})}>Batal</button>
+                      <button className="btn-cancel" onClick={() => setConfirmModal({...confirmModal, show: false})}>{t('karya.common.cancel')}</button>
                       <button className={`btn-confirm-exec ${confirmModal.type}`} onClick={executeAction} disabled={savingEdit}>
-                          {savingEdit ? <Loader2 className="spin" size={18}/> : (confirmModal.type === 'delete' ? 'Ya, Hapus' : 'Ya, Tarik')}
+                          {savingEdit ? <Loader2 className="spin" size={18}/> : (confirmModal.type === 'delete' ? t('karya.my.yesDelete') : t('karya.my.yesRetract'))}
                       </button>
                   </div>
               </div>

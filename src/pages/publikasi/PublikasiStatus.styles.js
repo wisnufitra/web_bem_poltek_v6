@@ -10,7 +10,10 @@ export const styleSheet = `
 
   /* WEB STYLES */
   .status-page-wrapper { font-family: 'Inter', sans-serif; background-color: #f8fafc; min-height: 100vh; padding: 40px 20px; }
-  .center-content { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; height: 80vh; }
+  .center-content { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 80vh; }
+  .btn-back:focus-visible, .btn-copy:focus-visible, .action-button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+  .action-box .val { overflow-wrap: anywhere; }
+  .receipt-actions { flex-wrap: wrap; }
   
   .receipt-container { max-width: 800px; margin: 0 auto; }
   .card { background-color: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.04); overflow: hidden; }
@@ -89,7 +92,7 @@ export const styleSheet = `
   .digital-stamp span { display: block; font-size: 12pt; }
   .digital-stamp small { font-size: 8pt; text-transform: uppercase; }
   .signer-name { font-weight: bold; text-decoration: underline; margin-top: 60px; }
-  .print-bottom-footer { margin-top: 50px; border-top: 1px solid #ccc; pt: 10px; font-size: 8pt; color: #666; text-align: center; position: fixed; bottom: 20px; width: 100%; }
+  .print-bottom-footer { margin-top: 50px; border-top: 1px solid #ccc; padding-top: 10px; font-size: 8pt; color: #666; text-align: center; position: fixed; bottom: 20px; width: 100%; }
 
   @media (max-width: 768px) {
     .success-actions-grid { grid-template-columns: 1fr; }

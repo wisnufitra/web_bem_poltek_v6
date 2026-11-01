@@ -43,7 +43,9 @@ const AdminSettings = () => {
       jenis_karya_list: ["Paper / Jurnal Ilmiah", "Tugas Akhir / Skripsi", "Laporan Magang (PKL)", "Poster Ilmiah"],
       bahasa_list: ["Bahasa Indonesia", "English", "Lainnya"]
     };
-    await setDoc(doc(db, "repository_settings", "metadata_options"), defaultData);
+    try {
+      await setDoc(doc(db, "repository_settings", "metadata_options"), defaultData);
+    } catch (error) { console.error(error); notify("Gagal membuat database master: " + error.message, "error"); }
   };
 
   // 3. Handlers
@@ -55,16 +57,16 @@ const AdminSettings = () => {
         [field]: arrayUnion(value)
       });
       setNewInputs({ ...newInputs, [field]: "" });
-    } catch (error) { notify("Error: " + error.message); }
+    } catch (error) { console.error(error); notify("Gagal menambah data: " + error.message, "error"); }
   };
 
   const handleRemove = async (field, value) => {
-    if (!await confirmAsync(`Hapus "${value}" dari daftar?`)) return;
+    if (!await confirmAsync(`Hapus "${value}" dari daftar? Data karya yang sudah memakai nilai ini tidak berubah.`, { danger: true, confirmLabel: 'Ya, Hapus' })) return;
     try {
       await updateDoc(doc(db, "repository_settings", "metadata_options"), {
         [field]: arrayRemove(value)
       });
-    } catch (error) { notify("Error: " + error.message); }
+    } catch (error) { console.error(error); notify("Gagal menghapus data: " + error.message, "error"); }
   };
 
   const isAuthorized = profil?.role_global === 'admin' || profil?.role_global === 'master';
@@ -86,7 +88,7 @@ const AdminSettings = () => {
            <Database size={64} className="icon-db"/>
            <h2>Konfigurasi Database Belum Siap</h2>
            <p>Sistem perlu membuat koleksi awal untuk menyimpan data Program Studi dan Kategori Karya.</p>
-           <button onClick={initializeSettings} className="btn-init">
+           <button type="button" onClick={initializeSettings} className="btn-init">
              <Save size={18}/> Buat Database Master
            </button>
         </div>
@@ -95,7 +97,9 @@ const AdminSettings = () => {
   }
 
   // --- REUSABLE COMPONENT ---
-  const ConfigCard = ({ title, icon: Icon, field, data, color }) => (
+  // Fungsi penyaji (bukan komponen): bila didefinisikan sebagai komponen di dalam komponen ini, setiap ketikan memasang ulang
+  // kartu dan kolom isian kehilangan fokus.
+  const renderConfigCard = ({ title, icon: Icon, field, data, color }) => (
     <div className="config-card">
        <div className={`card-head ${color}`}>
           <div className="head-icon"><Icon size={20}/></div>
@@ -107,19 +111,20 @@ const AdminSettings = () => {
              {data?.map((item, idx) => (
                 <div key={idx} className="data-tag">
                    <span>{item}</span>
-                   <button aria-label="Hapus" onClick={() => handleRemove(field, item)} className="btn-del"><X size={12}/></button>
+                   <button type="button" aria-label={`Hapus ${item}`} onClick={() => handleRemove(field, item)} className="btn-del"><X size={12}/></button>
                 </div>
              ))}
           </div>
           <div className="input-row">
              <input maxLength={300} 
                type="text" 
+               aria-label={`Tambah ${title}`}
                placeholder="Tambah baru..." 
                value={newInputs[field]}
                onChange={(e) => setNewInputs({...newInputs, [field]: e.target.value})}
                onKeyDown={(e) => e.key === 'Enter' && handleAdd(field)}
              />
-             <button aria-label="Tambah" onClick={() => handleAdd(field)} className="btn-add"><Plus size={20}/></button>
+             <button type="button" aria-label={`Tambah ${title}`} onClick={() => handleAdd(field)} className="btn-add"><Plus size={20}/></button>
           </div>
        </div>
     </div>
@@ -140,27 +145,9 @@ const AdminSettings = () => {
       </div>
 
       <div className="grid-container">
-         <ConfigCard 
-            title="Program Studi" 
-            icon={BookOpen} 
-            field="prodi_list" 
-            data={settings.prodi_list} 
-            color="blue"
-         />
-         <ConfigCard 
-            title="Jenis Karya" 
-            icon={Tag} 
-            field="jenis_karya_list" 
-            data={settings.jenis_karya_list} 
-            color="green"
-         />
-         <ConfigCard 
-            title="Opsi Bahasa" 
-            icon={Globe} 
-            field="bahasa_list" 
-            data={settings.bahasa_list} 
-            color="purple"
-         />
+         {renderConfigCard({ title: 'Program Studi', icon: BookOpen, field: 'prodi_list', data: settings.prodi_list, color: 'blue' })}
+         {renderConfigCard({ title: 'Jenis Karya', icon: Tag, field: 'jenis_karya_list', data: settings.jenis_karya_list, color: 'green' })}
+         {renderConfigCard({ title: 'Opsi Bahasa', icon: Globe, field: 'bahasa_list', data: settings.bahasa_list, color: 'purple' })}
       </div>
 
       <InlineCss css={INLINE_CSS_1} />

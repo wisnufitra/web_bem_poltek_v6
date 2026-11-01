@@ -57,6 +57,13 @@
 .event-detail-modal .modal-body {
   padding-top: 0;
 }
+/* HP/layar pendek: isi modal bisa digulir dan kata panjang tidak meluap (hanya modal detail event, bukan .modal-content global) */
+.modal-content.event-detail-modal {
+  max-height: 90vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
 
 .event-modal-subtitle {
   font-size: 1.1rem;

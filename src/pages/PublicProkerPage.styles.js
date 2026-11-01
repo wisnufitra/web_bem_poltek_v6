@@ -34,7 +34,7 @@ export const styleSheet = `
     .loading-state { text-align: center; padding: 40px; color: #94a3b8; font-style: italic; }
 
     /* --- PROKER GRID & CARD --- */
-    .proker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
+    .proker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 24px; }
     
     .proker-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; flex-direction: column; justify-content: space-between; transition: all 0.2s; cursor: pointer; overflow: hidden; height: 100%; position: relative; top: 0; }
     .proker-card:hover { transform: translateY(-4px); box-shadow: 0 12px 20px -8px rgba(0,0,0,0.1); border-color: #cbd5e1; }
@@ -114,9 +114,22 @@ export const styleSheet = `
     .btn-secondary { background: #f1f5f9; color: #475569; } .btn-secondary:hover { background: #e2e8f0; }
     .mt-3 { margin-top: 12px; }
 
+    .card-title, .card-dept, .dm-title { overflow-wrap: anywhere; }
+    .dm-badges { flex-wrap: wrap; }
+    .dm-header-left { min-width: 0; flex: 1; }
+    .dm-close-btn { flex-shrink: 0; }
+    .dm-close-btn:focus-visible, .btn-detail:focus-visible, .page-btn:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+    .pagination-wrapper { flex-wrap: wrap; gap: 12px; }
+
     @media (max-width: 768px) {
-        .page-title { font-size: 1.75rem; }
+        .hero-title { font-size: 1.9rem; }
         .hero-header { padding: 40px 20px 80px; }
+        .main-container { padding: 0 16px; }
+        .dm-header { padding: 16px; }
+        .dm-content { padding: 16px; }
+        .dm-footer { padding: 12px 16px; flex-wrap: wrap; }
+        .dm-footer .btn { flex: 1; justify-content: center; }
+        .modal-backdrop { padding: 12px; }
         .filter-actions { flex-direction: column; }
         .dm-grid, .dm-summary-card { grid-template-columns: 1fr; gap: 20px; }
         .border-l { border-left: none; border-top: 1px solid #e2e8f0; padding-top: 12px; }

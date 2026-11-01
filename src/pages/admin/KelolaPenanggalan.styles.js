@@ -23,8 +23,8 @@ export const styleSheet = `
     .btn-dialog-cancel:hover:not(:disabled) { background: #e2e8f0; }
 
     /* METRICS DASHBOARD (BIRD'S EYE) */
-    .metrics-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; padding: 0 32px 24px 32px; background: white; border-bottom: 1px solid #e2e8f0; }
-    .metric-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; display: flex; alignItems: center; gap: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); transition: 0.2s; }
+    .metrics-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px; padding: 0 32px 24px 32px; background: white; border-bottom: 1px solid #e2e8f0; }
+    .metric-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; display: flex; align-items: center; gap: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.02); transition: 0.2s; }
     .metric-card.conflict { cursor: pointer; }
     .metric-card.conflict:hover { border-color: #fca5a5; background: #fef2f2; }
     .metric-icon { width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
@@ -61,6 +61,12 @@ export const styleSheet = `
         .dagri-header { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
         .dagri-header h1 { font-size: 1.15rem; }
         .header-actions { flex-wrap: wrap; gap: 10px; width: 100%; }
+        .metrics-container { padding: 0 16px 16px 16px; gap: 12px; }
+        .metric-card { padding: 14px; gap: 12px; min-width: 0; }
+        .metric-label { font-size: 0.75rem; overflow-wrap: anywhere; }
+        .metric-value { font-size: 1.5rem; }
+        .main-content { padding: 12px; }
+        .detail-body-scrollable { padding: 16px; }
     }
     .admin-badge { background: #fee2e2; color: #dc2626; border: 1px solid #fca5a5; padding: 6px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 6px; }
     .btn-export { background: #0f172a; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: 0.2s; }
@@ -243,7 +249,7 @@ export const styleSheet = `
     .view-toggle button.active { background: white; color: #2563eb; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 
     /* TAMPILAN AGENDA LIST VIEW */
-    .list-view-container { display: flex; flexDirection: column; gap: 12px; padding-bottom: 20px; }
+    .list-view-container { display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; }
     .agenda-card { background: white; border: 1px solid #e2e8f0; border-radius: 12px; display: flex; overflow: hidden; cursor: pointer; transition: 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.02); }
     .agenda-card:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.05); border-color: #cbd5e1; }
     .agenda-indicator { width: 6px; flex-shrink: 0; }

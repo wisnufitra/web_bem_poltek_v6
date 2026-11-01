@@ -761,7 +761,7 @@ export const TimelineItem = ({ log, isLast }) => {
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 4}}>
                     <div>
                         <div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>
-                            {log.action.replace(/_/g, ' ')}
+                            {(log.action || '').replace(/_/g, ' ')}
                         </div>
                         <div style={{fontSize:'0.8rem', color:'#64748B', display:'flex', alignItems:'center', gap: 6}}>
                             <UserCircle size={12}/> 
@@ -807,7 +807,7 @@ export const ExternalFeedbackAlert = ({ history, status }) => {
 
     // Cari catatan penolakan terakhir dari BEM/DPM
     const lastRejection = history?.slice().reverse().find(log => 
-        (log.action.includes('REJECT') || log.action.includes('RETURN') || log.action.includes('REVISION')) && 
+        ((log.action || '').includes('REJECT') || (log.action || '').includes('RETURN') || (log.action || '').includes('REVISION')) && 
         (log.role.includes('BEM') || log.role.includes('DPM') || log.role.includes('KM'))
     );
 
@@ -866,10 +866,10 @@ export const RevisionHistoryWidget = ({ history, currentStatus }) => {
         const sortedHistory = [...history].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
         sortedHistory.forEach(log => {
-            if (log.action.includes('SUBMIT')) submissionCount++;
+            if ((log.action || '').includes('SUBMIT')) submissionCount++;
             
             // Ambil log REJECT, REVISION, atau RETURN yang punya Note
-            if ((log.action.includes('REJECT') || log.action.includes('REVISION') || log.action.includes('RETURN')) && log.note) {
+            if (((log.action || '').includes('REJECT') || (log.action || '').includes('REVISION') || (log.action || '').includes('RETURN')) && log.note) {
                 revisions.push({
                     id: log.timestamp, 
                     actor: log.actor, 

@@ -83,6 +83,20 @@ async function main() {
 
   await check('users: pendaftar baru menyertakan catatan hasil kirim email verifikasi saat daftar -> BERHASIL', () => assertSucceeds(authed('baru9').doc('users/baru9').set({ role_global: 'mahasiswa', namaTampilan: 'B9', assignments: [], isVerifiedStudent: false, verifikasiEmail: { terkirim: false, kode: 'auth/too-many-requests', at: FV.serverTimestamp() } })));
 
+  // ---- penanaman kolom istimewa saat DAFTAR (audit 31 Okt 2026) ----
+  // Daftar kandidat DPT (PanitiaKelolaPemilih) = users dengan isVerifiedStudent==true, dan gerbang "mahasiswa disetujui"
+  // (AdminLayout) juga memakai kolom itu. Jadi pendaftar TIDAK boleh membuat profilnya dengan nilai true (lewat SDK langsung).
+  const daftarJahat = (uid, extra) => authed(uid).doc(`users/${uid}`).set({ role_global: 'mahasiswa', namaTampilan: 'X', assignments: [], ...extra });
+  await check('daftar: menanam isVerifiedStudent:true (melewati persetujuan admin/KPU) -> DITOLAK', () => assertFails(daftarJahat('jahat1', { isVerifiedStudent: true })));
+  await check('daftar: menanam panitiaVotingEventIds (delegasi panitia event) -> DITOLAK', () => assertFails(daftarJahat('jahat2', { isVerifiedStudent: false, panitiaVotingEventIds: ['e1'] })));
+  await check('daftar: menanam assignedEntityIds (lingkup organisasi admin) -> DITOLAK', () => assertFails(daftarJahat('jahat3', { isVerifiedStudent: false, assignedEntityIds: ['bem_pusat'] })));
+  await check('daftar: menanam kementerian (kolom lama berhak istimewa) -> DITOLAK', () => assertFails(daftarJahat('jahat4', { isVerifiedStudent: false, kementerian: 'Kementerian Pemuda dan Olahraga (PORA)' })));
+  await check('daftar: menanam petugasRole/createdBy -> DITOLAK', () => assertFails(daftarJahat('jahat5', { isVerifiedStudent: false, petugasRole: 'bilik', createdBy: 'master' })));
+  await check('daftar: peserta poster menanam isVerifiedStudent:true -> DITOLAK', () => assertFails(authed('jahat6').doc('users/jahat6').set({ role_global: 'peserta_poster', namaTampilan: 'X', isVerifiedStudent: true, assignments: [{ entity_id: 'poster_2026', role: 'peserta' }] })));
+  await check('daftar: peserta poster mendaftar normal tetap -> BERHASIL', () => assertSucceeds(authed('maba2').doc('users/maba2').set({ role_global: 'peserta_poster', namaTampilan: 'Maba Dua', assignments: [{ entity_id: 'poster_2026', role: 'peserta' }] })));
+  await check('daftar: tanpa kolom isVerifiedStudent sama sekali tetap -> BERHASIL', () => assertSucceeds(authed('baru10').doc('users/baru10').set({ role_global: 'mahasiswa', namaTampilan: 'B10', assignments: [] })));
+  await check('daftar: setelah batal-daftar lalu daftar ulang dengan isVerifiedStudent:true -> DITOLAK', async () => { await authed('baru5').doc('users/baru5').set({ role_global: 'mahasiswa', namaTampilan: 'B5', assignments: [], isVerifiedStudent: false }); await authed('baru5').doc('users/baru5').delete(); await assertFails(daftarJahat('baru5', { isVerifiedStudent: true })); });
+
   // ---- pembatalan pendaftaran oleh pemilik (mahasiswa belum disetujui) ----
   await check('batal daftar: mahasiswa BELUM disetujui menghapus profilnya sendiri -> BERHASIL', () => assertSucceeds(authed('baru1').doc('users/baru1').delete()));
   await check('batal daftar: tanpa field assignments sama sekali tetap bisa -> BERHASIL', () => assertSucceeds(authed('baru4').doc('users/baru4').delete()));

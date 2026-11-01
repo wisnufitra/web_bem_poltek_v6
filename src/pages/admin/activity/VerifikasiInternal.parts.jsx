@@ -120,7 +120,7 @@ export const TimelineItem = ({ log, isLast }) => {
             <div style={{flex:1, paddingBottom: 24}}>
                 <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom: 4}}>
                     <div>
-                        <div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>{log.action.replace(/_/g, ' ')}</div>
+                        <div style={{fontSize:'0.9rem', fontWeight: 700, color:'#1E293B'}}>{(log.action || '').replace(/_/g, ' ')}</div>
                         <div style={{fontSize:'0.8rem', color:'#64748B'}}>{log.actor} • <span style={{fontWeight:600}}>{log.role || 'User'}</span></div>
                     </div>
                     <div style={{fontSize:'0.7rem', color:'#94A3B8', textAlign:'right'}}>
@@ -345,12 +345,12 @@ export const RevisionHistoryWidget = ({ history }) => {
 
         sortedHistory.forEach(log => {
             // Setiap ada aksi SUBMIT, kita anggap itu versi baru naik
-            if (log.action.includes('SUBMIT')) {
+            if ((log.action || '').includes('SUBMIT')) {
                 submissionCount++;
             }
 
             // Jika ada aksi REJECT/REVISION dan ada catatannya
-            if ((log.action.includes('REJECT') || log.action.includes('REVISION')) && log.note) {
+            if (((log.action || '').includes('REJECT') || (log.action || '').includes('REVISION')) && log.note) {
                 revisions.push({
                     id: log.timestamp, // use timestamp as unique key
                     actor: log.actor,
@@ -426,7 +426,7 @@ export const ExternalFeedbackAlert = ({ history, status }) => {
 
     // Cari catatan penolakan terakhir dari BEM/DPM
     const lastRejection = history?.slice().reverse().find(log => 
-        (log.action.includes('REJECT') || log.action.includes('RETURN')) && 
+        ((log.action || '').includes('REJECT') || (log.action || '').includes('RETURN')) && 
         (log.role.includes('BEM') || log.role.includes('DPM') || log.role.includes('KM'))
     );
 

@@ -1,63 +1,47 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, UploadCloud, FileText, UserPlus, Save, Sparkles, Award } from 'lucide-react';
 import { db } from '../../firebase/firebaseConfig';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1 } from './PublikasiPanduan.styles';
 
-const DEFAULT_STEPS = [
-  {
-    judul: 'Login / Buat Akun',
-    deskripsi: 'Syarat mutlak sebelum mengunggah adalah Anda harus memiliki akun di sistem BEM Poltek Nuklir. Silakan Daftar/Login menggunakan email aktif Anda melalui pojok kanan atas halaman. Setelah login, masuk ke menu "Karya Tulis Saya".',
-  },
-  {
-    judul: 'Persiapan Berkas Utama',
-    deskripsi: 'Siapkan naskah karya ilmiah Anda dalam bentuk format PDF (Maksimal 10 MB). Pastikan file tidak dikunci (password protected). Untuk PKL/Skripsi, lembar pengesahan ber-ttd dosen harap disatukan di halaman awal PDF.',
-  },
-  {
-    judul: 'Isi Formulir (Dibantu AI)',
-    deskripsi: 'Klik tombol Upload Karya Baru di Dashboard Anda. Isi formulir 4 langkah yang disediakan (Mulai dari Judul, Abstrak, hingga Tim Penulis). Manfaatkan tombol AI Assistant berwarna ungu untuk mempercepat menerjemahkan bahasa Inggris dan merapikan daftar pustaka Anda.',
-  },
-  {
-    judul: 'Simpan Draf / Ajukan Verifikasi',
-    deskripsi: 'Di langkah terakhir, Anda harus menyetujui pernyataan integritas dan memilih Hak Akses (Open Access/Embargo). Jika berkas belum lengkap, klik Simpan Draf. Jika sudah yakin, klik tombol biru Ajukan Verifikasi untuk mengirimnya ke meja Admin.',
-  },
-  {
-    judul: 'Cetak Tanda Terima (Pending)',
-    deskripsi: 'Selamat! Karya Anda sekarang masuk antrean verifikasi Admin (berstatus Pending). Anda bisa langsung mencetak Resi Bukti Submit dari menu Karya Saya sebagai bukti awal bahwa berkas telah diserahkan ke sistem.',
-  },
-  {
-    judul: 'Dapatkan LoA Resmi',
-    deskripsi: 'Jika naskah Anda disetujui, Anda akan mendapat notifikasi Email dan statusnya berubah menjadi Approved. Tombol hijau baru akan muncul di Dashboard Anda untuk mengunduh dokumen Letter of Acceptance (LoA) resmi dengan cap digital QR Code untuk keperluan Yudisium.',
-  },
-];
+// Isi langkah bawaan ada di kamus (publikasi.guideStepN*) agar ikut bahasa halaman.
+// Bila admin menyimpan langkah sendiri di Firestore (halaman/publikasi_info.panduanSteps), isi itu tampil apa adanya.
+const DEFAULT_STEP_COUNT = 6;
 
 const STEP_ICONS = [UserPlus, FileText, Sparkles, Save, UploadCloud, Award];
 const STEP_COLORS = ['blue', 'blue', 'purple', 'orange', 'green', 'green'];
 
 const PublikasiPanduan = () => {
-  const [panduanSteps, setPanduanSteps] = useState(DEFAULT_STEPS);
+  const { t } = useI18n();
+  const [customSteps, setCustomSteps] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'halaman', 'publikasi_info'), (snap) => {
       if (snap.exists() && Array.isArray(snap.data().panduanSteps) && snap.data().panduanSteps.length > 0) {
-        setPanduanSteps(snap.data().panduanSteps);
+        setCustomSteps(snap.data().panduanSteps);
       }
       setLoading(false);
     }, (error) => { reportSnapshotError(error, 'pages/publikasi/PublikasiPanduan'); setLoading(false); });
     return () => unsub();
   }, []);
 
+  const panduanSteps = useMemo(() => customSteps || Array.from({ length: DEFAULT_STEP_COUNT }, (_, i) => ({
+    judul: t(`publikasi.guideStep${i + 1}Title`),
+    deskripsi: t(`publikasi.guideStep${i + 1}Desc`),
+  })), [customSteps, t]);
+
   return (
     <div className="page-wrapper">
       {/* --- Navigation Bar --- */}
       <nav className="simple-nav">
          <div className="nav-container">
-            <Link to="/publikasi" className="back-link"><ArrowLeft size={18}/> Kembali ke Repository</Link>
-            <div className="nav-title">Panduan Unggah Karya</div>
+            <Link to="/publikasi" className="back-link"><ArrowLeft size={18} aria-hidden="true"/> {t('publikasi.backToRepo')}</Link>
+            <div className="nav-title">{t('publikasi.guideNavTitle')}</div>
          </div>
       </nav>
 
@@ -66,10 +50,10 @@ const PublikasiPanduan = () => {
          {/* Header Section */}
          <div className="header-hero">
             <div className="hero-icon">
-                <UploadCloud size={40} strokeWidth={1.5} />
+                <UploadCloud size={40} strokeWidth={1.5} aria-hidden="true" />
             </div>
-            <h1>Cara Unggah Karya Ilmiah</h1>
-            <p>Panduan lengkap mempublikasikan karya Anda ke Repository Politeknik Teknologi Nuklir Indonesia hingga mendapatkan bukti Tanda Terima dan LoA.</p>
+            <h1>{t('publikasi.guideTitle')}</h1>
+            <p>{t('publikasi.guideSubtitle')}</p>
          </div>
 
          {/* Timeline Steps */}
@@ -82,7 +66,7 @@ const PublikasiPanduan = () => {
                   <div className="timeline-item" key={idx}>
                      <div className="marker-col">
                         {isLast ? (
-                           <div className="marker check"><Award size={20}/></div>
+                           <div className="marker check"><Award size={20} aria-hidden="true"/></div>
                         ) : (
                            <div className="marker">{idx + 1}</div>
                         )}
@@ -91,7 +75,7 @@ const PublikasiPanduan = () => {
                      <div className="content-col">
                         <div className={isLast ? 'step-card success' : 'step-card'}>
                            <div className="step-header">
-                              <Icon size={20} className={`step-icon ${color}`}/>
+                              <Icon size={20} className={`step-icon ${color}`} aria-hidden="true"/>
                               <h3>{step.judul}</h3>
                            </div>
                            <p>{step.deskripsi}</p>

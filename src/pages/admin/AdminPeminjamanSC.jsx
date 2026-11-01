@@ -718,16 +718,16 @@ const AdminPeminjamanSC = () => {
                                                 <td>{calculateDuration(booking.waktuMulaiAktual, booking.waktuSelesaiAktual)}</td>
                                                 <td className="cell-center">
                                                     <div style={{display: 'flex', gap: 6, justifyContent: 'center'}}>
-                                                        {booking.fotoAwalBase64 && <button onClick={() => setPhotoModal({ isOpen: true, data: booking.fotoAwalBase64, title: 'Foto Awal' })} className="photo-btn" title="Foto Awal"><Camera size={14}/></button>}
-                                                        {booking.fotoAkhirBase64 && <button onClick={() => setPhotoModal({ isOpen: true, data: booking.fotoAkhirBase64, title: 'Foto Akhir' })} className="photo-btn" title="Foto Akhir"><Camera size={14}/></button>}
+                                                        {booking.fotoAwalBase64 && <button aria-label="Foto Awal" onClick={() => setPhotoModal({ isOpen: true, data: booking.fotoAwalBase64, title: 'Foto Awal' })} className="photo-btn" title="Foto Awal"><Camera size={14}/></button>}
+                                                        {booking.fotoAkhirBase64 && <button aria-label="Foto Akhir" onClick={() => setPhotoModal({ isOpen: true, data: booking.fotoAkhirBase64, title: 'Foto Akhir' })} className="photo-btn" title="Foto Akhir"><Camera size={14}/></button>}
                                                     </div>
                                                 </td>
                                                 <td className="cell-center"><span className="status-badge">{booking.status}</span></td>
                                                 <td className="cell-center">
                                                     <div className="actions-flex">
-                                                        <button onClick={() => handleOpenEditModal(booking)} className="icon-btn edit-btn" title="Ubah Detail"><Edit size={16}/></button>
-                                                        {booking.status === 'aktif' && (<button onClick={() => handleCancelBooking(booking.id)} className="icon-btn cancel-btn" title="Batalkan Sesi"><AlertCircle size={16}/></button>)}
-                                                        <button onClick={() => handleDeleteBooking(booking.id)} className="icon-btn delete-btn" title="Hapus Permanen"><Trash2 size={16}/></button>
+                                                        <button aria-label="Ubah Detail" onClick={() => handleOpenEditModal(booking)} className="icon-btn edit-btn" title="Ubah Detail"><Edit size={16}/></button>
+                                                        {booking.status === 'aktif' && (<button aria-label="Batalkan Sesi" onClick={() => handleCancelBooking(booking.id)} className="icon-btn cancel-btn" title="Batalkan Sesi"><AlertCircle size={16}/></button>)}
+                                                        <button aria-label="Hapus Permanen" onClick={() => handleDeleteBooking(booking.id)} className="icon-btn delete-btn" title="Hapus Permanen"><Trash2 size={16}/></button>
                                                     </div>
                                                 </td>
                                             </tr>

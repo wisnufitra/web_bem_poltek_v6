@@ -4,63 +4,74 @@ import { ArrowLeft, Phone, Mail, MapPin } from 'lucide-react';
 import { db } from '../../firebase/firebaseConfig';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1 } from './PublikasiKontak.styles';
 
-const DEFAULT_KONTAK = {
-  email: "bem@polteknuklir.ac.id",
-  whatsapp: "6285161924113",
-  alamat: "Gedung Student Center, Politeknik Teknologi Nuklir Indonesia.\nJl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281.",
-  jamOperasional: "Senin - Jumat, 08.00 - 16.00"
-};
+// Email dan nomor WhatsApp bawaan; alamat & jam operasional bawaan ada di kamus (agar ikut bahasa halaman).
+// Isi dari Firestore (halaman/publikasi_info.kontak) selalu menimpa bawaan dan tampil apa adanya.
+const DEFAULT_EMAIL = "bem@polteknuklir.ac.id";
+const DEFAULT_WHATSAPP = "6285161924113";
 
 const PublikasiKontak = () => {
-  const [kontak, setKontak] = useState(DEFAULT_KONTAK);
+  const { t } = useI18n();
+  const [override, setOverride] = useState({});
 
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'halaman', 'publikasi_info'), (snap) => {
       if (snap.exists() && snap.data().kontak) {
-        setKontak(prev => ({ ...prev, ...snap.data().kontak }));
+        setOverride(snap.data().kontak);
       }
     }, (error) => { reportSnapshotError(error, 'pages/publikasi/PublikasiKontak'); });
     return () => unsub();
   }, []);
 
+  const email = String(override.email || DEFAULT_EMAIL).trim();
+  // wa.me hanya menerima angka berkode negara; nomor tulisan admin ("0812-3456", "+62 812...") dirapikan dulu.
+  let whatsapp = String(override.whatsapp || DEFAULT_WHATSAPP).replace(/\D/g, '');
+  if (whatsapp.startsWith('0')) whatsapp = '62' + whatsapp.slice(1);
+  const alamat = String(override.alamat || t('publikasi.contactDefaultAddress'));
+  const jam = override.jamOperasional || t('publikasi.contactDefaultHours');
+
   return (
     <div className="page-wrapper">
       <nav className="simple-nav">
          <div className="nav-container">
-            <Link to="/publikasi" className="back-link"><ArrowLeft size={18}/> Kembali ke Repository</Link>
-            <div className="nav-title">Hubungi Kami</div>
+            <Link to="/publikasi" className="back-link"><ArrowLeft size={18} aria-hidden="true"/> {t('publikasi.backToRepo')}</Link>
+            <div className="nav-title">{t('publikasi.contactNavTitle')}</div>
          </div>
       </nav>
 
       <div className="content-container">
          <div className="header-hero">
-            <h1>Kontak & Dukungan</h1>
-            <p>Jika Anda mengalami kendala teknis atau memiliki pertanyaan seputar repository, silakan hubungi kami melalui saluran berikut.</p>
+            <h1>{t('publikasi.contactTitle')}</h1>
+            <p>{t('publikasi.contactSubtitle')}</p>
          </div>
 
          <div className="contact-grid">
-            <div className="contact-card">
-               <div className="icon-wrap blue"><Mail size={24}/></div>
-               <h3>Email Support</h3>
-               <p>Kirim pertanyaan detail atau lampiran dokumen.</p>
-               <a href={`mailto:${kontak.email}`} className="btn-contact">{kontak.email}</a>
-            </div>
+            {email && (
+              <div className="contact-card">
+                 <div className="icon-wrap blue"><Mail size={24} aria-hidden="true"/></div>
+                 <h3>{t('publikasi.contactEmailTitle')}</h3>
+                 <p>{t('publikasi.contactEmailDesc')}</p>
+                 <a href={`mailto:${email}`} className="btn-contact">{email}</a>
+              </div>
+            )}
+
+            {whatsapp.length >= 8 && (
+              <div className="contact-card">
+                 <div className="icon-wrap green"><Phone size={24} aria-hidden="true"/></div>
+                 <h3>{t('publikasi.contactWaTitle')}</h3>
+                 <p>{t('publikasi.contactWaDesc', { hours: jam })}</p>
+                 <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className="btn-contact" aria-label={t('publikasi.contactWaAria')}>{t('publikasi.contactWaButton')}</a>
+              </div>
+            )}
 
             <div className="contact-card">
-               <div className="icon-wrap green"><Phone size={24}/></div>
-               <h3>WhatsApp Center</h3>
-               <p>Respon cepat pada jam kerja ({kontak.jamOperasional}).</p>
-               <a href={`https://wa.me/${kontak.whatsapp}`} target="_blank" rel="noreferrer" className="btn-contact">Chat via WhatsApp</a>
-            </div>
-
-            <div className="contact-card">
-               <div className="icon-wrap purple"><MapPin size={24}/></div>
-               <h3>Sekretariat BEM</h3>
+               <div className="icon-wrap purple"><MapPin size={24} aria-hidden="true"/></div>
+               <h3>{t('publikasi.contactAddressTitle')}</h3>
                <p>
-                 {kontak.alamat.split('\n').filter(line => line.trim() !== '').map((line, i, arr) => (
+                 {alamat.split('\n').filter(line => line.trim() !== '').map((line, i, arr) => (
                    <React.Fragment key={i}>
                      {line}
                      {i < arr.length - 1 && <br/>}

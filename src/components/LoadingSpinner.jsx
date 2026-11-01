@@ -1,8 +1,10 @@
 import React from 'react';
 import logoPoltek from '../assets/logo-poltek.png'; // Pastikan path ini benar
 import InlineCss from './common/InlineCss';
+import { useI18n } from '../i18n/I18nProvider';
 
 const LoadingSpinner = () => {
+    const { t } = useI18n();
     const spinnerOverlayStyle = {
         position: 'fixed',
         top: 0,
@@ -13,18 +15,19 @@ const LoadingSpinner = () => {
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        zIndex: 9999,
+        // 999: di bawah Navbar (1000) supaya bilah navigasi tidak "berkedip" memutih setiap kali halaman dimuat
+        zIndex: 999,
     };
 
     const spinnerStyle = {
         width: '100px',
         height: '100px',
-        animation: 'pulse 1.5s infinite ease-in-out'
+        animation: 'lsPulse 1.5s infinite ease-in-out'
     };
 
-    // Menambahkan keyframes animasi ke dalam style tag
+    // Nama keyframes khusus: "pulse" dipakai juga oleh halaman lain dengan isi berbeda (yang terakhir dimuat menang)
     const keyframes = `
-        @keyframes pulse {
+        @keyframes lsPulse {
             0% {
                 transform: scale(0.95);
                 opacity: 0.7;
@@ -43,8 +46,8 @@ const LoadingSpinner = () => {
     return (
         <>
             <InlineCss css={keyframes} />
-            <div style={spinnerOverlayStyle}>
-                <img loading="lazy" decoding="async" src={logoPoltek} alt="Loading..." style={spinnerStyle} />
+            <div style={spinnerOverlayStyle} role="status" aria-live="polite" aria-label={t('misc.loadingPage')}>
+                <img decoding="async" src={logoPoltek} alt="" style={spinnerStyle} />
             </div>
         </>
     );

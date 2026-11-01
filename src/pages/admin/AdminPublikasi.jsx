@@ -36,6 +36,7 @@ import logo from "../../assets/logo-bempoltek.png"; // Pastikan path logo sesuai
 import { reportSnapshotError } from '../../utils/snapshotError';
 import { notify, confirmAsync } from '../../utils/notify';
 import InlineCss from '../../components/common/InlineCss';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { INLINE_CSS_1 } from './AdminPublikasi.styles';
 import { SendModal, SkeletonList, UniversalPreviewModal } from './AdminPublikasi.parts';
 
@@ -170,6 +171,427 @@ const toast = {
   loading: (message) => { notify.info(message); return 'loading'; },
 };
 
+// --- FUNGSI BERSAMA: KIRIM EMAIL NOTIFIKASI PERUBAHAN STATUS ---
+// Dipakai oleh tombol quick-action (Setujui/Tolak) MAUPUN oleh form Edit (dropdown "Status
+// Verifikasi") agar kedua jalur perubahan status SELALU konsisten mengirim notifikasi/alasan
+// ke penulis, bukan hanya salah satu jalur saja.
+const sendStatusChangeEmail = (newStatus, docData, rejectionReason, loadingToastId) => {
+  const statusLabel = newStatus === 'approved' ? 'DISETUJUI / TERBIT' : 'DITOLAK / REVISI';
+  const linkPublikasi = `${window.location.origin}/publikasi/${encodeURIComponent(docData.submission_id)}`;
+
+  const emailParams = {
+    to_name: docData.penulis?.[0]?.nama || 'Penulis',
+    to_email: docData.email_kontak,
+    judul_karya: docData.judul,
+    submission_id: docData.submission_id,
+    status_verifikasi: statusLabel,
+    status_besar: statusLabel,
+    pesan_tambahan: newStatus === 'rejected' ? `Catatan Admin: ${rejectionReason}` : 'Karya Anda kini dapat diakses oleh publik.',
+    link_publikasi: linkPublikasi
+  };
+
+  return emailjs.send('service_957o6ud', 'template_7v71409', emailParams, 'mR4WC1z6KwUPQI5hc')
+    .then(() => toast.success('Email notifikasi terkirim ke penulis', { id: loadingToastId }))
+    .catch((err) => { console.error(err); toast.error('Status oke, tapi gagal kirim email', { id: loadingToastId }); });
+};
+
+// --- SUB-COMPONENT: DETAIL MODAL (FULL EDIT & VIEW LENGKAP) ---
+// Sengaja di LUAR AdminPublikasi: dulu didefinisikan di dalamnya, sehingga setiap render induk (mis. snapshot baru dari
+// listener repository) membuat tipe komponen baru dan modal dipasang ulang: isian yang sedang diedit hilang tanpa peringatan.
+const DetailModal = ({ docData, onClose, metaOptions, onSendProof, onQuickStatus, onPrint, onPreview, onAskReason }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  
+  // State Form Utama
+  const [formData, setFormData] = useState({
+    judul: docData.judul || "",
+    abstrak: docData.abstrak || "",
+    jenis_karya: docData.jenis_karya || "",
+    prodi: docData.prodi || "",
+    tanggal_publikasi: docData.tanggal_publikasi || "",
+    bahasa: docData.bahasa || "Bahasa Indonesia",
+    email_kontak: docData.email_kontak || "",
+    no_wa: docData.no_wa || "", 
+    nama_konferensi: docData.nama_konferensi || "", 
+    penerbit: docData.penerbit || "", 
+    referensi: docData.referensi || "", 
+    status: docData.status || "pending",
+    kata_kunci_str: docData.kata_kunci ? docData.kata_kunci.join(", ") : ""
+  });
+
+  const [penulisList, setPenulisList] = useState(docData.penulis || []);
+  const [kontributorList, setKontributorList] = useState(docData.kontributor || []);
+
+  // Esc menutup modal detail. Dialog lain (alasan penolakan 5000, pratinjau 3000, konfirmasi) punya Esc sendiri atau
+  // menutup lewat tombolnya; di sini Esc diabaikan bila ada dialog di atas modal ini.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.cd-overlay') || document.querySelector('.modal-backdrop[style*="3000"]')) return;
+      onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handlePenulisChange = (idx, field, val) => { const list = [...penulisList]; list[idx][field] = val; setPenulisList(list); };
+  const addPenulis = () => setPenulisList([...penulisList, { nama: "", nim: "", peran: "Anggota" }]);
+  const removePenulis = (idx) => { const list = [...penulisList]; list.splice(idx, 1); setPenulisList(list); };
+
+  const handleKontributorChange = (idx, field, val) => { const list = [...kontributorList]; list[idx][field] = val; setKontributorList(list); };
+  const addKontributor = () => setKontributorList([...kontributorList, { nama: "", peran: "Pembimbing 2" }]);
+  const removeKontributor = (idx) => { const list = [...kontributorList]; list.splice(idx, 1); setKontributorList(list); };
+
+  const handleSave = async () => {
+    // Form edit ini juga punya dropdown "Status Verifikasi" yang bisa mengubah status
+    // approved/rejected. Supaya konsisten dengan tombol quick-action Setujui/Tolak (yang
+    // WAJIB minta alasan revisi & mengirim email notifikasi), jalur ini harus melakukan hal
+    // yang sama ketika status benar-benar berubah lewat form edit.
+    const statusChanged = formData.status !== docData.status;
+    let rejectionReason = docData.rejection_reason || "";
+
+    if (statusChanged && formData.status === 'rejected') {
+        const reason = await onAskReason(docData.rejection_reason || "");
+        if (reason === null) return; // Admin batal
+        rejectionReason = reason;
+    }
+
+    const loadingToast = toast.loading('Menyimpan perubahan...');
+    try {
+      const keywordString = formData.kata_kunci_str || "";
+      const dataToSave = {
+          ...formData,
+          penulis: penulisList,
+          kontributor: kontributorList,
+          updated_at: new Date()
+      };
+      dataToSave.kata_kunci = keywordString.split(',').map(k => k.trim()).filter(k => k !== "");
+      delete dataToSave.kata_kunci_str;
+
+      // Samakan efek samping status dengan jalur quick-action: approved membersihkan
+      // alasan revisi lama, rejected menyimpan alasan revisi yang baru saja diminta.
+      if (statusChanged && formData.status === 'approved') dataToSave.rejection_reason = "";
+      if (statusChanged && formData.status === 'rejected') dataToSave.rejection_reason = rejectionReason;
+
+      await updateDoc(doc(db, "repository", docData.id), dataToSave);
+      // PERBAIKAN KEAMANAN KRITIS (2026-07-30): sinkronkan mirror publik non-PII setelah edit tersimpan.
+      await syncPublicMirror(docData.id, { ...docData, ...dataToSave });
+      await logActivity(`Mengedit data publikasi karya ilmiah: "${dataToSave.judul}"${statusChanged ? ` (status diubah menjadi ${formData.status})` : ''}`);
+      setIsEditing(false);
+      toast.success("Data berhasil diperbarui!", { id: loadingToast });
+
+      // Kirim notifikasi email jika status berubah menjadi approved/rejected — menyamakan
+      // perilaku dengan tombol quick-action agar penulis selalu diberi tahu.
+      if (statusChanged && (formData.status === 'approved' || formData.status === 'rejected')) {
+          sendStatusChangeEmail(formData.status, { ...docData, ...dataToSave }, rejectionReason);
+      }
+    } catch (error) {
+      toast.error("Gagal menyimpan: " + error.message, { id: loadingToast });
+    }
+  };
+
+  const handleDelete = async () => {
+    if(!await confirmAsync("PERINGATAN KERAS: Data akan dihapus permanen. Lanjutkan?")) return;
+    
+    const loadingToast = toast.loading('Menghapus data...');
+    try {
+       await deleteDoc(doc(db, "repository", docData.id));
+       // PERBAIKAN KEAMANAN KRITIS (2026-07-30): hapus juga mirror publiknya jika ada.
+       await deleteDoc(doc(db, "repository_public", docData.id)).catch(() => {});
+       await logActivity(`Menghapus publikasi karya ilmiah: "${docData.judul}"`);
+       onClose();
+       toast.success("Dokumen berhasil dihapus", { id: loadingToast });
+    } catch (err) { 
+       toast.error("Gagal menghapus: " + err.message, { id: loadingToast });
+    }
+ };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-panel" onClick={e => e.stopPropagation()}>
+        
+        {/* HEAD */}
+        <div className="modal-head">
+          <div className="head-left">
+             {isEditing ? <span className="badge-mode">Mode Edit</span> : <span className={`status-badge-lg ${docData.status}`}>{STATUS_LABEL[docData.status] || docData.status}</span>}
+             <div>
+                 <h3 className="trunc-title">Detail Dokumen</h3>
+                 <div style={{fontSize:'0.8rem', color:'#64748b', fontFamily:'monospace'}}>ID: {docData.submission_id}</div>
+             </div>
+          </div>
+          <div className="head-actions">
+             {!isEditing && docData.status === 'approved' && (
+               <button onClick={() => onPrint(docData)} className="btn-icon-head print" title="Cetak Bukti" aria-label="Cetak bukti">
+                  <Printer size={18}/>
+               </button>
+             )}
+             <button onClick={() => setIsEditing(!isEditing)} className={`btn-icon-head ${isEditing ? 'cancel' : ''}`} title={isEditing ? "Batal" : "Edit"} aria-label={isEditing ? "Batalkan penyuntingan" : "Sunting karya"}>
+                {isEditing ? <X size={20}/> : <Edit size={20}/>}
+             </button>
+             <button aria-label="Tutup" onClick={onClose} className="btn-close-modal"><X size={24}/></button>
+          </div>
+        </div>
+        
+        {/* BODY */}
+        <div className="modal-scroll">
+          {isEditing ? (
+            // MODE EDIT
+            <div className="edit-form-wrapper">
+               <div className="edit-section">
+                  <h4>Informasi Dasar</h4>
+                  <div className="form-group">
+                     <label>Judul Karya</label>
+                     <textarea className="input-text area-sm" value={formData.judul} onChange={e => setFormData({...formData, judul: e.target.value})} />
+                  </div>
+                  <div className="form-row">
+                     <div className="form-group">
+                      <label>Jenis Karya</label>
+                      <select 
+                         className="input-select" 
+                         value={formData.jenis_karya} 
+                         onChange={e => setFormData({...formData, jenis_karya: e.target.value})}
+                      >
+                         <option value="" disabled>-- Pilih Jenis Karya --</option>
+                         
+                         {/* Logika: Jika data lama tidak ada di list */}
+                         {formData.jenis_karya && !metaOptions.jenis_karya_list?.includes(formData.jenis_karya) && (
+                            <option value={formData.jenis_karya}>{formData.jenis_karya} (Data Lama/Custom)</option>
+                         )}
+
+                         {/* Mapping dari Database */}
+                         {metaOptions.jenis_karya_list?.map((item, idx) => (
+                            <option key={idx} value={item}>{item}</option>
+                         ))}
+                      </select>
+                     </div>
+                     <div className="form-group">
+                      <label>Prodi</label>
+                      <select 
+                         className="input-select" 
+                         value={formData.prodi} 
+                         onChange={e => setFormData({...formData, prodi: e.target.value})}
+                      >
+                         <option value="" disabled>-- Pilih Prodi --</option>
+
+                         {formData.prodi && !metaOptions.prodi_list?.includes(formData.prodi) && (
+                            <option value={formData.prodi}>{formData.prodi} (Data Lama)</option>
+                         )}
+
+                         {metaOptions.prodi_list?.map((item, idx) => (
+                            <option key={idx} value={item}>{item}</option>
+                         ))}
+                      </select>
+                     </div>
+                  </div>
+                  <div className="form-row">
+                      <div className="form-group"><label>Tanggal Publikasi</label><input type="date" className="input-text" value={formData.tanggal_publikasi} onChange={e => setFormData({...formData, tanggal_publikasi: e.target.value})}/></div>
+                      <div className="form-group"><label>Status Verifikasi</label><select className="input-select" value={formData.status} onChange={e => setFormData({...formData, status: e.target.value})}><option value="pending">Menunggu</option><option value="approved">Diterima</option><option value="rejected">Ditolak</option></select></div>
+                  </div>
+               </div>
+               
+               <div className="edit-section">
+                  <h4>Detail Publikasi & Kontak</h4>
+                  <div className="form-row">
+                      <div className="form-group">
+                          <label>Nama Konferensi / Jurnal</label>
+                          <input maxLength={300} type="text" className="input-text" placeholder="Misal: Prosiding Seminar Nasional..." value={formData.nama_konferensi} onChange={e => setFormData({...formData, nama_konferensi: e.target.value})} />
+                      </div>
+                      <div className="form-group">
+                          <label>Penerbit / Penyelenggara</label>
+                          <input maxLength={300} type="text" className="input-text" placeholder="Misal: Poltek Nuklir" value={formData.penerbit} onChange={e => setFormData({...formData, penerbit: e.target.value})} />
+                      </div>
+                  </div>
+                  <div className="form-row">
+                      <div className="form-group">
+                          <label>Email Kontak</label>
+                          <input maxLength={254} type="email" className="input-text" value={formData.email_kontak} onChange={e => setFormData({...formData, email_kontak: e.target.value})} />
+                      </div>
+                      <div className="form-group">
+                          <label>No. WhatsApp</label>
+                          <input maxLength={300} type="text" className="input-text" value={formData.no_wa} onChange={e => setFormData({...formData, no_wa: e.target.value})} />
+                      </div>
+                  </div>
+               </div>
+
+               <div className="edit-section">
+                  <div className="sec-head"><h4>Tim Penulis (Mahasiswa)</h4> <button onClick={addPenulis} className="btn-mini-add"><Plus size={14}/> Tambah</button></div>
+                  {penulisList.map((p, i) => (
+                      <div key={i} className="dynamic-row">
+                          <input maxLength={300} className="input-text grow" value={p.nama} onChange={e => handlePenulisChange(i, 'nama', e.target.value)} placeholder="Nama"/>
+                          <input maxLength={300} className="input-text w-sm" value={p.nim} onChange={e => handlePenulisChange(i, 'nim', e.target.value)} placeholder="NIM"/>
+                          <input maxLength={300} className="input-text w-md" value={p.peran} onChange={e => handlePenulisChange(i, 'peran', e.target.value)} placeholder="Peran"/>
+                          <button aria-label="Hapus" onClick={() => removePenulis(i)} className="btn-mini-del"><X size={16}/></button>
+                      </div>
+                  ))}
+               </div>
+
+               <div className="edit-section">
+                  <div className="sec-head"><h4>Kontributor / Pembimbing</h4> <button onClick={addKontributor} className="btn-mini-add"><Plus size={14}/> Tambah</button></div>
+                  {kontributorList.map((p, i) => (
+                      <div key={i} className="dynamic-row">
+                          <input maxLength={300} className="input-text grow" value={p.nama} onChange={e => handleKontributorChange(i, 'nama', e.target.value)} placeholder="Nama Dosen"/>
+                          <select className="input-select w-md" value={p.peran} onChange={e => handleKontributorChange(i, 'peran', e.target.value)}>
+                              <option>Pembimbing 1</option><option>Pembimbing 2</option>
+                          </select>
+                          <button aria-label="Hapus" onClick={() => removeKontributor(i)} className="btn-mini-del"><X size={16}/></button>
+                      </div>
+                  ))}
+               </div>
+
+               <div className="edit-section">
+                  <h4>Isi Naskah</h4>
+                  <div className="form-group"><label>Abstrak</label><textarea className="input-text area-lg" value={formData.abstrak} onChange={e => setFormData({...formData, abstrak: e.target.value})} /></div>
+                  <div className="form-group"><label>Kata Kunci</label><input maxLength={300} type="text" className="input-text" value={formData.kata_kunci_str} onChange={e => setFormData({...formData, kata_kunci_str: e.target.value})} /></div>
+                  <div className="form-group"><label>Referensi / Pustaka</label><textarea className="input-text area-sm" value={formData.referensi} onChange={e => setFormData({...formData, referensi: e.target.value})} placeholder="Daftar pustaka..." /></div>
+               </div>
+               
+               <div className="modal-footer-edit">
+                  <button onClick={handleSave} className="btn-act save full"><Save size={18}/> Simpan Perubahan</button>
+               </div>
+            </div>
+          ) : (
+            // MODE VIEW
+            <>
+              <h2 className="modal-title">{docData.judul}</h2>
+              {docData.judul_en && <p style={{marginTop: '-15px', color: '#64748b', fontStyle: 'italic'}}>{docData.judul_en}</p>}
+              
+              <div className="view-grid">
+                 <div className="view-box full">
+                    <label><Users size={14}/> Penulis & Tim</label>
+                    <div className="list-stack">
+                        {docData.penulis?.map((p, i) => (
+                           <div key={i}>
+                             {p.nama} <span className="sub-txt">({p.nim}) — <span style={{color:'#3b82f6'}}>{p.peran}</span></span>
+                           </div>
+                        ))}
+                        {docData.kontributor?.map((k, i) => (
+                           <div key={`dosen-${i}`} style={{marginTop:'4px', borderTop:'1px dashed #e2e8f0', paddingTop:'4px'}}>
+                              {k.nama} <span className="sub-txt">({k.peran})</span>
+                           </div>
+                        ))}
+                    </div>
+                 </div>
+
+                 <div className="view-box"><label>Bidang Keilmuan</label><p>{docData.bidang}</p></div>
+                 <div className="view-box"><label>Jenis Karya</label><p>{docData.jenis_karya}</p></div>
+                 <div className="view-box"><label>Visibilitas Akses</label><p>{docData.visibilitas || 'Open Access'}</p></div>
+                 <div className="view-box"><label>Bahasa</label><p>{docData.bahasa}</p></div>
+                 
+                 <div className="view-box full" style={{background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius:'6px', padding:'10px'}}>
+                    <label style={{color:'#1e40af'}}><Phone size={14}/> Informasi Kontak Uploader</label>
+                    <div style={{display:'flex', gap:'20px', flexWrap:'wrap'}}>
+                        <div>
+                           <span className="sub-txt">Email:</span> <br/>
+                           <strong style={{color:'#1e293b'}}>{docData.email_kontak || '-'}</strong>
+                        </div>
+                        <div>
+                           <span className="sub-txt">WhatsApp:</span> <br/>
+                           <strong style={{color:'#1e293b'}}>{docData.no_wa || '-'}</strong>
+                        </div>
+                    </div>
+                 </div>
+
+                 {(docData.doi || docData.dataset_link || docData.pendanaan) && (
+                     <div className="view-box full">
+                        <label><Globe size={14}/> Meta Tambahan (Eksternal)</label>
+                        {docData.doi && <div><span className="sub-txt">Link Asli / DOI:</span> <a href={safeHref(docData.doi)} target="_blank" rel="noreferrer">{docData.doi}</a></div>}
+                        {docData.dataset_link && <div><span className="sub-txt">Dataset / Source Code:</span> <a href={safeHref(docData.dataset_link)} target="_blank" rel="noreferrer">Buka Link</a></div>}
+                        {docData.pendanaan && <div><span className="sub-txt">Pendanaan:</span> {docData.pendanaan}</div>}
+                     </div>
+                 )}
+              </div>
+
+              <div className="view-section">
+                 <label>Abstrak</label>
+                 <div className="abstract-view">{docData.abstrak}</div>
+                 {docData.abstrak_en && (
+                    <div className="abstract-view" style={{marginTop: '10px', fontStyle: 'italic'}}>{docData.abstrak_en}</div>
+                 )}
+                 {docData.kata_kunci && docData.kata_kunci.length > 0 && (
+                     <div style={{marginTop:'10px', fontSize:'0.85rem', color:'#64748b'}}>
+                         <strong>Kata Kunci:</strong> {docData.kata_kunci.join(", ")}
+                     </div>
+                 )}
+              </div>
+
+              {docData.referensi && (
+                  <div className="view-section">
+                     <label>Referensi / Daftar Pustaka</label>
+                     <div className="abstract-view" style={{fontSize:'0.85rem', whiteSpace: 'pre-line'}}>
+                         {docData.referensi}
+                     </div>
+                  </div>
+              )}
+
+              <div className="view-section">
+                 <label>File & Lampiran</label>
+                 <div className="file-actions-row" style={{flexWrap: 'wrap'}}>
+                     {/* NASKAH UTAMA */}
+                     {docData.file_view_url && (
+                         <button onClick={() => onPreview({url: docData.file_view_url, title: "Pratinjau Naskah Utama"})} className="btn-file-view primary">
+                             <Eye size={18}/> Cek Naskah (PDF)
+                         </button>
+                     )}
+                     
+                     {/* BUKTI PLAGIASI */}
+                     {docData.plagiasi_url ? (
+                         <button onClick={() => onPreview({url: docData.plagiasi_url, title: "Pratinjau Bukti Plagiasi"})} className="btn-file-view" style={{background:'#fffbeb', color:'#d97706', border:'1px solid #fcd34d'}}>
+                             <ShieldCheck size={18}/> Cek Plagiasi
+                         </button>
+                     ) : (
+                         <span style={{fontSize: '0.8rem', color: '#ef4444', display: 'flex', alignItems: 'center'}}>*Tidak ada plagiasi</span>
+                     )}
+
+                     {/* COVER GAMBAR */}
+                     {docData.cover_url && (
+                         <button onClick={() => onPreview({url: docData.cover_url, title: "Pratinjau Cover Publikasi"})} className="btn-file-view secondary">
+                             <ImageIcon size={18}/> Lihat Cover
+                         </button>
+                     )}
+                 </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* FOOTER ACTIONS (VIEW MODE) */}
+        {!isEditing && (
+            <div className="modal-footer">
+               {docData.status === 'pending' && (
+                  <>
+                     <button 
+                         onClick={() => onQuickStatus(docData.id, 'rejected', docData)} 
+                         className="btn-act reject"
+                      >
+                         <XCircle size={18}/> Tolak
+                      </button>
+                     <button onClick={() => onQuickStatus(docData.id, 'approved', docData)} className="btn-act approve"><CheckCircle2 size={18}/> Setujui</button>
+                  </>
+               )}
+               {docData.status === 'approved' && (
+                   <>
+                      {/* Tombol Kirim Bukti Baru (FIXED) */}
+                      <button onClick={() => onSendProof(docData)} className="btn-act" style={{background:'#0f172a', color:'white'}}>
+                         <Send size={18}/> Kirim Bukti (PDF)
+                      </button>
+
+                      {/* PERBAIKAN (audit menyeluruh 2026-07-30): sertakan docData spt tombol Setujui/Tolak agar konsisten (sebelumnya hilang) */}
+                      <button onClick={() => onQuickStatus(docData.id, 'pending', docData)} className="btn-act warning"><RotateCcw size={18}/> Tarik (Unpublish)</button>
+                   </>
+               )}
+               {docData.status === 'rejected' && (
+                  <button onClick={() => onQuickStatus(docData.id, 'pending', docData)} className="btn-act neutral"><RotateCcw size={18}/> Pulihkan</button>
+               )}
+               <button onClick={handleDelete} className="btn-act delete"><Trash2 size={18}/> Hapus</button>
+            </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Label status berbahasa Indonesia (nilai di basis data tetap pending/approved/rejected).
+const STATUS_LABEL = { pending: 'Menunggu', approved: 'Diterima', rejected: 'Ditolak' };
+
 // --- KOMPONEN UTAMA ---
 const AdminPublikasi = () => {
   const navigate = useNavigate();
@@ -259,7 +681,11 @@ const AdminPublikasi = () => {
             // Jangan bandingkan jika salah satu sudah ditandai (opsional, tapi biar akurat kita cek semua)
             
             // Cek Kemiripan Judul
-            const similarity = getSimilarity(docA.judul, docB.judul);
+            // Judul kosong/hilang tidak boleh membuat halaman galat (.length pada undefined) maupun dianggap kembar.
+            const judulA = (docA.judul || "").trim();
+            const judulB = (docB.judul || "").trim();
+            if (!judulA || !judulB) continue;
+            const similarity = getSimilarity(judulA, judulB);
             
             if (similarity >= threshold) {
                 ids.add(docA.id);
@@ -322,28 +748,20 @@ const AdminPublikasi = () => {
     document.querySelector('.content-list')?.scrollTo(0, 0); 
   };
 
-  // --- FUNGSI BERSAMA: KIRIM EMAIL NOTIFIKASI PERUBAHAN STATUS ---
-  // Dipakai oleh tombol quick-action (Setujui/Tolak) MAUPUN oleh form Edit (dropdown "Status
-  // Verifikasi") agar kedua jalur perubahan status SELALU konsisten mengirim notifikasi/alasan
-  // ke penulis, bukan hanya salah satu jalur saja.
-  const sendStatusChangeEmail = (newStatus, docData, rejectionReason, loadingToastId) => {
-    const statusLabel = newStatus === 'approved' ? 'DISETUJUI / TERBIT' : 'DITOLAK / REVISI';
-    const linkPublikasi = `${window.location.origin}/publikasi/${encodeURIComponent(docData.submission_id)}`;
-
-    const emailParams = {
-      to_name: docData.penulis?.[0]?.nama || 'Penulis',
-      to_email: docData.email_kontak,
-      judul_karya: docData.judul,
-      submission_id: docData.submission_id,
-      status_verifikasi: statusLabel,
-      status_besar: statusLabel,
-      pesan_tambahan: newStatus === 'rejected' ? `Catatan Admin: ${rejectionReason}` : 'Karya Anda kini dapat diakses oleh publik.',
-      link_publikasi: linkPublikasi
-    };
-
-    return emailjs.send('service_957o6ud', 'template_7v71409', emailParams, 'mR4WC1z6KwUPQI5hc')
-      .then(() => toast.success('Email notifikasi terkirim ke penulis', { id: loadingToastId }))
-      .catch((err) => { console.error(err); toast.error('Status oke, tapi gagal kirim email', { id: loadingToastId }); });
+  // Dialog alasan penolakan (pengganti window.prompt, yang tidak sesuai kebijakan CSP/UI aplikasi).
+  // askReason(awal) -> Promise<string | null>: teks alasan (tidak kosong) atau null bila dibatalkan.
+  const [reasonAsk, setReasonAsk] = useState(null); // { text, error, resolve }
+  const askReason = (initialText) => new Promise((resolve) => {
+    setReasonAsk({ text: initialText || "", error: "", resolve });
+  });
+  const closeReasonAsk = (value) => {
+    if (reasonAsk) reasonAsk.resolve(value);
+    setReasonAsk(null);
+  };
+  const confirmReasonAsk = () => {
+    const text = (reasonAsk?.text || "").trim();
+    if (!text) { setReasonAsk((prev) => ({ ...prev, error: "Alasan penolakan tidak boleh kosong." })); return; }
+    closeReasonAsk(text);
   };
 
   // 3. Actions Global
@@ -353,9 +771,8 @@ const AdminPublikasi = () => {
 
     // JIKA ADMIN MENOLAK, MINTA ALASAN REVISI
     if (newStatus === 'rejected') {
-        const reason = window.prompt("Masukkan catatan revisi untuk penulis (Wajib):", "Format abstrak salah dan tidak ada bukti plagiasi.");
-        if (reason === null) return; // Admin klik cancel di prompt
-        if (reason.trim() === "") return notify("Alasan penolakan tidak boleh kosong!");
+        const reason = await askReason("");
+        if (reason === null) return; // Admin membatalkan dialog
         rejectionReason = reason;
     } else {
         if (!await confirmAsync(confirmMsg)) return;
@@ -395,10 +812,20 @@ const AdminPublikasi = () => {
 
    const executeSend = async () => {
     if (!sendingDoc) return;
-    
+    if (!sendingDoc.email_kontak) {
+       toast.error("Karya ini tidak memiliki email kontak, bukti tidak dapat dikirim. Isi email lewat tombol Edit terlebih dulu.");
+       return;
+    }
+
     setIsSendingProcess(true);
     const loadingToast = toast.loading('Sedang generate PDF & kirim email...');
 
+    try {
+    // Dibangun di dalam try: created_at yang bukan Timestamp Firestore (mis. data lama) dulu melempar galat di luar try,
+    // sehingga tombol kirim terkunci "memproses" selamanya.
+    const createdAtDate = typeof sendingDoc.created_at?.toDate === 'function'
+       ? sendingDoc.created_at.toDate()
+       : (sendingDoc.created_at ? new Date(sendingDoc.created_at) : null);
     const payload = {
        secret_key: PUBLIKASI_GAS_API_KEY,
        submission_id: sendingDoc.submission_id,
@@ -407,12 +834,11 @@ const AdminPublikasi = () => {
        prodi: sendingDoc.prodi,
        penulis_nama: sendingDoc.penulis?.[0]?.nama || '-',
        penulis_nim: sendingDoc.penulis?.[0]?.nim || '-',
-       tanggal_publikasi: sendingDoc.created_at?.toDate().toLocaleDateString('id-ID'),
+       tanggal_publikasi: createdAtDate && !isNaN(createdAtDate.getTime()) ? createdAtDate.toLocaleDateString('id-ID') : '-',
        email_tujuan: sendingDoc.email_kontak,
-       link_publikasi: `${window.location.origin}/publikasi/${sendingDoc.submission_id}`
+       link_publikasi: `${window.location.origin}/publikasi/${encodeURIComponent(sendingDoc.submission_id)}`
     };
 
-    try {
        const res = await fetch(PUBLIKASI_GAS_URL, {
           method: "POST",
           body: JSON.stringify(payload)
@@ -444,391 +870,6 @@ const AdminPublikasi = () => {
     }, 800);
   };
 
-  // --- SUB-COMPONENT: DETAIL MODAL (FULL EDIT & VIEW LENGKAP) ---
-  // (Tetap di dalam agar bisa akses fungsi handleQuickStatus dll dengan mudah)
-  const DetailModal = ({ docData, onClose, metaOptions, onSendProof }) => {
-    const [isEditing, setIsEditing] = useState(false);
-    
-    // State Form Utama
-    const [formData, setFormData] = useState({
-      judul: docData.judul || "",
-      abstrak: docData.abstrak || "",
-      jenis_karya: docData.jenis_karya || "",
-      prodi: docData.prodi || "",
-      tanggal_publikasi: docData.tanggal_publikasi || "",
-      bahasa: docData.bahasa || "Bahasa Indonesia",
-      email_kontak: docData.email_kontak || "",
-      no_wa: docData.no_wa || "", 
-      nama_konferensi: docData.nama_konferensi || "", 
-      penerbit: docData.penerbit || "", 
-      referensi: docData.referensi || "", 
-      status: docData.status || "pending",
-      kata_kunci_str: docData.kata_kunci ? docData.kata_kunci.join(", ") : ""
-    });
-
-    const [penulisList, setPenulisList] = useState(docData.penulis || []);
-    const [kontributorList, setKontributorList] = useState(docData.kontributor || []);
-
-    const handlePenulisChange = (idx, field, val) => { const list = [...penulisList]; list[idx][field] = val; setPenulisList(list); };
-    const addPenulis = () => setPenulisList([...penulisList, { nama: "", nim: "", peran: "Anggota" }]);
-    const removePenulis = (idx) => { const list = [...penulisList]; list.splice(idx, 1); setPenulisList(list); };
-
-    const handleKontributorChange = (idx, field, val) => { const list = [...kontributorList]; list[idx][field] = val; setKontributorList(list); };
-    const addKontributor = () => setKontributorList([...kontributorList, { nama: "", peran: "Pembimbing 2" }]);
-    const removeKontributor = (idx) => { const list = [...kontributorList]; list.splice(idx, 1); setKontributorList(list); };
-
-    const handleSave = async () => {
-      // Form edit ini juga punya dropdown "Status Verifikasi" yang bisa mengubah status
-      // approved/rejected. Supaya konsisten dengan tombol quick-action Setujui/Tolak (yang
-      // WAJIB minta alasan revisi & mengirim email notifikasi), jalur ini harus melakukan hal
-      // yang sama ketika status benar-benar berubah lewat form edit.
-      const statusChanged = formData.status !== docData.status;
-      let rejectionReason = docData.rejection_reason || "";
-
-      if (statusChanged && formData.status === 'rejected') {
-          const reason = window.prompt(
-              "Masukkan catatan revisi untuk penulis (Wajib):",
-              docData.rejection_reason || "Format abstrak salah dan tidak ada bukti plagiasi."
-          );
-          if (reason === null) return; // Admin batal
-          if (reason.trim() === "") return notify("Alasan penolakan tidak boleh kosong!");
-          rejectionReason = reason;
-      }
-
-      const loadingToast = toast.loading('Menyimpan perubahan...');
-      try {
-        const keywordString = formData.kata_kunci_str || "";
-        const dataToSave = {
-            ...formData,
-            penulis: penulisList,
-            kontributor: kontributorList,
-            updated_at: new Date()
-        };
-        dataToSave.kata_kunci = keywordString.split(',').map(k => k.trim()).filter(k => k !== "");
-        delete dataToSave.kata_kunci_str;
-
-        // Samakan efek samping status dengan jalur quick-action: approved membersihkan
-        // alasan revisi lama, rejected menyimpan alasan revisi yang baru saja diminta.
-        if (statusChanged && formData.status === 'approved') dataToSave.rejection_reason = "";
-        if (statusChanged && formData.status === 'rejected') dataToSave.rejection_reason = rejectionReason;
-
-        await updateDoc(doc(db, "repository", docData.id), dataToSave);
-        // PERBAIKAN KEAMANAN KRITIS (2026-07-30): sinkronkan mirror publik non-PII setelah edit tersimpan.
-        await syncPublicMirror(docData.id, { ...docData, ...dataToSave });
-        await logActivity(`Mengedit data publikasi karya ilmiah: "${dataToSave.judul}"${statusChanged ? ` (status diubah menjadi ${formData.status})` : ''}`);
-        setIsEditing(false);
-        toast.success("Data berhasil diperbarui!", { id: loadingToast });
-
-        // Kirim notifikasi email jika status berubah menjadi approved/rejected — menyamakan
-        // perilaku dengan tombol quick-action agar penulis selalu diberi tahu.
-        if (statusChanged && (formData.status === 'approved' || formData.status === 'rejected')) {
-            sendStatusChangeEmail(formData.status, { ...docData, ...dataToSave }, rejectionReason);
-        }
-      } catch (error) {
-        toast.error("Gagal menyimpan: " + error.message, { id: loadingToast });
-      }
-    };
-
-    const handleDelete = async () => {
-      if(!await confirmAsync("PERINGATAN KERAS: Data akan dihapus permanen. Lanjutkan?")) return;
-      
-      const loadingToast = toast.loading('Menghapus data...');
-      try {
-         await deleteDoc(doc(db, "repository", docData.id));
-         // PERBAIKAN KEAMANAN KRITIS (2026-07-30): hapus juga mirror publiknya jika ada.
-         await deleteDoc(doc(db, "repository_public", docData.id)).catch(() => {});
-         await logActivity(`Menghapus publikasi karya ilmiah: "${docData.judul}"`);
-         onClose();
-         toast.success("Dokumen berhasil dihapus", { id: loadingToast });
-      } catch (err) { 
-         toast.error("Gagal menghapus: " + err.message, { id: loadingToast });
-      }
-   };
-
-    return (
-      <div className="modal-backdrop" onClick={onClose}>
-        <div className="modal-panel" onClick={e => e.stopPropagation()}>
-          
-          {/* HEAD */}
-          <div className="modal-head">
-            <div className="head-left">
-               {isEditing ? <span className="badge-mode">Mode Edit</span> : <span className={`status-badge-lg ${docData.status}`}>{docData.status}</span>}
-               <div>
-                   <h3 className="trunc-title">Detail Dokumen</h3>
-                   <div style={{fontSize:'0.8rem', color:'#64748b', fontFamily:'monospace'}}>ID: {docData.submission_id}</div>
-               </div>
-            </div>
-            <div className="head-actions">
-               {!isEditing && docData.status === 'approved' && (
-                 <button onClick={() => handlePrintBukti(docData)} className="btn-icon-head print" title="Cetak Bukti">
-                    <Printer size={18}/>
-                 </button>
-               )}
-               <button onClick={() => setIsEditing(!isEditing)} className={`btn-icon-head ${isEditing ? 'cancel' : ''}`} title={isEditing ? "Batal" : "Edit"}>
-                  {isEditing ? <X size={20}/> : <Edit size={20}/>}
-               </button>
-               <button aria-label="Tutup" onClick={onClose} className="btn-close-modal"><X size={24}/></button>
-            </div>
-          </div>
-          
-          {/* BODY */}
-          <div className="modal-scroll">
-            {isEditing ? (
-              // MODE EDIT
-              <div className="edit-form-wrapper">
-                 <div className="edit-section">
-                    <h4>Informasi Dasar</h4>
-                    <div className="form-group">
-                       <label>Judul Karya</label>
-                       <textarea className="input-text area-sm" value={formData.judul} onChange={e => setFormData({...formData, judul: e.target.value})} />
-                    </div>
-                    <div className="form-row">
-                       <div className="form-group">
-                        <label>Jenis Karya</label>
-                        <select 
-                           className="input-select" 
-                           value={formData.jenis_karya} 
-                           onChange={e => setFormData({...formData, jenis_karya: e.target.value})}
-                        >
-                           <option value="" disabled>-- Pilih Jenis Karya --</option>
-                           
-                           {/* Logika: Jika data lama tidak ada di list */}
-                           {formData.jenis_karya && !metaOptions.jenis_karya_list?.includes(formData.jenis_karya) && (
-                              <option value={formData.jenis_karya}>{formData.jenis_karya} (Data Lama/Custom)</option>
-                           )}
-
-                           {/* Mapping dari Database */}
-                           {metaOptions.jenis_karya_list?.map((item, idx) => (
-                              <option key={idx} value={item}>{item}</option>
-                           ))}
-                        </select>
-                       </div>
-                       <div className="form-group">
-                        <label>Prodi</label>
-                        <select 
-                           className="input-select" 
-                           value={formData.prodi} 
-                           onChange={e => setFormData({...formData, prodi: e.target.value})}
-                        >
-                           <option value="" disabled>-- Pilih Prodi --</option>
-
-                           {formData.prodi && !metaOptions.prodi_list?.includes(formData.prodi) && (
-                              <option value={formData.prodi}>{formData.prodi} (Data Lama)</option>
-                           )}
-
-                           {metaOptions.prodi_list?.map((item, idx) => (
-                              <option key={idx} value={item}>{item}</option>
-                           ))}
-                        </select>
-                       </div>
-                    </div>
-                    <div className="form-row">
-                        <div className="form-group"><label>Tanggal Publikasi</label><input type="date" className="input-text" value={formData.tanggal_publikasi} onChange={e => setFormData({...formData, tanggal_publikasi: e.target.value})}/></div>
-                        <div className="form-group"><label>Status Verifikasi</label><select className="input-select" value={formData.status} onChange={e => setFormData({...formData, status: e.target.value})}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div>
-                    </div>
-                 </div>
-                 
-                 <div className="edit-section">
-                    <h4>Detail Publikasi & Kontak</h4>
-                    <div className="form-row">
-                        <div className="form-group">
-                            <label>Nama Konferensi / Jurnal</label>
-                            <input maxLength={300} type="text" className="input-text" placeholder="Misal: Prosiding Seminar Nasional..." value={formData.nama_konferensi} onChange={e => setFormData({...formData, nama_konferensi: e.target.value})} />
-                        </div>
-                        <div className="form-group">
-                            <label>Penerbit / Penyelenggara</label>
-                            <input maxLength={300} type="text" className="input-text" placeholder="Misal: Poltek Nuklir" value={formData.penerbit} onChange={e => setFormData({...formData, penerbit: e.target.value})} />
-                        </div>
-                    </div>
-                    <div className="form-row">
-                        <div className="form-group">
-                            <label>Email Kontak</label>
-                            <input maxLength={254} type="email" className="input-text" value={formData.email_kontak} onChange={e => setFormData({...formData, email_kontak: e.target.value})} />
-                        </div>
-                        <div className="form-group">
-                            <label>No. WhatsApp</label>
-                            <input maxLength={300} type="text" className="input-text" value={formData.no_wa} onChange={e => setFormData({...formData, no_wa: e.target.value})} />
-                        </div>
-                    </div>
-                 </div>
-
-                 <div className="edit-section">
-                    <div className="sec-head"><h4>Tim Penulis (Mahasiswa)</h4> <button onClick={addPenulis} className="btn-mini-add"><Plus size={14}/> Add</button></div>
-                    {penulisList.map((p, i) => (
-                        <div key={i} className="dynamic-row">
-                            <input maxLength={300} className="input-text grow" value={p.nama} onChange={e => handlePenulisChange(i, 'nama', e.target.value)} placeholder="Nama"/>
-                            <input maxLength={300} className="input-text w-sm" value={p.nim} onChange={e => handlePenulisChange(i, 'nim', e.target.value)} placeholder="NIM"/>
-                            <input maxLength={300} className="input-text w-md" value={p.peran} onChange={e => handlePenulisChange(i, 'peran', e.target.value)} placeholder="Peran"/>
-                            <button aria-label="Hapus" onClick={() => removePenulis(i)} className="btn-mini-del"><X size={16}/></button>
-                        </div>
-                    ))}
-                 </div>
-
-                 <div className="edit-section">
-                    <div className="sec-head"><h4>Kontributor / Pembimbing</h4> <button onClick={addKontributor} className="btn-mini-add"><Plus size={14}/> Add</button></div>
-                    {kontributorList.map((p, i) => (
-                        <div key={i} className="dynamic-row">
-                            <input maxLength={300} className="input-text grow" value={p.nama} onChange={e => handleKontributorChange(i, 'nama', e.target.value)} placeholder="Nama Dosen"/>
-                            <select className="input-select w-md" value={p.peran} onChange={e => handleKontributorChange(i, 'peran', e.target.value)}>
-                                <option>Pembimbing 1</option><option>Pembimbing 2</option>
-                            </select>
-                            <button aria-label="Hapus" onClick={() => removeKontributor(i)} className="btn-mini-del"><X size={16}/></button>
-                        </div>
-                    ))}
-                 </div>
-
-                 <div className="edit-section">
-                    <h4>Isi Naskah</h4>
-                    <div className="form-group"><label>Abstrak</label><textarea className="input-text area-lg" value={formData.abstrak} onChange={e => setFormData({...formData, abstrak: e.target.value})} /></div>
-                    <div className="form-group"><label>Kata Kunci</label><input maxLength={300} type="text" className="input-text" value={formData.kata_kunci_str} onChange={e => setFormData({...formData, kata_kunci_str: e.target.value})} /></div>
-                    <div className="form-group"><label>Referensi / Pustaka</label><textarea className="input-text area-sm" value={formData.referensi} onChange={e => setFormData({...formData, referensi: e.target.value})} placeholder="Daftar pustaka..." /></div>
-                 </div>
-                 
-                 <div className="modal-footer-edit">
-                    <button onClick={handleSave} className="btn-act save full"><Save size={18}/> Simpan Perubahan</button>
-                 </div>
-              </div>
-            ) : (
-              // MODE VIEW
-              <>
-                <h2 className="modal-title">{docData.judul}</h2>
-                {docData.judul_en && <p style={{marginTop: '-15px', color: '#64748b', fontStyle: 'italic'}}>{docData.judul_en}</p>}
-                
-                <div className="view-grid">
-                   <div className="view-box full">
-                      <label><Users size={14}/> Penulis & Tim</label>
-                      <div className="list-stack">
-                          {docData.penulis?.map((p, i) => (
-                             <div key={i}>
-                               {p.nama} <span className="sub-txt">({p.nim}) — <span style={{color:'#3b82f6'}}>{p.peran}</span></span>
-                             </div>
-                          ))}
-                          {docData.kontributor?.map((k, i) => (
-                             <div key={`dosen-${i}`} style={{marginTop:'4px', borderTop:'1px dashed #e2e8f0', paddingTop:'4px'}}>
-                                {k.nama} <span className="sub-txt">({k.peran})</span>
-                             </div>
-                          ))}
-                      </div>
-                   </div>
-
-                   <div className="view-box"><label>Bidang Keilmuan</label><p>{docData.bidang}</p></div>
-                   <div className="view-box"><label>Jenis Karya</label><p>{docData.jenis_karya}</p></div>
-                   <div className="view-box"><label>Visibilitas Akses</label><p>{docData.visibilitas || 'Open Access'}</p></div>
-                   <div className="view-box"><label>Bahasa</label><p>{docData.bahasa}</p></div>
-                   
-                   <div className="view-box full" style={{background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius:'6px', padding:'10px'}}>
-                      <label style={{color:'#1e40af'}}><Phone size={14}/> Informasi Kontak Uploader</label>
-                      <div style={{display:'flex', gap:'20px', flexWrap:'wrap'}}>
-                          <div>
-                             <span className="sub-txt">Email:</span> <br/>
-                             <strong style={{color:'#1e293b'}}>{docData.email_kontak || '-'}</strong>
-                          </div>
-                          <div>
-                             <span className="sub-txt">WhatsApp:</span> <br/>
-                             <strong style={{color:'#1e293b'}}>{docData.no_wa || '-'}</strong>
-                          </div>
-                      </div>
-                   </div>
-
-                   {(docData.doi || docData.dataset_link || docData.pendanaan) && (
-                       <div className="view-box full">
-                          <label><Globe size={14}/> Meta Tambahan (Eksternal)</label>
-                          {docData.doi && <div><span className="sub-txt">Link Asli / DOI:</span> <a href={safeHref(docData.doi)} target="_blank" rel="noreferrer">{docData.doi}</a></div>}
-                          {docData.dataset_link && <div><span className="sub-txt">Dataset / Source Code:</span> <a href={safeHref(docData.dataset_link)} target="_blank" rel="noreferrer">Buka Link</a></div>}
-                          {docData.pendanaan && <div><span className="sub-txt">Pendanaan:</span> {docData.pendanaan}</div>}
-                       </div>
-                   )}
-                </div>
-
-                <div className="view-section">
-                   <label>Abstrak</label>
-                   <div className="abstract-view">{docData.abstrak}</div>
-                   {docData.abstrak_en && (
-                      <div className="abstract-view" style={{marginTop: '10px', fontStyle: 'italic'}}>{docData.abstrak_en}</div>
-                   )}
-                   {docData.kata_kunci && docData.kata_kunci.length > 0 && (
-                       <div style={{marginTop:'10px', fontSize:'0.85rem', color:'#64748b'}}>
-                           <strong>Kata Kunci:</strong> {docData.kata_kunci.join(", ")}
-                       </div>
-                   )}
-                </div>
-
-                {docData.referensi && (
-                    <div className="view-section">
-                       <label>Referensi / Daftar Pustaka</label>
-                       <div className="abstract-view" style={{fontSize:'0.85rem', whiteSpace: 'pre-line'}}>
-                           {docData.referensi}
-                       </div>
-                    </div>
-                )}
-
-                <div className="view-section">
-                   <label>File & Lampiran</label>
-                   <div className="file-actions-row" style={{flexWrap: 'wrap'}}>
-                       {/* NASKAH UTAMA */}
-                       {docData.file_view_url && (
-                           <button onClick={() => setPreviewData({url: docData.file_view_url, title: "Pratinjau Naskah Utama"})} className="btn-file-view primary">
-                               <Eye size={18}/> Cek Naskah (PDF)
-                           </button>
-                       )}
-                       
-                       {/* BUKTI PLAGIASI */}
-                       {docData.plagiasi_url ? (
-                           <button onClick={() => setPreviewData({url: docData.plagiasi_url, title: "Pratinjau Bukti Plagiasi"})} className="btn-file-view" style={{background:'#fffbeb', color:'#d97706', border:'1px solid #fcd34d'}}>
-                               <ShieldCheck size={18}/> Cek Plagiasi
-                           </button>
-                       ) : (
-                           <span style={{fontSize: '0.8rem', color: '#ef4444', display: 'flex', alignItems: 'center'}}>*Tidak ada plagiasi</span>
-                       )}
-
-                       {/* COVER GAMBAR */}
-                       {docData.cover_url && (
-                           <button onClick={() => setPreviewData({url: docData.cover_url, title: "Pratinjau Cover Publikasi"})} className="btn-file-view secondary">
-                               <ImageIcon size={18}/> Lihat Cover
-                           </button>
-                       )}
-                   </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* FOOTER ACTIONS (VIEW MODE) */}
-          {!isEditing && (
-              <div className="modal-footer">
-                 {docData.status === 'pending' && (
-                    <>
-                       <button 
-                           onClick={() => handleQuickStatus(docData.id, 'rejected', docData)} 
-                           className="btn-act reject"
-                        >
-                           <XCircle size={18}/> Tolak
-                        </button>
-                       <button onClick={() => handleQuickStatus(docData.id, 'approved', docData)} className="btn-act approve"><CheckCircle2 size={18}/> Setujui</button>
-                    </>
-                 )}
-                 {docData.status === 'approved' && (
-                     <>
-                        {/* Tombol Kirim Bukti Baru (FIXED) */}
-                        <button onClick={() => onSendProof(docData)} className="btn-act" style={{background:'#0f172a', color:'white'}}>
-                           <Send size={18}/> Kirim Bukti (PDF)
-                        </button>
-
-                        {/* PERBAIKAN (audit menyeluruh 2026-07-30): sertakan docData spt tombol Setujui/Tolak agar konsisten (sebelumnya hilang) */}
-                        <button onClick={() => handleQuickStatus(docData.id, 'pending', docData)} className="btn-act warning"><RotateCcw size={18}/> Tarik (Unpublish)</button>
-                     </>
-                 )}
-                 {docData.status === 'rejected' && (
-                    <button onClick={() => handleQuickStatus(docData.id, 'pending', docData)} className="btn-act neutral"><RotateCcw size={18}/> Pulihkan</button>
-                 )}
-                 <button onClick={handleDelete} className="btn-act delete"><Trash2 size={18}/> Hapus</button>
-              </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   if (!isMaster) return (
     <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:'60vh',gap:16,textAlign:'center',padding:24}}>
         <h2 style={{color:'#ef4444'}}>Akses Ditolak</h2>
@@ -847,8 +888,8 @@ const AdminPublikasi = () => {
                <p>Kelola, edit, verifikasi, dan cetak bukti publikasi mahasiswa.</p>
             </div>
             <div className="header-stats">
-               <div className="stat-item pending"><Clock size={16}/> <span>Pending: <strong>{stats.pending}</strong></span></div>
-               <div className="stat-item approved"><CheckCircle2 size={16}/> <span>Active: <strong>{stats.approved}</strong></span></div>
+               <div className="stat-item pending"><Clock size={16}/> <span>Menunggu: <strong>{stats.pending}</strong></span></div>
+               <div className="stat-item approved"><CheckCircle2 size={16}/> <span>Diterbitkan: <strong>{stats.approved}</strong></span></div>
             </div>
           </div>
 
@@ -912,7 +953,7 @@ const AdminPublikasi = () => {
             ) : filteredDocs.length === 0 ? (
                <div className="state-msg empty">
                      <BookOpen size={48} className="icon-empty"/>
-                     <h3>Tidak ada dokumen</h3>
+                     <h3>Tidak ada dokumen{searchTerm ? " yang cocok dengan pencarian" : ""}</h3>
                </div> 
             ) : (
                <>
@@ -926,15 +967,15 @@ const AdminPublikasi = () => {
                                              <span className="list-title">{doc.judul}</span>
                                              <span className="badge-id">ID: {doc.submission_id}</span>
                                        </div>
-                                       <span className={`status-pill-sm ${doc.status}`}>{doc.status}</span>
+                                       <span className={`status-pill-sm ${doc.status}`}>{STATUS_LABEL[doc.status] || doc.status}</span>
                                     </div>
                                     <div className="list-meta">
-                                       <span className="author">{doc.penulis?.[0]?.nama || "Tanpa Nama"}</span> &bull;
+                                       <span className="author">{doc.penulis?.[0]?.nama || "Tanpa nama"}</span> &bull;
                                        <span className="type">{doc.jenis_karya}</span> &bull; 
                                        <span className="date">{formatTanggalSafe(doc.created_at)}</span>
                                     </div>
                                     <div className="list-snippet">
-                                       {doc.abstrak ? doc.abstrak.substring(0, 140) + "..." : "Tidak ada abstrak."}
+                                       {doc.abstrak ? doc.abstrak.substring(0, 140) + (doc.abstrak.length > 140 ? "..." : "") : "Tidak ada abstrak."}
                                     </div>
                                  </div>
                                  <div className="list-actions">
@@ -944,12 +985,12 @@ const AdminPublikasi = () => {
                                        onClick={(e) => { e.stopPropagation(); openSendModal(doc); }}
                                        className="btn-mini" 
                                        style={{marginRight:'8px', color:'#16a34a', borderColor:'#16a34a'}}
-                                       title="Kirim Bukti PDF ke Email"
+                                       title="Kirim Bukti PDF ke Email" aria-label="Kirim bukti PDF ke email penulis"
                                        >
                                        <Send size={14}/> Bukti
                                        </button>
                                     )}
-                                    <button className="btn-mini">Kelola</button>
+                                    <button className="btn-mini" aria-label={`Kelola karya ${doc.judul || doc.submission_id || ''}`}>Kelola</button>
                                  </div>
                            </div>
                         ))}
@@ -968,7 +1009,7 @@ const AdminPublikasi = () => {
                                     onClick={() => handlePageChange(1)} 
                                     disabled={currentPage === 1}
                                     className="btn-page icon"
-                                    title="Awal"
+                                    title="Awal" aria-label="Halaman pertama"
                                  >
                                     <ChevronsLeft size={18}/>
                                  </button>
@@ -976,7 +1017,7 @@ const AdminPublikasi = () => {
                                     onClick={() => handlePageChange(currentPage - 1)} 
                                     disabled={currentPage === 1}
                                     className="btn-page icon"
-                                    title="Sebelumnya"
+                                    title="Sebelumnya" aria-label="Halaman sebelumnya"
                                  >
                                     <ChevronLeft size={18}/>
                                  </button>
@@ -1006,7 +1047,7 @@ const AdminPublikasi = () => {
                                     onClick={() => handlePageChange(currentPage + 1)} 
                                     disabled={currentPage === totalPages}
                                     className="btn-page icon"
-                                    title="Selanjutnya"
+                                    title="Selanjutnya" aria-label="Halaman berikutnya"
                                  >
                                     <ChevronRight size={18}/>
                                  </button>
@@ -1014,7 +1055,7 @@ const AdminPublikasi = () => {
                                     onClick={() => handlePageChange(totalPages)} 
                                     disabled={currentPage === totalPages}
                                     className="btn-page icon"
-                                    title="Akhir"
+                                    title="Akhir" aria-label="Halaman terakhir"
                                  >
                                     <ChevronsRight size={18}/>
                                  </button>
@@ -1032,9 +1073,42 @@ const AdminPublikasi = () => {
             docData={selectedDoc} 
             metaOptions={metaOptions} 
             onClose={() => setSelectedDoc(null)} 
-            onSendProof={openSendModal} // <--- FIXED: Panggil openSendModal (bukan handleSendProof)
+            onSendProof={openSendModal}
+            onQuickStatus={handleQuickStatus}
+            onPrint={handlePrintBukti}
+            onPreview={setPreviewData}
+            onAskReason={askReason}
          />
       )}
+
+      {/* Dialog alasan penolakan (pengganti window.prompt) */}
+      <ConfirmDialog
+         open={!!reasonAsk}
+         title="Alasan Penolakan"
+         danger
+         confirmLabel="Tolak Karya"
+         cancelLabel="Batal"
+         onCancel={() => closeReasonAsk(null)}
+         onConfirm={confirmReasonAsk}
+         message={
+            <span style={{ display: 'block', textAlign: 'left' }}>
+               <span style={{ display: 'block', marginBottom: 8, fontSize: '0.9rem', fontWeight: 600 }}>
+                  Tuliskan catatan revisi untuk penulis (wajib). Catatan ini ikut dikirim lewat email.
+               </span>
+               <textarea
+                  rows={4}
+                  maxLength={1000}
+                  autoFocus
+                  value={reasonAsk?.text || ""}
+                  onChange={(e) => setReasonAsk((prev) => ({ ...prev, text: e.target.value, error: "" }))}
+                  placeholder="Contoh: Format abstrak belum sesuai pedoman dan bukti plagiasi belum dilampirkan."
+                  aria-label="Alasan penolakan"
+                  style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 8, border: `1px solid ${reasonAsk?.error ? '#ef4444' : '#cbd5e1'}`, fontFamily: 'inherit', fontSize: '0.9rem' }}
+               />
+               {reasonAsk?.error && <span role="alert" style={{ display: 'block', marginTop: 6, color: '#dc2626', fontSize: '0.8rem', fontWeight: 600 }}>{reasonAsk.error}</span>}
+            </span>
+         }
+      />
       {previewData.url && (
           <UniversalPreviewModal 
               url={previewData.url} 

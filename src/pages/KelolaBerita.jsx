@@ -416,22 +416,42 @@ const KelolaBerita = () => {
     // AKSI TABEL
     const togglePublish = async (item) => {
         const currentStatus = item.isPublished !== false;
-        await updateDoc(doc(db, "berita", item.id), { isPublished: !currentStatus });
-        // PERBAIKAN (audit menyeluruh 2026-07-30): catat perubahan status publikasi ke audit log,
-        // sama seperti aksi analog di AdminPengumuman.jsx (handleTogglePublished).
-        await logActivity(`Mengubah status publikasi berita "${item.judul}" menjadi ${currentStatus ? 'Draf' : 'Tayang'}`);
-        setSuccessMessage(currentStatus ? 'Berita disembunyikan (Draf)' : 'Berita ditayangkan');
+        try {
+            await updateDoc(doc(db, "berita", item.id), { isPublished: !currentStatus });
+            // PERBAIKAN (audit menyeluruh 2026-07-30): catat perubahan status publikasi ke audit log,
+            // sama seperti aksi analog di AdminPengumuman.jsx (handleTogglePublished).
+            await logActivity(`Mengubah status publikasi berita "${item.judul}" menjadi ${currentStatus ? 'Draf' : 'Tayang'}`);
+            setSuccessMessage(currentStatus ? 'Berita disembunyikan (Draf)' : 'Berita ditayangkan');
+        } catch (error) {
+            console.error(error);
+            notify('Gagal mengubah status berita. Silakan coba lagi.', 'error');
+        }
     };
     const togglePin = async (item) => {
-        await updateDoc(doc(db, "berita", item.id), { isPinned: !item.isPinned });
-        // PERBAIKAN (audit menyeluruh 2026-07-30): catat aksi sematkan/lepas sematan ke audit log.
-        await logActivity(`Menyematkan/melepas sematan berita "${item.judul}" (${item.isPinned ? 'melepas sematan' : 'menyematkan'})`);
-        setSuccessMessage(item.isPinned ? 'Sematkan dilepas' : 'Berita disematkan di Headline');
+        try {
+            await updateDoc(doc(db, "berita", item.id), { isPinned: !item.isPinned });
+            // PERBAIKAN (audit menyeluruh 2026-07-30): catat aksi sematkan/lepas sematan ke audit log.
+            await logActivity(`Menyematkan/melepas sematan berita "${item.judul}" (${item.isPinned ? 'melepas sematan' : 'menyematkan'})`);
+            setSuccessMessage(item.isPinned ? 'Sematkan dilepas' : 'Berita disematkan di Headline');
+        } catch (error) {
+            console.error(error);
+            notify('Gagal mengubah sematan berita. Silakan coba lagi.', 'error');
+        }
     };
     const handleHapus = (id, judul) => {
         setConfirmProps({
             show: true, message: `Yakin ingin menghapus berita "${judul}"?`,
-            onConfirm: async () => { await deleteDoc(doc(db, "berita", id)); setConfirmProps({ show: false }); setSuccessMessage('Berita dihapus!'); }
+            onConfirm: async () => {
+                try {
+                    await deleteDoc(doc(db, "berita", id));
+                    setSuccessMessage('Berita dihapus!');
+                } catch (error) {
+                    console.error(error);
+                    notify('Gagal menghapus berita. Silakan coba lagi.', 'error');
+                } finally {
+                    setConfirmProps({ show: false });
+                }
+            }
         });
     };
     const openEditModal = (item) => {
@@ -537,13 +557,13 @@ const KelolaBerita = () => {
                     {/* TOOLBAR RICH TEXT */}
                     <div className="rt-toolbar">
                         <div className="rt-group">
-                            <button type="button" onClick={() => insertFormatting("<b>", "</b>")} title="Tebal"><Bold size={16}/></button>
-                            <button type="button" onClick={() => insertFormatting("<i>", "</i>")} title="Miring"><Italic size={16}/></button>
+                            <button aria-label="Tebal" type="button" onClick={() => insertFormatting("<b>", "</b>")} title="Tebal"><Bold size={16}/></button>
+                            <button aria-label="Miring" type="button" onClick={() => insertFormatting("<i>", "</i>")} title="Miring"><Italic size={16}/></button>
                         </div>
                         <div className="rt-group">
-                            <button type="button" onClick={() => insertFormatting("\n• ")} title="Bullet List"><ListIcon size={16}/></button>
-                            <button type="button" onClick={() => insertFormatting('\n"', '"\n')} title="Kutipan (Quote)"><Quote size={16}/></button>
-                            <button type="button" onClick={() => insertFormatting('<a href="URL_DISINI">', '</a>')} title="Sisipkan Link"><Link2 size={16}/></button>
+                            <button aria-label="Bullet List" type="button" onClick={() => insertFormatting("\n• ")} title="Bullet List"><ListIcon size={16}/></button>
+                            <button aria-label="Kutipan (Quote)" type="button" onClick={() => insertFormatting('\n"', '"\n')} title="Kutipan (Quote)"><Quote size={16}/></button>
+                            <button aria-label="Sisipkan Link" type="button" onClick={() => insertFormatting('<a href="URL_DISINI">', '</a>')} title="Sisipkan Link"><Link2 size={16}/></button>
                         </div>
                         <div className="rt-group ai-group">
                             <button type="button" onClick={() => handleAiAction('proofread')} disabled={isAiLoading} className="btn-ai" title="AI: Rapikan Ejaan"><Wand2 size={14}/> {isAiLoading ? 'Memproses...' : 'Rapikan Teks'}</button>
@@ -673,10 +693,10 @@ const KelolaBerita = () => {
                                             <td><div className="td-stats"><BarChart2 size={16} color="#2563eb" /> <strong>{item.views || 0}</strong></div></td>
                                             <td>
                                                 <div className="td-actions">
-                                                    <button onClick={() => togglePublish(item)} className="btn-act icon-only" title={isPub ? "Jadikan Draf" : "Tayangkan"}>{isPub ? <EyeOff size={16}/> : <Eye size={16}/>}</button>
-                                                    <button onClick={() => togglePin(item)} className="btn-act icon-only" title={item.isPinned ? "Lepas Headline" : "Jadikan Headline"}>{item.isPinned ? <PinOff size={16}/> : <Pin size={16}/>}</button>
-                                                    <button onClick={() => openEditModal(item)} className="btn-act icon-only text-blue" title="Edit"><Pencil size={16} /></button>
-                                                    <button onClick={() => handleHapus(item.id, item.judul)} className="btn-act icon-only text-red" title="Hapus"><Trash2 size={16} /></button>
+                                                    <button aria-label={isPub ? "Jadikan Draf" : "Tayangkan"} onClick={() => togglePublish(item)} className="btn-act icon-only" title={isPub ? "Jadikan Draf" : "Tayangkan"}>{isPub ? <EyeOff size={16}/> : <Eye size={16}/>}</button>
+                                                    <button aria-label={item.isPinned ? "Lepas Headline" : "Jadikan Headline"} onClick={() => togglePin(item)} className="btn-act icon-only" title={item.isPinned ? "Lepas Headline" : "Jadikan Headline"}>{item.isPinned ? <PinOff size={16}/> : <Pin size={16}/>}</button>
+                                                    <button aria-label="Edit" onClick={() => openEditModal(item)} className="btn-act icon-only text-blue" title="Edit"><Pencil size={16} /></button>
+                                                    <button aria-label="Hapus" onClick={() => handleHapus(item.id, item.judul)} className="btn-act icon-only text-red" title="Hapus"><Trash2 size={16} /></button>
                                                 </div>
                                             </td>
                                         </tr>

@@ -8,6 +8,8 @@ import { logActivity } from '../utils/logActivity';
 
 import { FileText, Link2, Send, Loader2, CheckCircle2, AlertCircle, ArrowLeft, Info, Building2, Clock, XCircle } from 'lucide-react';
 import { createStyleElement } from '../utils/cspSafeStyle';
+import { useI18n } from '../i18n/I18nProvider';
+import { rich } from '../utils/richText';
 
 // --- CSS INJECTION (Dioptimasi untuk Tema Resmi Institusi) ---
 const styleSheet = createStyleElement();
@@ -31,10 +33,10 @@ styleSheet.innerHTML = `
     }
 
     .request-page { font-family: 'Inter', sans-serif; width: 100%; box-sizing: border-box; background-color: var(--color-bg-body); min-height: 100vh; padding: 40px 24px; }
-    .page-center { display: flex; align-items: center; justify-content: center; min-height: 80vh; }
+    .request-page .page-center { display: flex; align-items: center; justify-content: center; min-height: 80vh; }
 
     /* Container Form Resmi */
-    .request-container { 
+    .request-page .request-container { 
         max-width: 720px; 
         margin: 0 auto; 
         background-color: #ffffff; 
@@ -46,7 +48,7 @@ styleSheet.innerHTML = `
     }
 
     /* Header Form */
-    .form-header {
+    .request-page .form-header {
         display: flex;
         align-items: center;
         gap: 20px;
@@ -54,7 +56,7 @@ styleSheet.innerHTML = `
         background-color: #ffffff;
         border-bottom: 2px solid var(--color-bg-body);
     }
-    .header-icon-box {
+    .request-page .header-icon-box {
         width: 64px;
         height: 64px;
         border-radius: var(--radius-md);
@@ -65,11 +67,11 @@ styleSheet.innerHTML = `
         justify-content: center;
         flex-shrink: 0;
     }
-    .page-title { font-size: 1.75rem; font-weight: 800; margin: 0 0 4px 0; color: var(--color-text-dark); letter-spacing: -0.5px; text-transform: uppercase;}
-    .page-subtitle { color: var(--color-text-medium); font-size: 0.95rem; margin: 0; line-height: 1.5; }
+    .request-page .page-title { font-size: 1.75rem; font-weight: 800; margin: 0 0 4px 0; color: var(--color-text-dark); letter-spacing: -0.5px; text-transform: uppercase;}
+    .request-page .page-subtitle { color: var(--color-text-medium); font-size: 0.95rem; margin: 0; line-height: 1.5; }
 
     /* Instruction Box (Formal) */
-    .instruction-box {
+    .request-page .instruction-box {
         display: flex;
         align-items: flex-start;
         gap: 12px;
@@ -82,79 +84,100 @@ styleSheet.innerHTML = `
         font-size: 0.9rem;
         line-height: 1.6;
     }
-    .instruction-box p { margin: 0; }
-    .instruction-box strong { color: var(--color-text-dark); }
+    .request-page .instruction-box p { margin: 0; }
+    .request-page .instruction-box strong { color: var(--color-text-dark); }
     
     /* Error Box */
-    .error-box {
+    .request-page .error-box {
         display: flex; align-items: center; gap: 12px; margin: 24px 32px 0; padding: 16px 20px;
         background-color: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: var(--radius-md);
         font-weight: 600; font-size: 0.9rem;
     }
 
     /* Catatan Verifikasi Ormawa (2026-07-29) */
-    .ormawa-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); font-size: 0.82rem; line-height: 1.5; }
-    .ormawa-note.locked { background-color: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
-    .ormawa-note.warning { background-color: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
-    .input:disabled { background-color: #f1f5f9; color: #475569; cursor: not-allowed; }
+    .request-page .ormawa-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); font-size: 0.82rem; line-height: 1.5; }
+    .request-page .ormawa-note.locked { background-color: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+    .request-page .ormawa-note.warning { background-color: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .request-page .input:disabled { background-color: #f1f5f9; color: #475569; cursor: not-allowed; }
 
     /* Form Body */
-    .request-form { padding: 32px; }
-    .form-group { margin-bottom: 24px; }
-    .label { display: block; margin-bottom: 8px; font-size: 0.9rem; color: var(--color-text-dark); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;}
+    .request-page .request-form { padding: 32px; }
+    .request-page .form-group { margin-bottom: 24px; }
+    .request-page .label { display: block; margin-bottom: 8px; font-size: 0.9rem; color: var(--color-text-dark); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;}
     
     /* Inputs */
-    .input-with-icon { position: relative; }
-    .input-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--color-text-light); pointer-events: none; }
-    .input { 
+    .request-page .input-with-icon { position: relative; }
+    .request-page .input-icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--color-text-light); pointer-events: none; }
+    .request-page .input { 
         width: 100%; box-sizing: border-box; padding: 14px 16px 14px 44px; 
         border-radius: var(--radius-md); border: 1px solid var(--color-border); 
         font-size: 0.95rem; background-color: #ffffff; color: var(--color-text-dark); 
         transition: all 0.2s ease; font-family: 'Inter', sans-serif;
     }
-    .textarea-input { padding: 16px; resize: vertical; min-height: 100px; background-color: #ffffff; }
-    .input:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.1); }
-    .input::placeholder { color: #94a3b8; }
+    .request-page .textarea-input { padding: 16px; resize: vertical; min-height: 100px; background-color: #ffffff; }
+    .request-page .input:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.1); }
+    .request-page .input::placeholder { color: #94a3b8; }
 
     /* Buttons */
-    .form-actions { margin-top: 40px; border-top: 1px dashed var(--color-border); padding-top: 24px; display: flex; justify-content: flex-end; gap: 16px;}
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 24px; border-radius: var(--radius-md); cursor: pointer; font-weight: 700; font-size: 0.95rem; text-decoration: none; border: 1px solid transparent; transition: all 0.2s;}
-    .btn-primary { background-color: var(--color-primary); color: #fff; }
-    .btn-primary:hover:not(:disabled) { background-color: var(--color-primary-dark); transform: translateY(-2px); box-shadow: var(--shadow-md); }
-    .btn-secondary { background-color: transparent; color: var(--color-text-medium); border-color: var(--color-border); }
-    .btn-secondary:hover { background-color: var(--color-bg-body); color: var(--color-text-dark); }
-    .btn:disabled { background-color: var(--color-border); color: var(--color-text-light); cursor: not-allowed; }
+    .request-page .form-actions { margin-top: 40px; border-top: 1px dashed var(--color-border); padding-top: 24px; display: flex; justify-content: flex-end; gap: 16px;}
+    .request-page .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 24px; border-radius: var(--radius-md); cursor: pointer; font-weight: 700; font-size: 0.95rem; text-decoration: none; border: 1px solid transparent; transition: all 0.2s;}
+    .request-page .btn-primary { background-color: var(--color-primary); color: #fff; }
+    .request-page .btn-primary:hover:not(:disabled) { background-color: var(--color-primary-dark); transform: translateY(-2px); box-shadow: var(--shadow-md); }
+    .request-page .btn-secondary { background-color: transparent; color: var(--color-text-medium); border-color: var(--color-border); }
+    .request-page .btn-secondary:hover { background-color: var(--color-bg-body); color: var(--color-text-dark); }
+    .request-page .btn:disabled { background-color: var(--color-border); color: var(--color-text-light); cursor: not-allowed; }
 
     /* Tanda Terima (Success Card) */
-    .receipt-card { max-width: 550px; width: 100%; padding: 48px 40px; background-color: #ffffff; border-radius: var(--radius-lg); border: 1px solid var(--color-border); border-top: 6px solid #10b981; text-align: center; box-shadow: var(--shadow-lg); }
-    .receipt-icon { width: 80px; height: 80px; background: #ecfdf5; color: #10b981; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 24px; border: 4px solid #d1fae5; }
-    .receipt-card h1 { font-size: 1.8rem; margin: 0 0 12px 0; color: var(--color-text-dark); font-weight: 800; text-transform: uppercase;}
-    .receipt-card p { color: var(--color-text-medium); margin: 0 0 32px; font-size: 1rem; line-height: 1.6; }
-    .receipt-card strong { color: var(--color-text-dark); }
-    .receipt-details { background: #f8fafc; padding: 16px; border-radius: var(--radius-md); border: 1px dashed var(--color-border); margin-bottom: 32px; text-align: left; font-size: 0.9rem;}
-    .detail-row { display: flex; justify-content: space-between; margin-bottom: 8px;}
-    .detail-row:last-child { margin-bottom: 0;}
-    .detail-label { color: var(--color-text-light); font-weight: 600;}
-    .detail-value { color: var(--color-text-dark); font-weight: 700;}
+    .request-page .receipt-card { max-width: 550px; width: 100%; padding: 48px 40px; background-color: #ffffff; border-radius: var(--radius-lg); border: 1px solid var(--color-border); border-top: 6px solid #10b981; text-align: center; box-shadow: var(--shadow-lg); }
+    .request-page .receipt-icon { width: 80px; height: 80px; background: #ecfdf5; color: #10b981; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 24px; border: 4px solid #d1fae5; }
+    .request-page .receipt-card h1 { font-size: 1.8rem; margin: 0 0 12px 0; color: var(--color-text-dark); font-weight: 800; text-transform: uppercase;}
+    .request-page .receipt-card p { color: var(--color-text-medium); margin: 0 0 32px; font-size: 1rem; line-height: 1.6; }
+    .request-page .receipt-card strong { color: var(--color-text-dark); }
+    .request-page .receipt-details { background: #f8fafc; padding: 16px; border-radius: var(--radius-md); border: 1px dashed var(--color-border); margin-bottom: 32px; text-align: left; font-size: 0.9rem;}
+    .request-page .detail-row { display: flex; justify-content: space-between; margin-bottom: 8px;}
+    .request-page .detail-row:last-child { margin-bottom: 0;}
+    .request-page .detail-label { color: var(--color-text-light); font-weight: 600;}
+    .request-page .detail-value { color: var(--color-text-dark); font-weight: 700;}
     
     /* Pengajuan Anda (status) */
-    .my-requests { margin: 24px 32px 0; padding: 16px 20px; background: #f8fafc; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
-    .my-requests h3 { margin: 0 0 12px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--color-text-medium); }
-    .my-req-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px dashed var(--color-border); }
-    .my-req-row:first-of-type { border-top: none; }
-    .my-req-title { font-weight: 700; color: var(--color-text-dark); font-size: 0.92rem; }
-    .my-req-sub { color: var(--color-text-light); font-size: 0.8rem; margin-top: 2px; }
-    .my-req-reason { color: #b91c1c; font-size: 0.82rem; margin-top: 4px; }
-    .my-req-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
-    .my-req-badge.menunggu { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-    .my-req-badge.disetujui { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-    .my-req-badge.ditolak { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .request-page .my-requests { margin: 24px 32px 0; padding: 16px 20px; background: #f8fafc; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+    .request-page .my-requests h3 { margin: 0 0 12px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--color-text-medium); }
+    .request-page .my-req-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px dashed var(--color-border); }
+    .request-page .my-req-row:first-of-type { border-top: none; }
+    .request-page .my-req-title { font-weight: 700; color: var(--color-text-dark); font-size: 0.92rem; }
+    .request-page .my-req-sub { color: var(--color-text-light); font-size: 0.8rem; margin-top: 2px; }
+    .request-page .my-req-reason { color: #b91c1c; font-size: 0.82rem; margin-top: 4px; }
+    .request-page .my-req-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+    .request-page .my-req-badge.menunggu { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .request-page .my-req-badge.disetujui { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .request-page .my-req-badge.ditolak { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+    .request-page .form-actions .btn-primary { min-width: 200px; }
+    .request-page .page-title, .request-page .page-subtitle, .request-page .my-req-title, .request-page .my-req-sub { overflow-wrap: anywhere; }
+    .request-page .field-hint { margin: 6px 0 0; font-size: 0.8rem; color: var(--color-text-light); line-height: 1.5; }
+    .request-page .error-box svg { flex-shrink: 0; }
+
+    /* HP: judul, kartu, dan tombol harus muat di lebar 320 px (sebelumnya judul terpotong dan tombol meluap) */
+    @media (max-width: 600px) {
+        .request-page { padding: 16px 12px; }
+        .request-page .form-header { flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px 16px; }
+        .request-page .header-icon-box { width: 52px; height: 52px; }
+        .request-page .page-title { font-size: 1.25rem; }
+        .request-page .instruction-box, .request-page .error-box, .request-page .my-requests { margin: 16px 16px 0; padding: 14px; }
+        .request-page .request-form { padding: 20px 16px; }
+        .request-page .form-actions { flex-direction: column-reverse; gap: 10px; }
+        .request-page .form-actions .btn, .request-page .form-actions .btn-primary { width: 100%; min-width: 0; }
+        .request-page .my-req-row { flex-direction: column; gap: 8px; }
+        .request-page .receipt-card { padding: 28px 16px; }
+        .request-page .receipt-card h1 { font-size: 1.3rem; }
+        .request-page .detail-row { flex-direction: column; gap: 2px; }
+    }
 
     /* Animations */
-    .animate-spin { animation: spin 1s linear infinite; }
-    .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
-    .animate-fade-in-up { opacity: 0; animation: fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .animate-shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+    .request-page .animate-spin { animation: spin 1s linear infinite; }
+    .request-page .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+    .request-page .animate-fade-in-up { opacity: 0; animation: fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .request-page .animate-shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
     
     @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -163,11 +186,18 @@ styleSheet.innerHTML = `
 `;
 document.head.appendChild(styleSheet);
 
-const STATUS_LABEL = { menunggu: 'Menunggu Verifikasi', disetujui: 'Disetujui', ditolak: 'Ditolak' };
+// Nilai status di basis data tetap Indonesia; hanya label yang diterjemahkan (nilai tak dikenal tampil apa adanya).
+const statusLabel = (t, st) => {
+    if (st === 'menunggu') return t('voter.req.status.pending');
+    if (st === 'disetujui') return t('voter.req.status.approved');
+    if (st === 'ditolak') return t('voter.req.status.rejected');
+    return st;
+};
 
 // Daftar pengajuan milik user ini. Dulu pengajuan yang sudah diproses dihapus Master sehingga pengaju tidak pernah
 // tahu disetujui atau ditolak; sekarang dokumennya dipertahankan dengan status + alasan.
 const MyRequests = () => {
+    const { t, formatDate } = useI18n();
     const [items, setItems] = useState([]);
     useEffect(() => {
         const uid = auth.currentUser?.uid;
@@ -181,7 +211,7 @@ const MyRequests = () => {
     if (items.length === 0) return null;
     return (
         <div className="my-requests" data-testid="my-requests">
-            <h3>Pengajuan Anda</h3>
+            <h3>{t('voter.req.myRequests')}</h3>
             {items.map(r => {
                 const st = r.status || 'menunggu';
                 const Icon = st === 'disetujui' ? CheckCircle2 : st === 'ditolak' ? XCircle : Clock;
@@ -189,11 +219,11 @@ const MyRequests = () => {
                     <div className="my-req-row" key={r.id}>
                         <div>
                             <div className="my-req-title">{r.namaEvent}</div>
-                            <div className="my-req-sub">{r.ormawa}{r.diajukanPada?.toDate ? ' · ' + r.diajukanPada.toDate().toLocaleDateString('id-ID', { dateStyle: 'medium' }) : ''}</div>
-                            {st === 'ditolak' && r.alasanPenolakan && <div className="my-req-reason">Alasan: {r.alasanPenolakan}</div>}
-                            {st === 'disetujui' && <div className="my-req-sub">Panitia (KPU) sudah ditunjuk Master. Pengaturan pemilihan dilakukan oleh panitia tersebut.</div>}
+                            <div className="my-req-sub">{r.ormawa}{r.diajukanPada?.toDate ? ' · ' + formatDate(r.diajukanPada.toDate(), { dateStyle: 'medium' }) : ''}</div>
+                            {st === 'ditolak' && r.alasanPenolakan && <div className="my-req-reason">{t('voter.req.reason', { alasan: r.alasanPenolakan })}</div>}
+                            {st === 'disetujui' && <div className="my-req-sub">{t('voter.req.approvedNote')}</div>}
                         </div>
-                        <span className={`my-req-badge ${st}`}><Icon size={13}/> {STATUS_LABEL[st] || st}</span>
+                        <span className={`my-req-badge ${st}`}><Icon size={13}/> {statusLabel(t, st)}</span>
                     </div>
                 );
             })}
@@ -202,7 +232,8 @@ const MyRequests = () => {
 };
 
 const RequestPemilihan = () => {
-    const { profil } = useAdmin(); 
+    const { t, formatDate } = useI18n();
+    const { profil } = useAdmin();
     
     const [ormawa, setOrmawa] = useState(profil?.ormawa || '');
     // 2026-07-29: rules `pemilihan_requests` (allow create: if true) menerima ormawa apa pun yang
@@ -214,20 +245,33 @@ const RequestPemilihan = () => {
     const [namaEvent, setNamaEvent] = useState('');
     const [deskripsi, setDeskripsi] = useState('');
     const [fileSuratUrl, setFileSuratUrl] = useState('');
-    const [error, setError] = useState('');
+    const [error, setError] = useState(''); // menyimpan KUNCI kamus (voter.req.err.*), diterjemahkan saat render
     const [loading, setLoading] = useState(false);
     const [requestSubmitted, setRequestSubmitted] = useState(false);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         
-        if (!ormawa || !namaEvent || !fileSuratUrl) {
-            setError('Nama Institusi/Organisasi, Nama Agenda Pemilihan, dan Tautan Dokumen wajib dilengkapi.');
+        if (loading) return;
+        // spasi di awal/akhir (sering ikut tersalin) dibuang agar tidak lolos sebagai isian "kosong" yang tampak terisi
+        const org = ormawa.trim();
+        const nama = namaEvent.trim();
+        const tautan = fileSuratUrl.trim();
+        const uraian = deskripsi.trim();
+
+        if (!org || !nama || !tautan) {
+            setError('voter.req.err.required');
             return;
         }
-        
-        if (!fileSuratUrl.startsWith('http://') && !fileSuratUrl.startsWith('https://')) {
-            setError('Tautan dokumen tidak valid. Pastikan diawali dengan http:// atau https://');
+        if (nama.length < 5) {
+            setError('voter.req.err.nameShort');
+            return;
+        }
+
+        let urlOk = false;
+        try { urlOk = ['http:', 'https:'].includes(new URL(tautan).protocol); } catch (err) { urlOk = false; }
+        if (!urlOk) {
+            setError('voter.req.err.badUrl');
             return;
         }
 
@@ -236,21 +280,26 @@ const RequestPemilihan = () => {
 
         try {
             await addDoc(collection(db, 'pemilihan_requests'), {
-                ormawa, 
-                namaEvent, 
-                deskripsi, 
-                fileSuratUrl, 
+                ormawa: org,
+                namaEvent: nama,
+                deskripsi: uraian,
+                fileSuratUrl: tautan,
                 status: 'menunggu',
                 diajukanPada: serverTimestamp(),
                 diajukanOleh: auth.currentUser?.email || 'Unknown',
                 pengajuId: auth.currentUser?.uid || 'Unknown',
                 namaPengaju: profil?.namaTampilan || 'Pengurus Ormawa'
             });
-            await logActivity(`Pengajuan agenda pemilihan baru dari "${ormawa}"`);
+            await logActivity(`Pengajuan agenda pemilihan baru dari "${org}"`);
+            setNamaEvent(nama);
             setRequestSubmitted(true);
         } catch (err) {
             console.error("Error submitting request:", err);
-            setError('Sistem gagal memproses pengajuan. Silakan periksa koneksi internet Anda dan coba lagi.');
+            if (err && err.code === 'permission-denied') {
+                setError('voter.req.err.denied');
+            } else {
+                setError('voter.req.err.failed');
+            }
         } finally {
             setLoading(false);
         }
@@ -258,7 +307,7 @@ const RequestPemilihan = () => {
 
     // TAMPILAN SUKSES (Tanda Terima)
     if (requestSubmitted) {
-        const today = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' }).format(new Date());
+        const today = formatDate(new Date(), { dateStyle: 'full' });
         return (
             <div className="request-page">
                 <div className="page-center">
@@ -266,17 +315,17 @@ const RequestPemilihan = () => {
                         <div className="receipt-icon">
                             <CheckCircle2 size={40} />
                         </div>
-                        <h1>Pengajuan Terekam</h1>
-                        <p>Dokumen usulan untuk <strong>{namaEvent}</strong> telah berhasil masuk ke dalam antrean sistem dan sedang menunggu validasi dari otoritas KPU Pusat.</p>
-                        
+                        <h1>{t('voter.req.receiptTitle')}</h1>
+                        <p>{rich(t('voter.req.receiptText', { nama: namaEvent }), { b: <strong /> })}</p>
+
                         <div className="receipt-details">
                             <div className="detail-row">
-                                <span className="detail-label">Tanggal Pengajuan</span>
+                                <span className="detail-label">{t('voter.req.receiptDate')}</span>
                                 <span className="detail-value">{today}</span>
                             </div>
                             <div className="detail-row">
-                                <span className="detail-label">Status</span>
-                                <span className="detail-value" style={{color: '#d97706'}}>Menunggu Verifikasi</span>
+                                <span className="detail-label">{t('voter.req.receiptStatus')}</span>
+                                <span className="detail-value" style={{color: '#d97706'}}>{t('voter.req.status.pending')}</span>
                             </div>
                         </div>
 
@@ -285,7 +334,7 @@ const RequestPemilihan = () => {
                         <div style={{marginTop: 24}}>
                             <Link to="/admin/dashboard-pemilih" className="btn btn-primary" style={{width: '100%'}}>
                                 <ArrowLeft size={18} /> 
-                                <span>Kembali ke Dasbor Utama</span>
+                                <span>{t('voter.req.backToDash')}</span>
                             </Link>
                         </div>
                     </div>
@@ -304,8 +353,8 @@ const RequestPemilihan = () => {
                         <FileText size={32} color="#1e3a8a" />
                     </div>
                     <div>
-                        <h1 className="page-title">Registrasi Agenda Pemilihan</h1>
-                        <p className="page-subtitle">Formulir pendaftaran resmi penyelenggaraan E-Voting untuk Organisasi Mahasiswa.</p>
+                        <h1 className="page-title">{t('voter.req.title')}</h1>
+                        <p className="page-subtitle">{t('voter.req.subtitle')}</p>
                     </div>
                 </header>
 
@@ -313,26 +362,27 @@ const RequestPemilihan = () => {
 
                 <div className="instruction-box">
                     <Info size={24} color="#d97706" style={{flexShrink: 0, marginTop: '2px'}} />
-                    <p><strong>Instruksi Keamanan Akses Dokumen:</strong><br/>Pastikan tautan (link) dokumen Surat Keputusan/Proposal di Google Drive telah diatur hak aksesnya menjadi <strong>"Siapa saja yang memiliki link"</strong> (Viewer/Pelihat) agar dapat divalidasi oleh panitia pusat.</p>
+                    <p><strong>{t('voter.req.instructionTitle')}</strong><br/>{rich(t('voter.req.instructionText'), { b: <strong /> })}</p>
                 </div>
 
                 {error && (
-                    <div className="error-box animate-shake">
+                    <div className="error-box animate-shake" role="alert">
                         <AlertCircle size={20} style={{flexShrink: 0}} />
-                        <span>{error}</span>
+                        <span>{t(error)}</span>
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="request-form">
+                <form onSubmit={handleSubmit} className="request-form" noValidate>
                     <div className="form-group">
-                        <label className="label">Nama Institusi / Organisasi</label>
+                        <label className="label" htmlFor="req-ormawa">{t('voter.req.orgLabel')}</label>
                         <div className="input-with-icon">
                             <Building2 size={18} className="input-icon" />
                             <input maxLength={300}
+                                id="req-ormawa"
                                 className="input"
                                 value={ormawa}
                                 onChange={(e) => setOrmawa(e.target.value)}
-                                placeholder="Cth: Badan Eksekutif Mahasiswa"
+                                placeholder={t('voter.req.orgPlaceholder')}
                                 required
                                 readOnly={isOrmawaLocked}
                                 disabled={isOrmawaLocked}
@@ -341,49 +391,52 @@ const RequestPemilihan = () => {
                         {isOrmawaLocked ? (
                             <div className="ormawa-note locked">
                                 <Info size={16} style={{flexShrink: 0, marginTop: '1px'}} />
-                                <span>Nama organisasi dikunci sesuai data akun Anda yang tercatat di sistem. Hubungi Master jika Anda perlu mengajukan atas nama organisasi lain.</span>
+                                <span>{t('voter.req.orgLocked')}</span>
                             </div>
                         ) : (
                             <div className="ormawa-note warning">
                                 <AlertCircle size={16} style={{flexShrink: 0, marginTop: '1px'}} />
-                                <span>Akun Anda belum tercatat mewakili organisasi tertentu di sistem. Master akan memverifikasi manual keabsahan klaim organisasi ini sebelum pengajuan disetujui — pastikan dokumen legalitas yang dilampirkan membuktikan keterkaitan Anda.</span>
+                                <span>{t('voter.req.orgUnverified')}</span>
                             </div>
                         )}
                     </div>
                     
                     <div className="form-group">
-                        <label className="label">Nama Agenda Pemilihan</label>
+                        <label className="label" htmlFor="req-nama">{t('voter.req.nameLabel')}</label>
                         <div className="input-with-icon">
                             <FileText size={18} className="input-icon" />
-                            <input 
-                                className="input" 
+                            <input
+                                id="req-nama"
+                                className="input"
                                 value={namaEvent} 
                                 onChange={(e) => setNamaEvent(e.target.value)} 
                                 maxLength={200}
-                                placeholder="Cth: Pemilihan Raya Ketua BEM 2026" 
+                                placeholder={t('voter.req.namePlaceholder')}
                                 required 
                             />
                         </div>
                     </div>
                     
                     <div className="form-group">
-                        <label className="label">Deskripsi Pelaksanaan (Opsional)</label>
-                        <textarea 
-                            className="input textarea-input" 
+                        <label className="label" htmlFor="req-deskripsi">{t('voter.req.descLabel')}</label>
+                        <textarea
+                            id="req-deskripsi"
+                            className="input textarea-input"
                             rows="4" 
                             maxLength={3000}
                             value={deskripsi} 
                             onChange={(e) => setDeskripsi(e.target.value)} 
-                            placeholder="Uraikan secara singkat ringkasan acara, rentang waktu pelaksanaan, atau informasi tambahan lainnya..." 
+                            placeholder={t('voter.req.descPlaceholder')}
                         />
                     </div>
                     
                     <div className="form-group">
-                        <label className="label">Tautan Dokumen Legalitas (Google Drive)</label>
+                        <label className="label" htmlFor="req-tautan">{t('voter.req.linkLabel')}</label>
                         <div className="input-with-icon">
                             <Link2 size={18} className="input-icon" />
-                            <input maxLength={500} 
-                                type="url" 
+                            <input maxLength={500}
+                                id="req-tautan"
+                                type="url"
                                 className="input" 
                                 value={fileSuratUrl} 
                                 onChange={(e) => setFileSuratUrl(e.target.value)} 
@@ -395,13 +448,13 @@ const RequestPemilihan = () => {
                     
                     <div className="form-actions">
                         <Link to="/admin/dashboard-pemilih" className="btn btn-secondary">
-                            Batal
+                            {t('common.cancel')}
                         </Link>
-                        <button type="submit" className="btn btn-primary" disabled={loading} style={{minWidth: '200px'}}>
+                        <button type="submit" className="btn btn-primary" disabled={loading}>
                             {loading ? (
-                                <><Loader2 size={18} className="animate-spin" /> Memproses Data...</>
+                                <><Loader2 size={18} className="animate-spin" /> {t('voter.req.submitting')}</>
                             ) : (
-                                <><Send size={18}/> Ajukan Dokumen</>
+                                <><Send size={18}/> {t('voter.req.submit')}</>
                             )}
                         </button>
                     </div>

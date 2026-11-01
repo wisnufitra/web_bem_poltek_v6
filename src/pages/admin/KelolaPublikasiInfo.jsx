@@ -309,13 +309,13 @@ const KelolaPublikasiInfo = () => {
                   <div className="kpi-item-toolbar">
                     <span className="kpi-item-index">#{index + 1}</span>
                     <div className="kpi-item-actions">
-                      <button type="button" className="kpi-icon-btn" onClick={() => moveFaqItem(index, -1)} disabled={index === 0} title="Naikkan urutan">
+                      <button aria-label="Naikkan urutan" type="button" className="kpi-icon-btn" onClick={() => moveFaqItem(index, -1)} disabled={index === 0} title="Naikkan urutan">
                         <ChevronUp size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn" onClick={() => moveFaqItem(index, 1)} disabled={index === faq.length - 1} title="Turunkan urutan">
+                      <button aria-label="Turunkan urutan" type="button" className="kpi-icon-btn" onClick={() => moveFaqItem(index, 1)} disabled={index === faq.length - 1} title="Turunkan urutan">
                         <ChevronDown size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn danger" onClick={() => removeFaqItem(index)} title="Hapus">
+                      <button aria-label="Hapus" type="button" className="kpi-icon-btn danger" onClick={() => removeFaqItem(index)} title="Hapus">
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -366,13 +366,13 @@ const KelolaPublikasiInfo = () => {
                   <div className="kpi-item-toolbar">
                     <span className="kpi-item-index">Langkah {index + 1}</span>
                     <div className="kpi-item-actions">
-                      <button type="button" className="kpi-icon-btn" onClick={() => movePanduanItem(index, -1)} disabled={index === 0} title="Naikkan urutan">
+                      <button aria-label="Naikkan urutan" type="button" className="kpi-icon-btn" onClick={() => movePanduanItem(index, -1)} disabled={index === 0} title="Naikkan urutan">
                         <ChevronUp size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn" onClick={() => movePanduanItem(index, 1)} disabled={index === panduanSteps.length - 1} title="Turunkan urutan">
+                      <button aria-label="Turunkan urutan" type="button" className="kpi-icon-btn" onClick={() => movePanduanItem(index, 1)} disabled={index === panduanSteps.length - 1} title="Turunkan urutan">
                         <ChevronDown size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn danger" onClick={() => removePanduanItem(index)} title="Hapus">
+                      <button aria-label="Hapus" type="button" className="kpi-icon-btn danger" onClick={() => removePanduanItem(index)} title="Hapus">
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -438,13 +438,13 @@ const KelolaPublikasiInfo = () => {
                   <div className="kpi-item-toolbar">
                     <span className="kpi-item-index">{index + 1}.</span>
                     <div className="kpi-item-actions">
-                      <button type="button" className="kpi-icon-btn" onClick={() => moveKebijakanSection(index, -1)} disabled={index === 0} title="Naikkan urutan">
+                      <button aria-label="Naikkan urutan" type="button" className="kpi-icon-btn" onClick={() => moveKebijakanSection(index, -1)} disabled={index === 0} title="Naikkan urutan">
                         <ChevronUp size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn" onClick={() => moveKebijakanSection(index, 1)} disabled={index === kebijakan.sections.length - 1} title="Turunkan urutan">
+                      <button aria-label="Turunkan urutan" type="button" className="kpi-icon-btn" onClick={() => moveKebijakanSection(index, 1)} disabled={index === kebijakan.sections.length - 1} title="Turunkan urutan">
                         <ChevronDown size={16} />
                       </button>
-                      <button type="button" className="kpi-icon-btn danger" onClick={() => removeKebijakanSection(index)} title="Hapus">
+                      <button aria-label="Hapus" type="button" className="kpi-icon-btn danger" onClick={() => removeKebijakanSection(index)} title="Hapus">
                         <Trash2 size={16} />
                       </button>
                     </div>

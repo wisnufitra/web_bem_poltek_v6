@@ -28,8 +28,10 @@ export const CSS_STYLES = `
 
     /* GRID & CARDS (Sama dengan Berita.js) */
     .bt-grid { 
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 32px; 
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 32px;
     }
+    .bt-empty { text-align: center; padding: 48px 20px; background: white; border: 1px dashed #cbd5e1; border-radius: 20px; color: #64748b; }
+    .bt-empty p { margin: 12px 0 0; line-height: 1.6; }
     
     .bt-card { 
         background: white; border-radius: 20px; overflow: hidden; border: 1px solid #e2e8f0; 
@@ -81,6 +83,7 @@ export const CSS_STYLES = `
     .bt-skeleton-card .title { height: 28px; width: 85%; margin-top: 16px;}
     .bt-skeleton-card .desc.short { width: 60%; }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .bt-card:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 
     /* RESPONSIVE & MOBILE HELPERS */
     .desktop-only { display: flex; }
@@ -95,7 +98,8 @@ export const CSS_STYLES = `
 
     @media (max-width: 768px) {
         .bt-header { justify-content: center; text-align: center; border-bottom: none; margin-bottom: 24px; }
-        .bt-section-title { font-size: 22px; justify-content: center; }
+        .bt-section-title { font-size: 20px; justify-content: center; flex-wrap: wrap; }
+        .bt-header-skeleton { width: 100%; max-width: 300px; }
         .desktop-only { display: none; }
         .mobile-only { display: block; }
         .bt-grid { grid-template-columns: 1fr; gap: 24px; }

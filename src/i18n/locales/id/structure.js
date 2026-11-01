@@ -1,0 +1,31 @@
+// Halaman Struktur Organisasi publik. Teks Indonesia = sumber.
+const dictionary = {
+  'structure.title': 'Struktur Organisasi',
+  'structure.subtitleCabinet': 'Kenali lebih dekat jajaran pengurus {kabinet} periode {periode}.',
+  'structure.subtitleDefault': 'Pusat informasi jajaran pengurus dan pembina BEM Politeknik Teknologi Nuklir Indonesia.',
+  'structure.loading': 'Menyelaraskan data kabinet...',
+  'structure.emptyTitle': 'Belum Ada Kabinet Aktif',
+  'structure.emptyDesc': 'Saat ini belum ada struktur kepengurusan yang dipublikasikan oleh admin.',
+  'structure.advisors': 'Pembina BEM',
+  'structure.stats': 'Statistik Kabinet',
+  'structure.totalDivisions': 'Total Divisi',
+  'structure.totalMembers': 'Total Pengurus',
+  'structure.students': 'Mahasiswa',
+  'structure.viewProfile': 'Lihat profil {nama}, {jabatan}',
+  'structure.verifiedAccount': 'Akun Mahasiswa Terverifikasi',
+  'structure.verified': 'Terverifikasi',
+  'structure.profileOf': 'Profil {nama}',
+  'structure.closeProfile': 'Tutup profil',
+  'structure.nip': 'NIP/NIDN',
+  'structure.rank': 'Pangkat/Gol.',
+  'structure.studyProgram': 'Program Studi',
+  'structure.email': 'Email',
+  'structure.whatsapp': 'WhatsApp',
+  'structure.instagram': 'Instagram',
+  'structure.linkedin': 'LinkedIn',
+  'structure.scholar': 'Scholar',
+  'structure.defaultMember': 'Anggota',
+  'structure.defaultMemberName': 'Anggota BEM',
+};
+
+export default dictionary;

@@ -222,7 +222,7 @@ const AdminRisalah = () => {
                                     <div className="repeater-list">
                                         {formState.actionItems.map(item => (
                                             <div key={item.id} className={`repeater-item ${item.status === 'Selesai' ? 'done' : ''}`}>
-                                                <button type="button" className="status-toggle-button" onClick={() => handleToggleActionItemStatus(item.id)}><CheckSquare size={16} /></button>
+                                                <button type="button" className="status-toggle-button" aria-pressed={item.status === 'Selesai'} aria-label={`Tandai tindak lanjut ${item.status === 'Selesai' ? 'belum selesai' : 'selesai'}`} onClick={() => handleToggleActionItemStatus(item.id)}><CheckSquare size={16} /></button>
                                                 <span><strong>{item.penanggungJawab}:</strong> {item.tugas}</span>
                                                 <button aria-label="Hapus" type="button" onClick={() => handleRemoveActionItem(item.id)} className="button-icon-small danger"><X size={12}/></button>
                                             </div>

@@ -129,6 +129,7 @@ export const INLINE_CSS_1 = `
           font-size: 0.8rem;
           color: #6b7280;
           line-height: 1.4;
+          overflow-wrap: anywhere;
         }
         .notif-bell-item-dot {
           position: absolute;

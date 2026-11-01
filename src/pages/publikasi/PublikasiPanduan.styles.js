@@ -46,6 +46,10 @@ export const INLINE_CSS_1 = `
         .text-link { color: #2563eb; text-decoration: none; font-weight: 500; }
         .text-link:hover { text-decoration: underline; }
 
+        .step-card h3, .step-card p { overflow-wrap: anywhere; }
+        .content-col { min-width: 0; }
+        .back-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+
         /* Responsive Fixes */
         @media (max-width: 640px) {
            .timeline-item { gap: 16px; }

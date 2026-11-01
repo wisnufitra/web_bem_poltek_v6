@@ -44,7 +44,12 @@ export const INLINE_CSS_1 = `
         
         .ai-fab { position: fixed; bottom: 30px; right: 30px; width: 65px; height: 65px; border-radius: 50%; background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%); color: white; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 25px rgba(37, 99, 235, 0.4); z-index: 1000; transition: 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
         .ai-fab:hover { transform: scale(1.1) translateY(-5px); box-shadow: 0 15px 35px rgba(37, 99, 235, 0.5); }
-        .ai-fab.hide { transform: scale(0) rotate(90deg); pointer-events: none; opacity: 0; }
+        .ai-fab.hide { transform: scale(0) rotate(90deg); pointer-events: none; opacity: 0; visibility: hidden; }
+        /* jendela obrolan yang tertutup tidak boleh bisa difokuskan lewat papan tombol / terbaca pembaca layar */
+        .ai-chat-window { visibility: hidden; }
+        .ai-chat-window.open { visibility: visible; }
+        .faq-head:focus-visible, .back-link:focus-visible, .cta-link:focus-visible, .ai-fab:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+        .faq-head h3, .faq-content { overflow-wrap: anywhere; }
         .ai-fab-icon-bg { position: absolute; top: 12px; right: 12px; opacity: 0.5; animation: pulse 2s infinite; }
         
         .ai-chat-window { position: fixed; bottom: 30px; right: 30px; width: 360px; height: 550px; max-height: calc(100vh - 100px); max-width: calc(100vw - 40px); background: white; border-radius: 20px; box-shadow: 0 15px 40px rgba(0,0,0,0.2); display: flex; flex-direction: column; z-index: 1001; transform-origin: bottom right; transform: scale(0.5); opacity: 0; pointer-events: none; transition: 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); overflow: hidden; border: 1px solid #e2e8f0; }

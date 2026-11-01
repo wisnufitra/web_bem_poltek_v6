@@ -14,6 +14,35 @@ import { useAdmin } from '../../../layouts/AdminLayout';
 import { notify, confirmAsync } from '../../../utils/notify';
 import InlineCss from '../../../components/common/InlineCss';
 
+// Saklar. Di luar SystemConfig supaya tidak dipasang ulang (dan kehilangan fokus keyboard) tiap kali status berubah.
+const ToggleSwitch = ({ label, value, onChange, danger = false }) => (
+    <div style={styles.toggleRow}>
+        <div>
+            <div style={styles.toggleLabel}>{label}</div>
+            <div style={styles.toggleDesc}>
+                {value ? 'Status: AKTIF (Diizinkan)' : 'Status: NON-AKTIF (Dikunci)'}
+            </div>
+        </div>
+        <button
+            type="button"
+            role="switch"
+            aria-checked={!!value}
+            aria-label={label}
+            onClick={() => onChange(!value)}
+            style={{
+                ...styles.toggleBtn,
+                background: value ? (danger ? '#ef4444' : '#10b981') : '#cbd5e1',
+                justifyContent: value ? 'flex-end' : 'flex-start'
+            }}
+        >
+            <div style={styles.toggleKnob}></div>
+        </button>
+    </div>
+);
+
+// '' atau kosong dianggap tidak valid (bukan 0), supaya isian yang dikosongkan tidak tersimpan diam-diam sebagai 0 atau NaN
+const toDays = (v) => (v === '' || v == null ? NaN : Number(v));
+
 const SystemConfig = () => {
     const navigate = useNavigate();
     const { profil } = useAdmin();
@@ -41,7 +70,7 @@ const SystemConfig = () => {
                 const docSnap = await getDoc(docRef);
                 
                 if (docSnap.exists()) {
-                    setConfig(docSnap.data());
+                    setConfig(prev => ({ ...prev, ...docSnap.data() }));
                 } else {
                     // Jika belum ada, buat default (First run initialization)
                     const defaultConfig = {
@@ -56,7 +85,7 @@ const SystemConfig = () => {
                 }
             } catch (error) {
                 console.error("Gagal load config:", error);
-                notify("Gagal memuat pengaturan sistem.");
+                notify("Gagal memuat pengaturan sistem.", "error");
             } finally {
                 setLoading(false);
             }
@@ -71,9 +100,20 @@ const SystemConfig = () => {
             return;
         }
 
-        if (config.isSystemMaintenance) {
+        // Validasi dulu: periode berformat 2025/2026 (tahun kedua = tahun pertama + 1), hari berupa bilangan bulat 0-365
+        const period = String(config.activePeriod || '').trim();
+        const m = /^(\d{4})\/(\d{4})$/.exec(period);
+        if (!m || Number(m[2]) !== Number(m[1]) + 1) return notify("Periode akademik harus berformat 2025/2026 (tahun kedua = tahun pertama + 1).", "error");
+        const lead = toDays(config.proposalLeadTime);
+        const grace = toDays(config.reportingGracePeriod);
+        if (!Number.isInteger(lead) || lead < 0 || lead > 365) return notify("Minimal upload proposal harus bilangan bulat 0 sampai 365 hari.", "error");
+        if (!Number.isInteger(grace) || grace < 0 || grace > 365) return notify("Batas hari upload LPJ harus bilangan bulat 0 sampai 365 hari.", "error");
+        const payload = { ...config, activePeriod: period, proposalLeadTime: lead, reportingGracePeriod: grace };
+
+        if (payload.isSystemMaintenance) {
             const confirmed = await confirmAsync(
-                "Anda akan mengaktifkan MODE MAINTENANCE. Seluruh pengguna non-Master akan logout otomatis dan tidak bisa mengakses situs sampai mode ini dimatikan lagi. Lanjutkan?"
+                "Anda akan mengaktifkan MODE MAINTENANCE. Seluruh pengguna non-Master akan logout otomatis dan tidak bisa mengakses situs sampai mode ini dimatikan lagi. Lanjutkan?",
+                { danger: true, confirmLabel: 'Ya, Aktifkan' }
             );
             if (!confirmed) return;
         }
@@ -81,40 +121,16 @@ const SystemConfig = () => {
         setSaving(true);
         try {
             const docRef = doc(db, 'master_metadata', 'system_config');
-            await setDoc(docRef, config, { merge: true }); // Overwrite/Merge
-            notify("Pengaturan Sistem Berhasil Disimpan!");
+            await setDoc(docRef, payload, { merge: true }); // Overwrite/Merge
+            setConfig(payload);
+            notify("Pengaturan sistem berhasil disimpan!", "success");
         } catch (error) {
             console.error(error);
-            notify("Gagal menyimpan: " + error.message);
+            notify("Gagal menyimpan: " + error.message, "error");
         } finally {
             setSaving(false);
         }
     };
-
-    // Helper Toggle Switch
-    const ToggleSwitch = ({ label, value, onChange, danger = false }) => (
-        <div style={styles.toggleRow}>
-            <div>
-                <div style={styles.toggleLabel}>{label}</div>
-                <div style={styles.toggleDesc}>
-                    {value ? 'Status: AKTIF (Diizinkan)' : 'Status: NON-AKTIF (Dikunci)'}
-                </div>
-            </div>
-            <button 
-                role="switch"
-                aria-checked={!!value}
-                aria-label={label}
-                onClick={() => onChange(!value)}
-                style={{
-                    ...styles.toggleBtn,
-                    background: value ? (danger ? '#ef4444' : '#10b981') : '#cbd5e1',
-                    justifyContent: value ? 'flex-end' : 'flex-start'
-                }}
-            >
-                <div style={styles.toggleKnob}></div>
-            </button>
-        </div>
-    );
 
     if (loading) return <div style={{padding:40, textAlign:'center'}}><Loader2 className="spin"/> Memuat Pengaturan...</div>;
 
@@ -142,9 +158,10 @@ const SystemConfig = () => {
                     </div>
                     <div style={styles.cardBody}>
                         <div style={styles.formGroup}>
-                            <label style={styles.label}>Periode Akademik Aktif</label>
+                            <label htmlFor="sc-period" style={styles.label}>Periode Akademik Aktif</label>
                             <input maxLength={300} 
                                 type="text" 
+                                id="sc-period"
                                 value={config.activePeriod}
                                 onChange={(e) => setConfig({...config, activePeriod: e.target.value})}
                                 style={styles.input}
@@ -154,26 +171,28 @@ const SystemConfig = () => {
                         </div>
 
                         <div style={styles.formGroup}>
-                            <label style={styles.label}>Minimal Upload Proposal (Hari Sebelum Kegiatan)</label>
+                            <label htmlFor="sc-lead" style={styles.label}>Minimal Upload Proposal (Hari Sebelum Kegiatan)</label>
                             <div style={{display:'flex', alignItems:'center', gap: 10}}>
                                 <input 
                                     type="number" 
                                     style={{...styles.input, width: 80}} 
-                                    value={config.proposalLeadTime}
-                                    onChange={(e) => setConfig({...config, proposalLeadTime: parseInt(e.target.value) || 0})}
+                                    id="sc-lead" min={0} max={365}
+                                    value={config.proposalLeadTime ?? ''}
+                                    onChange={(e) => setConfig({...config, proposalLeadTime: e.target.value === '' ? '' : parseInt(e.target.value, 10)})}
                                 />
                                 <span>Hari</span>
                             </div>
                         </div>
 
                         <div style={styles.formGroup}>
-                            <label style={styles.label}>Batas Hari Upload LPJ (Setelah Hari-H)</label>
+                            <label htmlFor="sc-grace" style={styles.label}>Batas Hari Upload LPJ (Setelah Hari-H)</label>
                             <div style={{display:'flex', alignItems:'center', gap: 10}}>
                                 <input 
                                     type="number" 
                                     style={{...styles.input, width: 80}} 
-                                    value={config.reportingGracePeriod}
-                                    onChange={(e) => setConfig({...config, reportingGracePeriod: parseInt(e.target.value)})}
+                                    id="sc-grace" min={0} max={365}
+                                    value={config.reportingGracePeriod ?? ''}
+                                    onChange={(e) => setConfig({...config, reportingGracePeriod: e.target.value === '' ? '' : parseInt(e.target.value, 10)})}
                                 />
                                 <span>Hari</span>
                             </div>
@@ -181,10 +200,11 @@ const SystemConfig = () => {
                         </div>
 
                         <div style={styles.formGroup}>
-                            <label style={styles.label}>Batas Akhir Upload RKT</label>
+                            <label htmlFor="sc-rkt" style={styles.label}>Batas Akhir Upload RKT</label>
                             <input 
                                 type="date" 
-                                value={config.rktDeadline}
+                                id="sc-rkt"
+                                value={config.rktDeadline || ''}
                                 onChange={(e) => setConfig({...config, rktDeadline: e.target.value})}
                                 style={styles.input}
                             />
@@ -234,10 +254,11 @@ const SystemConfig = () => {
             </div>
 
             <div style={styles.footer}>
-                <button 
-                    onClick={handleSave} 
+                <button
+                    type="button"
+                    onClick={handleSave}
                     disabled={saving}
-                    style={styles.saveBtn}
+                    style={{ ...styles.saveBtn, opacity: saving ? 0.7 : 1, cursor: saving ? 'not-allowed' : 'pointer' }}
                 >
                     {saving ? <Loader2 className="spin" size={20}/> : <Save size={20}/>}
                     {saving ? 'Menyimpan Perubahan...' : 'Simpan Konfigurasi'}
@@ -253,26 +274,26 @@ const SystemConfig = () => {
 };
 
 const styles = {
-    container: { fontFamily: 'Inter, sans-serif', padding: '32px', maxWidth: 1000, margin: '0 auto', color: '#1e293b' },
+    container: { fontFamily: 'Inter, sans-serif', padding: 'clamp(12px, 4vw, 32px)', maxWidth: 1000, margin: '0 auto', color: '#1e293b' },
     header: { marginBottom: 32, textAlign: 'center' },
-    title: { fontSize: '2rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 },
+    title: { fontSize: 'clamp(1.4rem, 5vw, 2rem)', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap' },
     subtitle: { color: '#64748b', fontSize: '1.1rem', marginTop: 8 },
     
-    grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: 24 },
+    grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(400px, 100%), 1fr))', gap: 24 },
     
     card: { background: 'white', borderRadius: 16, border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', overflow: 'hidden' },
     cardHeader: { padding: '20px 24px', borderBottom: '1px solid #f1f5f9', background: '#f8fafc', display: 'flex', gap: 12, alignItems: 'center' },
-    cardBody: { padding: 24 },
+    cardBody: { padding: 'clamp(14px, 4vw, 24px)' },
     
     formGroup: { marginBottom: 20 },
     label: { display: 'block', fontWeight: 600, marginBottom: 8, color: '#334155' },
     input: { width: '100%', padding: '12px', borderRadius: 8, border: '1px solid #cbd5e0', fontSize: '1rem', boxSizing: 'border-box' },
     helper: { display: 'block', marginTop: 6, fontSize: '0.85rem', color: '#64748b', lineHeight: 1.4 },
     
-    toggleRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+    toggleRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, gap: 12 },
     toggleLabel: { fontWeight: 600, fontSize: '0.95rem' },
     toggleDesc: { fontSize: '0.8rem', color: '#64748b' },
-    toggleBtn: { width: 56, height: 30, borderRadius: 15, border: 'none', padding: 4, cursor: 'pointer', display: 'flex', transition: 'background 0.3s' },
+    toggleBtn: { flexShrink: 0, width: 56, height: 30, borderRadius: 15, border: 'none', padding: 4, cursor: 'pointer', display: 'flex', transition: 'background 0.3s' },
     toggleKnob: { width: 22, height: 22, background: 'white', borderRadius: '50%', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' },
     
     divider: { height: 1, background: '#e2e8f0', margin: '24px 0' },

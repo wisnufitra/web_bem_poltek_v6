@@ -113,11 +113,11 @@ const PengajuanSurat = () => {
         const validFiles = [];
         for (let file of files) {
             if (!allowedTypes.includes(file.type)) {
-                showToast(`File ${file.name} tidak didukung! Gunakan PDF, Word, Excel, atau PPT.`, "error");
+                showToast(`Berkas ${file.name} tidak didukung. Gunakan PDF, Word, Excel, atau PowerPoint.`, 'error');
                 continue;
             }
             if (file.size > 5 * 1024 * 1024) {
-                showToast(`Ukuran ${file.name} melebihi 5MB!`, "error");
+                showToast(`Ukuran ${file.name} melebihi 5 MB.`, 'error');
                 continue;
             }
             validFiles.push(file);
@@ -159,15 +159,15 @@ const PengajuanSurat = () => {
             showToast('Surat berhasil dibatalkan.');
         } catch (error) {
             console.error('Gagal membatalkan surat:', error);
-            showToast('Gagal membatalkan surat.', 'error');
+            showToast(error?.code === 'permission-denied' ? 'Akun Anda tidak berwenang membatalkan surat ini (ditolak aturan basis data).' : 'Gagal membatalkan surat. Periksa koneksi lalu coba lagi.', 'error');
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         
-        if (form.targetRoles.length === 0 || !form.subject || fileSurats.length === 0) {
-            return showToast("Mohon pilih minimal 1 tujuan, isi perihal, dan unggah lampiran!", "error");
+        if (form.targetRoles.length === 0 || !form.subject.trim() || fileSurats.length === 0) {
+            return showToast('Pilih minimal satu tujuan, isi perihal, dan unggah lampiran.', 'error');
         }
 
         setIsSubmitting(true);
@@ -211,17 +211,17 @@ const PengajuanSurat = () => {
                     link_portal: window.location.origin,
                     wa_pj_kegiatan: null 
                 };
-                sendWaNotification('SURAT_BARU_MASUK', roleId, payloadData);
+                Promise.resolve(sendWaNotification('SURAT_BARU_MASUK', roleId, payloadData)).catch(err => console.error('Gagal kirim notifikasi WA surat:', err));
             });
 
-            showToast("Surat berhasil dikirim ke semua tujuan!");
+            showToast('Surat berhasil dikirim ke semua tujuan.');
             
             setForm({ targetRoles: [], subject: '', description: '' });
             setFileSurats([]);
 
         } catch (error) {
             console.error(error);
-            showToast("Gagal mengirim surat.", "error");
+            showToast(error?.code === 'permission-denied' ? 'Akun Anda tidak berwenang mengirim surat atas nama organisasi ini (ditolak aturan basis data). Hubungi admin pusat.' : 'Gagal mengirim surat. Periksa koneksi lalu coba lagi.', 'error');
         } finally {
             setIsSubmitting(false);
         }
@@ -335,7 +335,8 @@ const PengajuanSurat = () => {
                             {/* Area Klik & Drag Drop */}
                             <div 
                                 className={`upload-box ${isDragging ? 'dragging' : ''}`} 
-                                onClick={() => fileInputRef.current.click()} 
+                                role="button" tabIndex={0} aria-label="Pilih berkas lampiran" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
+                                onClick={() => fileInputRef.current?.click()} 
                                 onDragOver={handleDragOver}
                                 onDragLeave={handleDragLeave}
                                 onDrop={handleDrop}
@@ -376,7 +377,7 @@ const PengajuanSurat = () => {
                                                 type="button" 
                                                 onClick={(e) => { e.stopPropagation(); removeFile(index); }} 
                                                 style={{ background: 'white', border: '1px solid #FECACA', color: '#EF4444', cursor: 'pointer', borderRadius: '50%', width: 24, height: 24, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-                                                title="Hapus"
+                                                title="Hapus" aria-label={`Hapus berkas ${file.name}`}
                                             >
                                                 <X size={14}/>
                                             </button>
@@ -387,6 +388,9 @@ const PengajuanSurat = () => {
                         </div>
 
                         <div className="form-footer">
+                            {!isFormComplete && !isSubmitting && (
+                                <span style={{ marginRight: 'auto', alignSelf: 'center', fontSize: '0.8rem', color: '#94A3B8' }}>Pilih tujuan, isi perihal, dan lampirkan berkas untuk mengirim.</span>
+                            )}
                             {/* [FITUR BARU] Smart Button: Terkunci jika form belum lengkap */}
                             <button type="submit" className="btn-submit" disabled={isSubmitting || !isFormComplete}>
                                 {isSubmitting ? <><Loader2 className="spin" size={18}/> Mengirim...</> : <><Send size={18}/> Kirim Surat</>}
@@ -451,10 +455,10 @@ const PengajuanSurat = () => {
                                 return (
                                     <div key={surat.id} className={`gmail-row-container ${isExpanded ? 'expanded' : ''}`}>
                                         
-                                        <div className="gmail-row" onClick={() => toggleExpand(surat.id)}>
+                                        <div className="gmail-row" role="button" tabIndex={0} aria-expanded={isExpanded} onClick={() => toggleExpand(surat.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpand(surat.id); } }}>
                                             <div className="gmail-indicator" style={{ backgroundColor: statusColor }}></div>
                                             <div style={{ flex: 1, minWidth: 0 }}>
-                                                <div className="gmail-sender">To: {shortTargets}</div>
+                                                <div className="gmail-sender">Kepada: {shortTargets}{surat.status === 'DIBATALKAN' ? ' (dibatalkan)' : ''}</div>
                                                 <div className="gmail-subject">
                                                     <span className="subject-text">{surat.subject}</span>
                                                 </div>

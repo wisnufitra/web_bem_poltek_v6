@@ -98,7 +98,7 @@ const AdminProker = () => {
     const handleEdit = (item) => { setFormState({ ...initialFormState, ...item }); setEditingId(item.id); setIsModalOpen(true); };
     const handleHapus = async (id, nama) => {
         if(await confirmAsync(`Hapus proker "${nama}"?`)) {
-            try { await deleteDoc(doc(db, "program_kerja", id)); await logActivity(`Hapus proker: "${nama}"`); setToastMessage('Terhapus.'); } catch(e){ console.error(e); }
+            try { await deleteDoc(doc(db, "program_kerja", id)); await logActivity(`Hapus proker: "${nama}"`); setToastMessage('Terhapus.'); } catch(e){ console.error(e); setToastMessage('Gagal menghapus proker: ' + (e?.message || e)); }
         }
     };
     
@@ -340,8 +340,8 @@ const AdminProker = () => {
                                             </span>
                                         </td>
                                         <td className="actions-cell">
-                                            <button onClick={() => handleEdit(item)} className="icon-btn edit" title="Edit"><Pencil size={16}/></button>
-                                            <button onClick={() => handleHapus(item.id, item.namaProgram)} className="icon-btn trash" title="Hapus"><Trash2 size={16}/></button>
+                                            <button aria-label="Edit" onClick={() => handleEdit(item)} className="icon-btn edit" title="Edit"><Pencil size={16}/></button>
+                                            <button aria-label="Hapus" onClick={() => handleHapus(item.id, item.namaProgram)} className="icon-btn trash" title="Hapus"><Trash2 size={16}/></button>
                                         </td>
                                     </tr>
                                 )) : <tr><td colSpan="5" className="text-center p-8">

@@ -83,7 +83,7 @@ export const CSS_STYLES = `
     .multimedia-grid.with-event { grid-template-columns: 1.5fr 1fr 1.5fr; } 
     .multimedia-grid.no-event { grid-template-columns: 1fr 1fr; max-width: 1200px; margin: 0 auto;}
 
-    .section-title-large { font-size: 28px; font-weight: 800; color: #0f172a; margin-bottom: 24px; display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+    .section-title-large { flex-wrap: wrap; font-size: 28px; font-weight: 800; color: #0f172a; margin-bottom: 24px; display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; }
     
     .media-frame { position: relative; width: 100%; padding-bottom: 56.25%; border-radius: 16px; overflow: hidden; background: #000; box-shadow: 0 15px 35px -5px rgba(0,0,0,0.15); transition: transform 0.3s ease; }
     .media-frame:hover { transform: translateY(-5px); }
@@ -98,15 +98,24 @@ export const CSS_STYLES = `
     .pulse-dot { width: 10px; height: 10px; background: #ef4444; border-radius: 50%; animation: blink 1.5s infinite; }
     @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
-    .event-title-main { color: #f59e0b; font-size: 2rem; margin: 0 0 16px 0; font-weight: 800; line-height: 1.2; position: relative; z-index: 2;}
+    .event-title-main { color: #f59e0b; font-size: 2rem; margin: 0 0 16px 0; font-weight: 800; line-height: 1.2; position: relative; z-index: 2; overflow-wrap: anywhere;}
     .event-desc-main { color: #cbd5e1; flex-grow: 1; margin: 0 0 32px 0; line-height: 1.6; font-size: 1.05rem; position: relative; z-index: 2;}
     
-    .btn-event-large { background: #f59e0b; color: #0f172a; padding: 14px 24px; border-radius: 12px; font-weight: 800; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px; transition: 0.3s; font-size: 1.05rem; position: relative; z-index: 2; }
+    .btn-event-large { max-width: 100%; text-align: center; background: #f59e0b; color: #0f172a; padding: 14px 24px; border-radius: 12px; font-weight: 800; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px; transition: 0.3s; font-size: 1.05rem; position: relative; z-index: 2; }
+    .event-howto-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 10px; padding: 0 12px; color: #fde68a; font-weight: 700; font-size: 0.95rem; text-decoration: underline; text-underline-offset: 3px; position: relative; z-index: 2; }
+    .event-howto-link:hover { color: #ffffff; }
     .btn-event-large:hover { background: #fbbf24; transform: translateY(-3px); box-shadow: 0 10px 25px rgba(245, 158, 11, 0.4);}
 
     /* RESPONSIVE */
+    .multimedia-grid > .grid-item { min-width: 0; }
+    /* Tiga kolom (video, banner pemilihan, peta) terlalu sempit di bawah ~1180px (kartu pemilihan tinggal ~220px). Aturan ini
+       harus berada SETELAH definisi kolom di atas; blok media pertama di atas kalah urutan, dan di sini dulu salah ketik
+       ("has-event"), sehingga dengan banner pemilihan aktif HP tetap tiga kolom. */
+    @media (max-width: 1180px) {
+        .multimedia-grid.with-event { grid-template-columns: 1fr; gap: 40px; }
+    }
     @media (max-width: 1024px) {
-        .multimedia-grid.has-event, .multimedia-grid.no-event { grid-template-columns: 1fr; gap: 40px; }
+        .multimedia-grid.with-event, .multimedia-grid.no-event { grid-template-columns: 1fr; gap: 40px; }
         .b-hero-title { font-size: 2.8rem; }
     }
     @media (max-width: 768px) {

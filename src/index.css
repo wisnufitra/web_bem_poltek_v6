@@ -23,6 +23,22 @@ code {
 }
 
 
+/* Cegah peramban HP membesarkan teks sendiri saat layar diputar */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Indikator fokus papan ketik yang terlihat untuk tautan, tombol, dan elemen yang bisa difokuskan. Hanya muncul saat dipakai
+   lewat keyboard (:focus-visible), jadi klik mouse/sentuh tidak berubah. Aturan kelas lain yang memang mengatur outline
+   (mis. kolom input dengan gaya fokus sendiri) tetap menang karena dimuat belakangan. */
+:where(a, button, select, summary, [role="button"], [role="link"], [tabindex="0"]):focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* Putar ikon pemuat (lucide Loader2 dsb.). Sebelumnya kelas ini hanya terdefinisi di sebagian halaman, jadi spinner di halaman
+   lain (mis. profil organisasi) diam kalau halaman pemilik gayanya belum pernah dibuka. */
+@keyframes bem-spin { to { transform: rotate(360deg); } }
+.animate-spin { animation: bem-spin 1s linear infinite; }
+
 /* Target sentuh (WCAG 2.5.8): tautan/ikon kecil di footer & halaman login diberi area klik yang layak tanpa mengubah teksnya */
 body .footer-link { display: inline-flex; align-items: center; min-height: 36px; }
 body .social-icon { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
