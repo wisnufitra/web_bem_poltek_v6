@@ -1,10 +1,11 @@
-// src/components/layanan-berkas/AdminBerkas.js
+// src/components/layanan-berkas/AdminBerkas.jsx -- "Verifikasi Berkas KM": ruang kerja verifikator untuk pengajuan SI-BERKAS (/layanan/berkaskm)
 import React, { useState, useEffect, useMemo } from 'react';
 import { safeHref } from '../../utils/safeUrl';
-import { useNavigate } from 'react-router-dom';
-import { db, auth } from '../../firebase/firebaseConfig';
+import { Link } from 'react-router-dom';
+import { db } from '../../firebase/firebaseConfig';
 import { collection, onSnapshot, query, doc, updateDoc, serverTimestamp, orderBy } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { useAdmin } from '../../layouts/AdminLayout';
+import { VERIFIER_LABELS, isBerkasMaster, verifierRolesFor, canAccessBerkas } from '../../utils/berkasRoles';
 import { logActivity } from '../../utils/logActivity';
 import { uploadToGoogleDrive } from '../../utils/driveUpload'; // Proyek ini tidak pakai Firebase Storage -- upload lewat Google Drive
 import { isSafeUrl } from '../../utils/isSafeUrl';
@@ -43,12 +44,12 @@ const FinalResponseUploader = ({ onUploadComplete }) => {
 
 
 const AdminBerkas = () => {
-    const [userProfile, setUserProfile] = useState(null);
+    // Profil diambil dari panel admin (AdminLayout) -- tidak lagi memuat ulang dokumen pengguna sendiri.
+    const { profil: userProfile } = useAdmin();
     const [submissions, setSubmissions] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedSubmission, setSelectedSubmission] = useState(null);
     const [catatanVerifikasi, setCatatanVerifikasi] = useState("");
-    const navigate = useNavigate();
     const [formFields, setFormFields] = useState([]);
     // Peran yang dipilih lewat dropdown "Verifikasi sebagai" -- dipakai baik oleh Master
     // (bisa bertindak sebagai peran apa saja) maupun akun multi-jabatan biasa (bisa
@@ -60,37 +61,13 @@ const AdminBerkas = () => {
     const [statusFilter, setStatusFilter] = useState("Semua");
     const [finalResponse, setFinalResponse] = useState({ catatan: '', fileUrl: '', fileName: '' });
 
-    const roleMapping = { 'Sekretariat Jenderal': 'sekjend', 'Kementerian Dalam Negeri': 'kemendagri', 'Kementerian Keuangan': 'kemenkeu', 'Banggar DPM': 'banggar' };
-    const verifierRoleLabels = { sekjend: 'Sekretaris Jenderal', kemendagri: 'Kementerian Dalam Negeri', kemenkeu: 'Kementerian Keuangan', banggar: 'Badan Anggaran DPM' };
+    const verifierRoleLabels = VERIFIER_LABELS;
+    // Hanya Master dan empat peran verifikator (Sekjen/Dagri/Keuangan BEM Pusat, Banggar DPM Pusat) yang boleh membuka daftar:
+    // aturan Firestore `submissions` melarang admin organisasi lain membaca daftar (berisi nama + kontak pengaju).
+    const hasAccess = canAccessBerkas(userProfile);
 
     useEffect(() => {
-        const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
-            if (currentUser) {
-                const userDocRef = doc(db, 'users', currentUser.uid);
-                const unsubProfile = onSnapshot(userDocRef, (docSnap) => {
-                    if (docSnap.exists()) {
-                        const data = docSnap.data();
-                        // GERBANG MASUK: gabungkan cek LEGACY (field flat `role`) dengan cek MODERN
-                        // (`role_global`) selama masa transisi data, supaya akun admin/master modern
-                        // yang tidak punya field `role` legacy tidak salah ditendang ke /login, dan
-                        // akun lama yang belum punya `role_global` tetap bisa lolos seperti sebelumnya.
-                        const legacyRoleMatch = data.role === 'admin' || data.role === 'master' || data.role === 'banggar';
-                        const modernRoleMatch = data.role_global === 'admin' || data.role_global === 'master';
-                        const assignmentBanggarMatch = Array.isArray(data.assignments) && data.assignments.some(
-                            (a) => (a?.division || '').toLowerCase().includes('banggar')
-                        );
-                        if (legacyRoleMatch || modernRoleMatch || assignmentBanggarMatch) {
-                            setUserProfile(data);
-                        } else {
-                            navigate('/login');
-                        }
-                    } else {
-                        navigate('/login');
-                    }
-                }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/AdminBerkas'); });
-                return () => unsubProfile();
-            } else { navigate('/login'); }
-        });
+        if (!hasAccess) { setLoading(false); return undefined; }
         const qSubmissions = query(collection(db, "submissions"), orderBy('createdAt', 'desc'));
         const unsubscribeSubmissions = onSnapshot(qSubmissions, (snapshot) => {
             setSubmissions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
@@ -100,9 +77,9 @@ const AdminBerkas = () => {
         const unsubscribeFields = onSnapshot(qFields, (snapshot) => {
             setFormFields(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         }, (error) => { reportSnapshotError(error, 'components/layanan-berkas/AdminBerkas'); });
-        return () => { unsubscribeAuth(); unsubscribeSubmissions(); unsubscribeFields(); };
-    }, [navigate]);
-    
+        return () => { unsubscribeSubmissions(); unsubscribeFields(); };
+    }, [hasAccess]);
+
     const filteredSubmissions = useMemo(() => {
         return submissions
             .filter(sub => {
@@ -113,57 +90,10 @@ const AdminBerkas = () => {
             });
     }, [submissions, searchTerm, statusFilter]);
 
-    // GERBANG VERIFIKASI (Tugas 2): getVerifierKeyForUser() lama hanya membaca field LEGACY
-    // `userProfile.kementerian` (tidak pernah diisi lagi oleh sistem manajemen pengguna modern)
-    // dan `userProfile.role === 'master'` (field lama, sekarang `role_global`) -- akibatnya
-    // semua akun modern (termasuk Master) tidak pernah lolos gerbang ini.
-    //
-    // Diganti dengan deteksi MODERN: iterasi SELURUH `userProfile.assignments[]` (bukan cuma
-    // satu "activeRole" tunggal seperti pola myPermissions di RktVerifikasi.jsx -- halaman ini
-    // tidak punya konsep role-switcher/activeRole) dan kumpulkan SET peran verifikator yang
-    // dia kualifikasi, supaya akun multi-jabatan terdeteksi benar. Field lama (`role`,
-    // `kementerian`) TETAP dicek sebagai fallback tambahan (OR), bukan dihapus, untuk berjaga
-    // kalau masih ada akun lama yang belum termigrasi ke `assignments[]`/`role_global`.
-    const isMasterUser = (profile) => {
-        if (!profile) return false;
-        return profile.role_global === 'master' || profile.role === 'master';
-    };
-
-    const getVerifierRolesForUser = (profile) => {
-        const roles = new Set();
-        if (!profile) return roles;
-
-        // Fallback LEGACY: field flat `kementerian`.
-        if (profile.kementerian && roleMapping[profile.kementerian]) {
-            roles.add(roleMapping[profile.kementerian]);
-        }
-
-        // MODERN: cek ke semua assignment, bukan cuma satu peran aktif.
-        const assignments = Array.isArray(profile.assignments) ? profile.assignments : [];
-        assignments.forEach((a) => {
-            const div = (a?.division || '').toLowerCase();
-            const pos = (a?.position || '').toLowerCase();
-            const eid = a?.entity_id;
-
-            if (div.includes('sekretaris') || div.includes('jendral') || div.includes('sekjen') || div.includes('sekretariat') || pos.includes('sekretaris') || pos.includes('sekjen')) {
-                roles.add('sekjend');
-            }
-            if (div.includes('dalam negeri') || div.includes('dagri')) {
-                roles.add('kemendagri');
-            }
-            if (div.includes('keuangan') || div.includes('bendahara') || pos.includes('bendahara')) {
-                roles.add('kemenkeu');
-            }
-            if (eid === 'dpm_pusat' && (div.includes('anggaran') || div.includes('banggar') || div.includes('inti') || div.includes('pimpinan') || pos.includes('inti') || pos.includes('pimpinan'))) {
-                roles.add('banggar');
-            }
-        });
-
-        return roles;
-    };
-
-    const userIsMaster = isMasterUser(userProfile);
-    const myVerifierRoles = useMemo(() => getVerifierRolesForUser(userProfile), [userProfile]); // eslint-disable-line react-hooks/exhaustive-deps
+    // GERBANG VERIFIKASI: aturan peran ada di src/utils/berkasRoles.ts (dipakai juga oleh menu panel). Seluruh
+    // `assignments[]` dibaca, bukan satu "peran aktif", supaya akun multi-jabatan terdeteksi benar.
+    const userIsMaster = isBerkasMaster(userProfile);
+    const myVerifierRoles = useMemo(() => verifierRolesFor(userProfile), [userProfile]);
     // Daftar peran yang bisa dipilih lewat dropdown "Verifikasi sebagai": Master bisa
     // bertindak sebagai peran apa saja (4 peran), akun biasa dibatasi ke peran yang dia
     // kualifikasi saja (bisa lebih dari satu kalau multi-jabatan).
@@ -246,57 +176,101 @@ const AdminBerkas = () => {
     };
 
     // --- Styles ---
-    const containerStyle = { maxWidth: '1200px', margin: '40px auto', padding: '20px' };
-    const cardStyle = (status) => ({ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.08)', marginBottom: '15px', cursor: 'pointer', borderLeft: `5px solid ${{ 'Revisi Diperlukan': '#ff9800', 'Disetujui': '#4CAF50', 'Selesai': '#607d8b', 'Diajukan': '#2196F3' }[status] || '#00092f'}` });
-    const modalOverlayStyle = { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.7)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 2000, padding: "20px" };
-    const modalContentStyle = { backgroundColor: "white", borderRadius: "12px", width: "100%", maxWidth: "800px", maxHeight: '90vh', overflowY: 'auto' };
-    const buttonStyle = { padding: "10px 20px", backgroundColor: "#00092f", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: "bold" };
-    const verifierStatusBoxStyle = (status) => ({ ...statusLabelStyle(status), padding: '6px 12px', width: '100px', textAlign: 'center' });
+    const containerStyle = { maxWidth: '1200px', margin: '0 auto', padding: '32px 20px 56px' };
+    const cardStyle = (status) => ({ borderLeft: `4px solid ${statusColor(status)}` });
+    const modalOverlayStyle = { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(15,23,42,0.6)", backdropFilter: 'blur(3px)', display: "flex", justifyContent: "center", alignItems: "center", zIndex: 2000, padding: '16px' };
+    const modalContentStyle = { backgroundColor: "white", borderRadius: "16px", width: "100%", maxWidth: "820px", maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 25px 60px rgba(15,23,42,0.35)' };
+    const buttonStyle = { padding: "10px 18px", backgroundColor: "#0f172a", color: "#fff", border: "none", borderRadius: "10px", cursor: "pointer", fontWeight: 700, fontSize: '14px', fontFamily: 'inherit' };
+    const verifierStatusBoxStyle = (status) => ({ ...statusLabelStyle(status), padding: '6px 12px', minWidth: '110px', textAlign: 'center' });
+    const STATUS_PALET = {
+        menunggu: { bg: '#f1f5f9', text: '#475569', bar: '#cbd5e1' },
+        diverifikasi: { bg: '#dcfce7', text: '#166534', bar: '#22c55e' },
+        revisi: { bg: '#ffedd5', text: '#9a3412', bar: '#f97316' },
+        revisidiperlukan: { bg: '#ffedd5', text: '#9a3412', bar: '#f97316' },
+        diajukan: { bg: '#dbeafe', text: '#1e40af', bar: '#3b82f6' },
+        dalamprosesverifikasi: { bg: '#e0e7ff', text: '#3730a3', bar: '#6366f1' },
+        disetujui: { bg: '#dcfce7', text: '#166534', bar: '#22c55e' },
+        selesai: { bg: '#e2e8f0', text: '#334155', bar: '#64748b' },
+    };
+    const paletOf = (status) => STATUS_PALET[status ? String(status).toLowerCase().replace(/\s/g, '') : 'menunggu'] || STATUS_PALET.menunggu;
+    const statusColor = (status) => paletOf(status).bar;
     const statusLabelStyle = (status) => {
-        const colors = { menunggu: { bg: '#e0e0e0', text: '#333' }, diverifikasi: { bg: '#4CAF50', text: 'white' }, revisi: { bg: '#ff9800', text: 'white' }, diajukan: { bg: '#2196F3', text: 'white' }, revisidiperlukan: { bg: '#ff9800', text: 'white' }, disetujui: { bg: '#4CAF50', text: 'white' }, selesai: {bg: '#607d8b', text: 'white'} };
-        const s = status ? status.toLowerCase().replace(/\s/g, '') : 'menunggu';
-        const color = colors[s] || colors.menunggu;
-        return { backgroundColor: color.bg, color: color.text, padding: '4px 8px', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' };
+        const c = paletOf(status);
+        return { backgroundColor: c.bg, color: c.text, padding: '4px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap', display: 'inline-block' };
     };
     return (
         <div style={containerStyle}>
             <InlineCss css={`
-                .ab-modal-content { padding: 30px; }
+                .ab-title { color: #0f172a; margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+                .ab-desc { margin: 8px 0 0; color: #64748b; font-size: 14px; line-height: 1.6; max-width: 660px; }
+                .ab-desc a { color: #2563eb; font-weight: 700; text-decoration: none; }
+                .ab-desc a:hover { text-decoration: underline; }
+                .ab-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; flex-wrap: wrap; gap: 20px; }
+                .ab-search { padding: 12px 14px; border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; width: 100%; max-width: 320px; font-size: 14px; font-family: inherit; box-sizing: border-box; }
+                .ab-search:focus, .ab-select:focus, .ab-textarea:focus { outline: 2px solid #2563eb33; border-color: #2563eb; }
+                .ab-tabs { display: inline-flex; gap: 4px; background: #f1f5f9; padding: 5px; border-radius: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+                .ab-tab { border: none; background: transparent; color: #64748b; padding: 9px 16px; border-radius: 10px; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit; }
+                .ab-tab:hover { color: #0f172a; }
+                .ab-tab.is-on { background: #fff; color: #2563eb; box-shadow: 0 1px 4px rgba(15,23,42,0.1); }
+                .ab-card { background: #fff; border: 1px solid #e2e8f0; padding: 18px 20px; border-radius: 14px; margin-bottom: 12px; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+                .ab-card:hover { box-shadow: 0 8px 22px rgba(15,23,42,0.08); transform: translateY(-1px); }
+                .ab-card-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+                .ab-card-title { margin: 0; color: #0f172a; font-size: 16px; font-weight: 700; }
+                .ab-card-sub { margin: 4px 0 0; color: #64748b; font-size: 13px; }
+                .ab-card-side { text-align: right; }
+                .ab-card-date { margin: 6px 0 0; color: #94a3b8; font-size: 12px; }
+                .ab-empty { text-align: center; padding: 40px 10px; color: #64748b; background: #fff; border: 1px dashed #cbd5e1; border-radius: 14px; }
+                .ab-modal-content { padding: 28px; }
+                .ab-modal-title { color: #0f172a; margin: 0; font-size: 22px; font-weight: 800; }
+                .ab-section { color: #0f172a; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 24px 0 12px; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; }
+                .ab-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 16px; border-radius: 12px; }
+                .ab-box.is-done { background: #f0fdf4; border-color: #bbf7d0; }
+                .ab-select, .ab-textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-family: inherit; font-size: 14px; box-sizing: border-box; margin-top: 6px; }
                 @media (max-width: 480px) {
                     .ab-modal-content { padding: 16px; }
+                    .ab-title { font-size: 24px; }
+                    .ab-card-side { text-align: left; }
                 }
             `} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '30px', flexWrap: 'wrap', gap: '20px' }}>
-                <h1 style={{ color: "#00092f", margin: 0 }}>Panel Admin Berkas</h1>
+            <div className="ab-head">
+                <div>
+                    <h1 className="ab-title">Verifikasi Berkas KM</h1>
+                    <p className="ab-desc">
+                        Pengajuan yang masuk lewat layanan publik <Link to="/layanan/berkaskm">SI-BERKAS</Link> (proposal, surat izin, LPJ/SPJ, surat lainnya).
+                        Empat pihak memverifikasi (Sekjen, Dagri, Keuangan, Banggar DPM), lalu Sekjen memberi ACC dan surat balasan.
+                        {(userIsMaster || myVerifierRoles.has('sekjend')) && <> Isi formulir pengajuan diatur di <Link to="/admin/kelola-form-berkas">Kelola Form Berkas KM</Link>.</>}
+                    </p>
+                </div>
                 <input maxLength={300}
                     type="text"
+                    className="ab-search"
+                    aria-label="Cari kegiatan atau penyelenggara"
                     placeholder="Cari kegiatan atau penyelenggara..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    style={{ padding: '12px', borderRadius: '8px', border: '1px solid #ccc', width: '100%', maxWidth: '300px' }}
                 />
             </div>
             
-            <div style={{display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap'}}>
+            <div className="ab-tabs" role="tablist">
                 {["Semua", "Dalam Proses Verifikasi", "Revisi Diperlukan", "Disetujui", "Selesai"].map(status => (
-                    <button key={status} onClick={() => setStatusFilter(status)} style={{...buttonStyle, backgroundColor: statusFilter === status ? '#00092f' : '#e0e0e0', color: statusFilter === status ? 'white' : '#333'}}>
+                    <button key={status} role="tab" aria-selected={statusFilter === status} onClick={() => setStatusFilter(status)} className={`ab-tab${statusFilter === status ? ' is-on' : ''}`}>
                         {status}
                     </button>
                 ))}
             </div>
 
-            {loading ? <p style={{ textAlign: 'center' }}>Memuat data pengajuan...</p> : filteredSubmissions.length === 0 ? <p style={{ textAlign: 'center' }}>Tidak ada pengajuan berkas yang cocok.</p> : (
+            {!hasAccess ? <p role="status" className="ab-empty">Halaman ini khusus untuk Master dan verifikator berkas: Sekretaris Jenderal, Kementerian Dalam Negeri, dan Kementerian Keuangan BEM Pusat, serta Badan Anggaran DPM Pusat.</p> : loading ? <p style={{ textAlign: 'center' }}>Memuat data pengajuan...</p> : filteredSubmissions.length === 0 ? <p style={{ textAlign: 'center' }}>Tidak ada pengajuan berkas yang cocok.</p> : (
                 <>
                     {filteredSubmissions.slice(0, displayLimit).map(sub => (
-                        <div key={sub.id} style={cardStyle(sub.currentStatus)} onClick={() => setSelectedSubmission(sub)}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                        <div key={sub.id} className="ab-card" style={cardStyle(sub.currentStatus)} onClick={() => setSelectedSubmission(sub)}>
+                            <div className="ab-card-row">
                                 <div>
-                                    <h4 style={{ margin: 0, color: '#00092f' }}>{sub.namaKegiatan}</h4>
-                                    <p style={{ margin: '5px 0 0', color: '#666', fontSize: '14px' }}>Oleh: {sub.penyelenggara} - Tiket: {sub.ticketId}</p>
+                                    <h4 className="ab-card-title">{sub.namaKegiatan}</h4>
+                                    <p className="ab-card-sub">{sub.penyelenggara} · Tiket {sub.ticketId}</p>
                                 </div>
-                                <div style={{textAlign: 'right'}}>
+                                <div className="ab-card-side">
                                     <span style={statusLabelStyle(sub.currentStatus)}>{sub.currentStatus}</span>
-                                    <p style={{ margin: '5px 0 0', color: '#aaa', fontSize: '12px' }}>{formatTimestamp(sub.createdAt)}</p>
+                                    <p className="ab-card-date">{formatTimestamp(sub.createdAt)}</p>
                                 </div>
                             </div>
                         </div>
@@ -313,17 +287,17 @@ const AdminBerkas = () => {
                 <div style={modalOverlayStyle}>
                     <div className="ab-modal-content" style={modalContentStyle}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', flexWrap: 'wrap', gap: '10px' }}>
-                           <h2 style={{ color: '#00092f', margin: 0, fontSize: '24px' }}>Detail Tiket: {selectedSubmission.ticketId}</h2>
-                           <button onClick={() => setSelectedSubmission(null)} style={{ ...buttonStyle, backgroundColor: '#6c757d' }}>Tutup</button>
+                           <h2 className="ab-modal-title">Detail Tiket: {selectedSubmission.ticketId}</h2>
+                           <button onClick={() => setSelectedSubmission(null)} style={{ ...buttonStyle, backgroundColor: '#64748b' }}>Tutup</button>
                         </div>
-                        <h4 style={{ color: '#00092f', marginTop: 0, borderBottom: '1px solid #eee', paddingBottom: '10px' }}>Informasi Pengajuan</h4>
+                        <h4 className="ab-section" style={{ marginTop: 0 }}>Informasi Pengajuan</h4>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: '15px 25px', marginBottom: '25px', fontSize: '15px' }}>
                             <div><strong>Nama Kegiatan:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.namaKegiatan}</p></div>
                             <div><strong>Penyelenggara:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.penyelenggara}</p></div>
                             <div><strong>Kontak:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{selectedSubmission.kontak}</p></div>
                             <div><strong>Tanggal Diajukan:</strong><p style={{ margin: '5px 0 0', color: '#555' }}>{formatTimestamp(selectedSubmission.createdAt)}</p></div>
                         </div>
-                        <h4 style={{ color: '#00092f', borderBottom: '1px solid #eee', paddingBottom: '10px' }}>Dokumen Terlampir</h4>
+                        <h4 className="ab-section">Dokumen Terlampir</h4>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))', gap: '15px', marginBottom: '25px', fontSize: '15px' }}>
                            {formFields.filter(field => field.type === 'file' && selectedSubmission[field.fieldName]).map(field => {
                                 const value = selectedSubmission[field.fieldName];
@@ -336,7 +310,7 @@ const AdminBerkas = () => {
                                             mode "Gunakan Tautan" di form publik) akan tereksekusi dengan hak akses
                                             admin saat diklik saat meninjau. Hanya URL http/https yang jadi tautan. */}
                                         {isSafeUrl(value) ? (
-                                            <a href={safeHref(value)} target="_blank" rel="noopener noreferrer" style={{color: '#00092f', fontWeight: 'bold', wordBreak: 'break-all', display: 'block', marginTop: '5px'}}>
+                                            <a href={safeHref(value)} target="_blank" rel="noopener noreferrer" style={{color: '#2563eb', fontWeight: 700, wordBreak: 'break-all', display: 'block', marginTop: '5px'}}>
                                                 {value}
                                             </a>
                                         ) : (
@@ -348,8 +322,8 @@ const AdminBerkas = () => {
                                 )
                            })}
                         </div>
-                        <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #eee' }} />
-                        <h4 style={{ color: '#00092f' }}>Status Verifikasi:</h4>
+                        
+                        <h4 className="ab-section">Status Verifikasi:</h4>
                         {selectedSubmission.verifiers && Object.entries(selectedSubmission.verifiers).map(([key, value]) => (
                             <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid #f0f0f0' }}>
                                 <div><strong style={{ textTransform: 'capitalize' }}>{key}</strong>{value.catatan && <p style={{ color: '#d32f2f', fontSize: '13px', margin: '5px 0 0' }}>Catatan: {value.catatan}</p>}</div>
@@ -358,19 +332,19 @@ const AdminBerkas = () => {
                         ))}
                         {(canVerify && !['Disetujui', 'Selesai'].includes(selectedSubmission.currentStatus)) && (
                             <>
-                                <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #eee' }} />
-                                <h4 style={{ color: '#00092f' }}>Tindakan Anda</h4>
-                                <div style={{ backgroundColor: '#f9f9f9', padding: '15px', borderRadius: '8px' }}>
-                                    {availableVerifierRoles.length > 1 && (<div style={{marginBottom: '15px'}}><label>Verifikasi sebagai:</label><select value={activeVerifierRole} onChange={(e) => setSelectedVerifierRole(e.target.value)} style={{width: '100%', padding: '8px', marginTop: '5px', borderRadius: '6px', border: '1px solid #ccc'}}>{availableVerifierRoles.map(role => <option key={role} value={role}>{verifierRoleLabels[role]}</option>)}</select></div>)}
+                                
+                                <h4 className="ab-section">Tindakan Anda</h4>
+                                <div className="ab-box">
+                                    {availableVerifierRoles.length > 1 && (<div style={{marginBottom: '15px'}}><label>Verifikasi sebagai:</label><select className="ab-select" value={activeVerifierRole} onChange={(e) => setSelectedVerifierRole(e.target.value)}>{availableVerifierRoles.map(role => <option key={role} value={role}>{verifierRoleLabels[role]}</option>)}</select></div>)}
                                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                                         {selectedSubmission.verifiers[activeVerifierRole]?.status !== 'diverifikasi' ? (
                                             <>
-                                                <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'diverifikasi')} style={{ ...buttonStyle, backgroundColor: '#4CAF50' }}>✅ Verifikasi</button>
-                                                <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'revisi')} style={{ ...buttonStyle, backgroundColor: '#ff9800' }}>⚠️ Minta Revisi</button>
-                                                <textarea value={catatanVerifikasi} onChange={(e) => setCatatanVerifikasi(e.target.value)} placeholder="Tulis catatan di sini (wajib jika revisi)..." style={{ flexGrow: 1, padding: '8px', borderRadius: '6px', border: '1px solid #ccc', minHeight: '40px' }} />
+                                                <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'diverifikasi')} style={{ ...buttonStyle, backgroundColor: '#16a34a' }}>Verifikasi</button>
+                                                <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'revisi')} style={{ ...buttonStyle, backgroundColor: '#ea580c' }}>Minta Revisi</button>
+                                                <textarea className="ab-textarea" value={catatanVerifikasi} onChange={(e) => setCatatanVerifikasi(e.target.value)} placeholder="Tulis catatan di sini (wajib jika revisi)..." style={{ flex: '1 1 220px', minHeight: 44, marginTop: 0 }} />
                                             </>
                                         ) : (
-                                            <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'menunggu')} style={{ ...buttonStyle, backgroundColor: '#757575' }}>❌ Batal Verifikasi</button>
+                                            <button onClick={() => handleUpdateVerification(selectedSubmission.id, activeVerifierRole, 'menunggu')} style={{ ...buttonStyle, backgroundColor: '#64748b' }}>Batalkan Verifikasi</button>
                                         )}
                                     </div>
                                 </div>
@@ -378,22 +352,22 @@ const AdminBerkas = () => {
                         )}
                         {userProfile && (userIsMaster || myVerifierRoles.has('sekjend')) && selectedSubmission.verifiers && Object.values(selectedSubmission.verifiers).every(v => v.status === 'diverifikasi') && selectedSubmission.currentStatus !== 'Disetujui' && selectedSubmission.currentStatus !== 'Selesai' && (
                             <>
-                                <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #eee' }} />
-                                <h4 style={{ color: '#00092f' }}>Persetujuan Final</h4>
-                                <button onClick={() => handleFinalApproval(selectedSubmission.id)} style={{ ...buttonStyle, width: '100%', backgroundColor: '#1e88e5', fontSize: '16px' }}>👍 ACC BERKAS INI</button>
+                                
+                                <h4 className="ab-section">Persetujuan Final</h4>
+                                <button onClick={() => handleFinalApproval(selectedSubmission.id)} style={{ ...buttonStyle, width: '100%', backgroundColor: '#2563eb', fontSize: '15px' }}>ACC Berkas Ini</button>
                             </>
                         )}
                         {userProfile && (userIsMaster || myVerifierRoles.has('sekjend')) && selectedSubmission.currentStatus === 'Disetujui' && (
                              <>
-                                <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #eee' }} />
-                                <h4 style={{ color: '#00092f' }}>Tindak Lanjut Final</h4>
-                                <div style={{ backgroundColor: '#e8f5e9', padding: '15px', borderRadius: '8px' }}>
+                                
+                                <h4 className="ab-section">Tindak Lanjut Final</h4>
+                                <div className="ab-box is-done">
                                     <div>
                                         <label>Unggah Surat Balasan (Opsional):</label>
                                         <FinalResponseUploader onUploadComplete={(url, name) => setFinalResponse(prev => ({...prev, fileUrl: url, fileName: name}))} />
                                     </div>
-                                    <div style={{marginTop: '15px'}}><label>Catatan Final (Opsional):</label><textarea value={finalResponse.catatan} onChange={(e) => setFinalResponse(prev => ({...prev, catatan: e.target.value}))} placeholder="Contoh: Surat fisik dapat diambil di sekretariat BEM." style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #ccc', minHeight: '60px', marginTop: '5px' }} /></div>
-                                    <button onClick={() => handleFinalResponse(selectedSubmission.id)} style={{ ...buttonStyle, backgroundColor: '#00796b', marginTop: '15px' }}>Tandai Selesai & Kirim</button>
+                                    <div style={{marginTop: '15px'}}><label>Catatan Final (Opsional):</label><textarea className="ab-textarea" value={finalResponse.catatan} onChange={(e) => setFinalResponse(prev => ({...prev, catatan: e.target.value}))} placeholder="Contoh: Surat fisik dapat diambil di sekretariat BEM." style={{ minHeight: 60 }} /></div>
+                                    <button onClick={() => handleFinalResponse(selectedSubmission.id)} style={{ ...buttonStyle, backgroundColor: '#0f766e', marginTop: '15px' }}>Tandai Selesai & Kirim</button>
                                 </div>
                             </>
                         )}

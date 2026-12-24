@@ -12,6 +12,14 @@ import { useI18n } from '../i18n/I18nProvider';
 import InlineCss from '../components/common/InlineCss';
 import { CSS_STYLES } from './Beranda.styles';
 
+// Salinan terakhir data hero disimpan di perangkat agar kunjungan berikutnya langsung menampilkan teks/gambar yang benar
+// tanpa menunggu Firestore (sebelumnya judul kosong sampai dokumen + gambar siap).
+const HERO_CACHE_KEY = 'beranda_hero_v1';
+const HERO_FIELDS = ['heroTitle', 'heroSubtitle', 'heroImage', 'heroPos', 'heroZoom'];
+const bacaCacheHero = () => {
+    try { return JSON.parse(localStorage.getItem(HERO_CACHE_KEY)) || {}; } catch { return {}; }
+};
+
 const Beranda = () => {
     const { t } = useI18n();
     // Berikan nilai default yang solid agar halaman bisa langsung dirender tanpa menunggu database.
@@ -24,11 +32,13 @@ const Beranda = () => {
         heroImage: "",
         heroPos: 50,
         heroZoom: 100,
-        videoAutoplay: false
+        videoAutoplay: false,
+        ...bacaCacheHero()
     });
+    // Gambar hero dimuat terpisah: teks langsung tampil di atas latar gradien, foto menyusul begitu selesai diunduh.
+    const [heroImgSiap, setHeroImgSiap] = useState('');
     
     const [upcomingEvent, setUpcomingEvent] = useState(null);
-    const [isDataReady, setIsDataReady] = useState(false); // Untuk mengatur animasi masuk
     // Banner pemilihan hanya bisa dibaca akun non-anonim (firestore.rules). Query-nya dijalankan SETELAH status login diketahui:
     // dulu dijalankan langsung saat halaman dibuka, sehingga pengunjung anonim selalu mendapat izin-ditolak, dan pengguna yang
     // login pun ditolak sekali (sesi belum pulih) lalu banner tidak pernah muncul sampai halaman dimuat ulang.
@@ -43,12 +53,28 @@ const Beranda = () => {
             if (docSnap.exists()) {
                 const data = docSnap.data();
                 setPageData(prev => ({ ...prev, ...data })); // Timpa default dengan data Firestore
+                try {
+                    const salin = {};
+                    HERO_FIELDS.forEach((k) => { if (data[k] !== undefined) salin[k] = data[k]; });
+                    localStorage.setItem(HERO_CACHE_KEY, JSON.stringify(salin));
+                } catch { /* penyimpanan penuh/dinonaktifkan: abaikan */ }
             }
-            setIsDataReady(true); // Data sudah masuk, picu animasi
-        }, (error) => { reportSnapshotError(error, 'pages/Beranda'); setIsDataReady(true); /* tampilkan teks bawaan bila gagal */ });
+        }, (error) => { reportSnapshotError(error, 'pages/Beranda');  });
 
         return () => unsubPage();
     }, []);
+
+    // Pramuat foto hero; latar gambar baru dipasang setelah selesai agar tidak menahan teks.
+    useEffect(() => {
+        const src = pageData.heroImage;
+        if (!src) { setHeroImgSiap(''); return undefined; }
+        let batal = false;
+        const img = new Image();
+        img.onload = () => { if (!batal) setHeroImgSiap(src); };
+        img.onerror = () => { if (!batal) setHeroImgSiap(''); };
+        img.src = src;
+        return () => { batal = true; };
+    }, [pageData.heroImage]);
 
     // 2. FETCH EVENT PEMILIHAN (hanya untuk pengguna yang sudah login; lihat catatan di atas)
     useEffect(() => {
@@ -97,11 +123,11 @@ const Beranda = () => {
 
             {/* HERO SECTION */}
             <section 
-                className={`b-hero ${isDataReady ? 'fade-in' : ''}`}
+                className="b-hero fade-in"
                 style={{
                     // url() hanya dipasang bila ada gambar (url() kosong membuat seluruh deklarasi gugur, termasuk lapisan gelap)
-                    backgroundImage: pageData.heroImage
-                        ? `linear-gradient(to bottom, rgba(15,23,42,0.5) 0%, rgba(15,23,42,0.95) 100%), url(${JSON.stringify(pageData.heroImage)})`
+                    backgroundImage: heroImgSiap
+                        ? `linear-gradient(to bottom, rgba(15,23,42,0.5) 0%, rgba(15,23,42,0.95) 100%), url(${JSON.stringify(heroImgSiap)})`
                         : 'linear-gradient(to bottom, rgba(15,23,42,0.5) 0%, rgba(15,23,42,0.95) 100%)',
                     backgroundPosition: `center ${pageData.heroPos || 50}%`,
                     backgroundSize: (pageData.heroZoom && pageData.heroZoom !== 100) ? `${pageData.heroZoom}%` : 'cover'
@@ -109,13 +135,13 @@ const Beranda = () => {
             >
                 <div className="b-hero-content">
                     <div className="badge-glass fade-in-up" style={{animationDelay: '0.1s'}}>
-                        <Zap size={16} color="#fbbf24"/> BEM KM Poltek Nuklir
+                        <Zap size={16} color="#fbbf24"/> {t('home.badge')}
                     </div>
                     <h1 className="b-hero-title fade-in-up" style={{animationDelay: '0.2s'}}>
-                        {isDataReady ? (pageData.heroTitle || t('home.heroTitle')) : ' '}
+                        {pageData.heroTitle || t('home.heroTitle')}
                     </h1>
                     <p className="b-hero-subtitle fade-in-up" style={{animationDelay: '0.3s'}}>
-                        {isDataReady ? (pageData.heroSubtitle || t('home.heroSubtitle')) : ' '}
+                        {pageData.heroSubtitle || t('home.heroSubtitle')}
                     </p>
                     
                     <div className="b-hero-actions fade-in-up" style={{animationDelay: '0.4s'}}>

@@ -8,6 +8,7 @@ import { useAdmin } from '../layouts/AdminLayout';
 import { logActivity } from "../utils/logActivity";
 import { askGemini } from "../utils/gasGateway"; // AI Gemini lewat gateway Apps Script (kunci tidak ada di klien)
 import { resizeImageToFile, uploadToGoogleDrive } from "../utils/driveUpload";
+import { isDataImage, countDataImages, dataImageBytes, dataUrlToBlob } from "../utils/beritaImages";
 
 // ICON IMPORTS LENGKAP
 import {
@@ -167,6 +168,7 @@ const KelolaBerita = () => {
     const [pendingNewImages, setPendingNewImages] = useState([]);
     const [pendingEditImages, setPendingEditImages] = useState([]);
     const [isUploadingImages, setIsUploadingImages] = useState(false);
+    const [migrasi, setMigrasi] = useState(null); // { jalan, selesai, total, gagal } saat memindahkan gambar lama ke Drive
 
     // FETCH DATA
     useEffect(() => {
@@ -203,6 +205,47 @@ const KelolaBerita = () => {
             }
         }
         setIsFormVisible(true);
+    };
+
+    // Gambar lama yang masih tersimpan di dalam dokumen Firestore (base64): membuat daftar berita berat (±1 MB per berita).
+    const legacy = useMemo(() => {
+        const docs = beritaList.filter(b => countDataImages(b.gambarList) > 0);
+        return { docs, bytes: docs.reduce((n, b) => n + dataImageBytes(b.gambarList), 0) };
+    }, [beritaList]);
+
+    // Ubah gambar base64 menjadi file di Drive; URL/blob lain dibiarkan. Mengembalikan daftar baru (urutan tetap).
+    const pindahkanGambarLama = async (list, folderHierarchy) => {
+        const out = [];
+        for (const img of list) {
+            if (!isDataImage(img)) { out.push(img); continue; }
+            const blob = dataUrlToBlob(img);
+            const mentah = new File([blob], 'berita.jpg', { type: blob.type || 'image/jpeg' });
+            const kecil = await resizeImageToFile(mentah, 1024, 0.8);
+            out.push(await uploadToGoogleDrive(kecil, folderHierarchy, true));
+        }
+        return out;
+    };
+
+    const jalankanMigrasi = async () => {
+        if (!legacy.docs.length || (migrasi && migrasi.jalan)) return;
+        if (!(await confirmAsync(`Pindahkan gambar lama dari ${legacy.docs.length} berita (±${(legacy.bytes / 1048576).toFixed(1)} MB) ke Google Drive? Proses ini membuat daftar berita jauh lebih ringan dan tidak mengubah isi berita.`))) return;
+        const total = legacy.docs.length;
+        let selesai = 0, gagal = 0;
+        setMigrasi({ jalan: true, selesai, total, gagal });
+        for (const b of legacy.docs) {
+            try {
+                const baru = await pindahkanGambarLama(b.gambarList, ["Berita", b.id]);
+                if (baru.some(isDataImage)) throw new Error('masih ada gambar lokal');
+                await updateDoc(doc(db, "berita", b.id), { gambarList: baru }); // hanya gambarList; tanggal/penulis tidak disentuh
+                selesai++;
+            } catch (err) {
+                gagal++;
+                console.warn('Migrasi gambar berita gagal:', b.id, err);
+            }
+            setMigrasi({ jalan: true, selesai, total, gagal });
+        }
+        setMigrasi({ jalan: false, selesai, total, gagal });
+        try { await logActivity(`Memindahkan gambar lama ke Drive: ${selesai}/${total} berita`); } catch (e) { /* log opsional */ }
     };
 
     // STATISTIK
@@ -380,6 +423,11 @@ const KelolaBerita = () => {
                 const urlMap = {};
                 pendingImages.forEach((item, i) => { urlMap[item.previewUrl] = uploadedUrls[i]; });
                 finalGambarList = finalGambarList.map(img => (typeof img === 'string' && img.startsWith('blob:')) ? urlMap[img] : img);
+            }
+
+            // Berita lama yang diedit: gambar base64 yang tersisa ikut dipindahkan ke Drive agar dokumen tidak membengkak.
+            if (finalGambarList.some(isDataImage)) {
+                finalGambarList = await pindahkanGambarLama(finalGambarList, showEditModal ? ["Berita", activeState.id] : ["Berita", activeState.judul || "Berita_Tanpa_Judul"]);
             }
 
             if (showEditModal) {
@@ -638,6 +686,23 @@ const KelolaBerita = () => {
                 <div className="stat-card"><div className="sc-icon bg-green"><Eye size={24}/></div><div><p className="sc-label">Total Pembaca</p><h3 className="sc-value">{stats.views}</h3></div></div>
                 <div className="stat-card"><div className="sc-icon bg-yellow"><Edit3 size={24}/></div><div><p className="sc-label">Artikel Draf</p><h3 className="sc-value">{stats.draf}</h3></div></div>
             </div>
+
+            {legacy.docs.length > 0 && (
+                <div className="admin-card mb-4" role="status" style={{border: '1px solid #fcd34d', background: '#fffbeb'}}>
+                    <p style={{margin: '0 0 8px', fontWeight: 700}}>Gambar lama membuat halaman Berita berat</p>
+                    <p style={{margin: '0 0 12px', color: '#475569', lineHeight: 1.5}}>
+                        {legacy.docs.length} berita masih menyimpan gambarnya langsung di database (±{(legacy.bytes / 1048576).toFixed(1)} MB). Setiap pengunjung halaman Berita ikut mengunduhnya. Pindahkan ke Google Drive satu kali saja; isi, tanggal, dan penulis berita tidak berubah.
+                    </p>
+                    <button type="button" className="btn-primary" onClick={jalankanMigrasi} disabled={!!(migrasi && migrasi.jalan)}>
+                        {migrasi && migrasi.jalan ? `Memindahkan… ${migrasi.selesai}/${migrasi.total}` : 'Pindahkan gambar lama ke Drive'}
+                    </button>
+                    {migrasi && !migrasi.jalan && (
+                        <p style={{margin: '10px 0 0', color: migrasi.gagal ? '#b45309' : '#15803d'}}>
+                            Selesai: {migrasi.selesai} dari {migrasi.total} berita berhasil{migrasi.gagal ? `, ${migrasi.gagal} gagal (coba jalankan lagi)` : ''}.
+                        </p>
+                    )}
+                </div>
+            )}
 
             {/* STUDIO PENULISAN */}
             {!isFormVisible && !showEditModal && (

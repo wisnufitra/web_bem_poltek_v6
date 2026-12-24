@@ -16,6 +16,7 @@ import { reportSnapshotError } from '../utils/snapshotError';
 import { confirmAsync } from '../utils/notify';
 import { createStyleElement } from '../utils/cspSafeStyle';
 import { cssStyles } from './AdminMasterVoting.styles';
+import { periodeAktifDari } from '../utils/periode';
 
 const StatCard = ({ icon, title, value, colorClass }) => ( 
     <div className={`stat-card ${colorClass}`}>
@@ -144,7 +145,7 @@ const AdminMasterVoting = () => {
                 division: "Kepanitiaan Independen",
                 entity_id: "panitia_voting",
                 entity_name: `KPU ${eventName}`,
-                period: sysConfig?.activePeriod || "2025/2026",
+                period: periodeAktifDari(sysConfig),
                 position: "Panitia E-Voting",
                 type: "kepanitiaan",
                 eventId: eventId

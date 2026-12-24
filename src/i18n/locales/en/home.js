@@ -1,7 +1,8 @@
 // Home page + latest news cards.
 const dictionary = {
   'home.howToVote': 'How-to-vote guide',
-  'home.heroTitle': 'Welcome to the Official Website of BEM KM Poltek Nuklir',
+  'home.heroTitle': 'Welcome to the Official Website of BEM Poltek Nuklir',
+  'home.badge': 'BEM Poltek Nuklir',
   'home.heroSubtitle': 'Serving through action, working for the nation. Together we build a better KM Poltek Nuklir student community.',
   'home.aboutUs': 'About Us',
   'home.viewStructure': 'View Structure',

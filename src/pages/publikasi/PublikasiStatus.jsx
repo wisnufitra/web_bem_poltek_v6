@@ -92,7 +92,7 @@ const PublikasiStatus = () => {
   const copyCitation = () => {
      if(!data) return;
      const year = data.tanggal_publikasi ? data.tanggal_publikasi.split('-')[0] : new Date().getFullYear();
-     const text = `${data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. (${year}). ${data.judul}. Repository BEM KM Poltek Nuklir.`;
+     const text = `${data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. (${year}). ${data.judul}. Repository BEM Poltek Nuklir.`;
      if (!navigator.clipboard || !navigator.clipboard.writeText) { notify(t('publikasi.copyUnsupported')); return; }
      navigator.clipboard.writeText(text).then(() => notify(t('publikasi.citationCopied'))).catch(() => notify(t('publikasi.copyFailed')));
   };
@@ -159,7 +159,9 @@ const PublikasiStatus = () => {
   const isRejected = data.status === 'rejected';
 
   // Menentukan tanggal tampilan (prioritas: format string -> tanggal input -> sekarang)
-  const displayDate = data.created_at_fmt || data.created_at_date || data.tanggal_publikasi || new Date().toLocaleDateString('id-ID');
+  const tglDokumen = (v) => { const d = v?.toDate ? v.toDate() : (typeof v?.seconds === 'number' ? new Date(v.seconds * 1000) : null); return d && !isNaN(d) ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'; };
+  const tglTtd = tglDokumen(isApproved ? (data.approved_at || data.updated_at) : data.created_at);
+  const displayDate = data.created_at_fmt || data.created_at_date || data.tanggal_publikasi || '-';
 
   const statusText = data.status === 'pending' ? t('publikasi.statusBadgePending') : (data.status === 'approved' ? t('publikasi.statusBadgeApproved') : data.status === 'rejected' ? t('publikasi.statusBadgeRejected') : (data.status || '-').toUpperCase());
 
@@ -226,15 +228,15 @@ const PublikasiStatus = () => {
             <div className="print-header">
               <img loading="lazy" decoding="async" src={logo} alt="Logo" className="print-logo" />
               <div className="print-header-text">
-                <h2>BEM KM POLTEK NUKLIR</h2>
-                <h3>SISTEM REPOSITORY KARYA ILMIAH MAHASISWA</h3>
-                <p>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
+                <h2>BADAN EKSEKUTIF MAHASISWA</h2>
+                <h3>POLITEKNIK TEKNOLOGI NUKLIR INDONESIA</h3>
+                <p>Sistem Repositori Ilmiah Digital (Open Access)<br/>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
               </div>
             </div>
             <div className="print-divider-thick"></div>
 
             <div className="print-doc-title">
-              <h1>{isApproved ? "BUKTI PENERBITAN DIGITAL" : "TANDA TERIMA PENYERAHAN"}</h1>
+              <h1>{isApproved ? "BUKTI PENERBITAN DIGITAL" : "TANDA TERIMA PENYERAHAN DOKUMEN"}</h1>
               <p>{isApproved ? "Digital Publication Certificate" : "Submission Receipt"}</p>
             </div>
 
@@ -248,7 +250,7 @@ const PublikasiStatus = () => {
                   <tr><td className="td-label">Jenis Karya</td><td className="td-val">{data.jenis_karya}</td></tr>
                   <tr><td className="td-label">Penulis Utama</td><td className="td-val">{data.penulis?.[0]?.nama || '-'} ({data.penulis?.[0]?.nim || '-'})</td></tr>
                   <tr><td className="td-label">Program Studi</td><td className="td-val">{data.prodi}</td></tr>
-                  <tr><td className="td-label">Tanggal Upload</td><td className="td-val">{displayDate}</td></tr>
+                  <tr><td className="td-label">Tanggal Submit</td><td className="td-val">{displayDate}</td></tr>
                   <tr><td className="td-label">Status Terkini</td><td className="td-val" style={{textTransform:'uppercase', fontWeight:'bold'}}>{data.status}</td></tr>
                 </tbody>
               </table>
@@ -259,7 +261,7 @@ const PublikasiStatus = () => {
                   <span>Scan untuk Validasi</span>
                 </div>
                 <div className="signature-section">
-                  <p>Yogyakarta, {new Date().toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'})}</p>
+                  <p>Sleman, {tglTtd}</p>
                   <div className="digital-stamp">
                     <span>{isApproved ? "PUBLISHED / VALID" : "TERVERIFIKASI SISTEM"}</span>
                     <small>REPOSITORY BEM</small>
@@ -269,7 +271,7 @@ const PublikasiStatus = () => {
               </div>
             </div>
             <div className="print-bottom-footer">
-              <p>Dokumen ini dihasilkan secara otomatis oleh komputer dan sah tanpa tanda tangan basah.</p>
+              <p>Dokumen ini diterbitkan secara elektronik oleh sistem Repository BEM KM Poltek Nuklir dan sah tanpa tanda tangan basah. Keaslian dapat diperiksa dengan memindai kode QR.</p>
             </div>
           </div>
 

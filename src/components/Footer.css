@@ -58,3 +58,23 @@
 .support-logo:hover {
   filter: grayscale(0%) contrast(100%) brightness(1); /* Opsional: Logo berwarna saat di-hover */
 }
+
+/* --- Gaya yang dulu sebaris di Footer.jsx --- */
+.footer-brand { display: flex; align-items: center; gap: 15px; margin-bottom: 15px; }
+.footer-brand-logo { height: 60px; }
+.footer-brand-name { margin: 0; color: white; font-size: 22px; }
+.footer-tagline { line-height: 1.6; }
+.footer-address { margin: 0 0 10px; font-style: normal; line-height: 1.6; }
+.footer-email { overflow-wrap: anywhere; margin-bottom: 0; }
+.social-svg { width: 24px; height: 24px; }
+.footer-support { text-align: center; margin-top: 40px; }
+.footer-support-label { font-size: 14px; color: #c9caca; }
+.footer-support-logos { display: flex; justify-content: center; align-items: center; gap: 30px; margin-top: 15px; flex-wrap: wrap; }
+.footer-copy { text-align: center; margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 14px; color: #c9caca; }
+
+/* Daftar navigasi panjang: dua kolom di layar lebar, satu kolom di HP; area ketuk cukup besar */
+.footer-links { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; }
+.footer-links .footer-link { margin-bottom: 0; padding: 6px 0; }
+.footer-link:focus-visible, .social-icon:focus-visible { outline: 2px solid #ffd700; outline-offset: 3px; border-radius: 4px; }
+@media (max-width: 420px) { .footer-links { grid-template-columns: 1fr; } }
+@media (min-width: 900px) { .footer-grid { grid-template-columns: 1fr 1.4fr 1fr; } }

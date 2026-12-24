@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, UploadCloud, FileText, UserPlus, Save, Sparkles, Award } from 'lucide-react';
+import { ArrowLeft, UploadCloud, FileText, UserPlus, Save, Sparkles, Award, HelpCircle } from 'lucide-react';
 import { db } from '../../firebase/firebaseConfig';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { reportSnapshotError } from '../../utils/snapshotError';
@@ -57,7 +57,7 @@ const PublikasiPanduan = () => {
          </div>
 
          {/* Timeline Steps */}
-         <div className="timeline" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity 0.2s' }}>
+         <div className="timeline" aria-busy={loading}>
             {panduanSteps.map((step, idx) => {
                const isLast = idx === panduanSteps.length - 1;
                const Icon = STEP_ICONS[idx % STEP_ICONS.length];
@@ -84,6 +84,15 @@ const PublikasiPanduan = () => {
                   </div>
                );
             })}
+         </div>
+
+         <div className="cta-card">
+            <h2>{t('publikasi.guideCtaTitle')}</h2>
+            <p>{t('publikasi.guideCtaDesc')}</p>
+            <div className="cta-actions">
+               <Link to="/login" className="cta-primary"><UploadCloud size={18} aria-hidden="true"/> {t('publikasi.guideCtaStart')}</Link>
+               <Link to="/publikasi/bantuan" className="cta-secondary"><HelpCircle size={18} aria-hidden="true"/> {t('publikasi.guideCtaHelp')}</Link>
+            </div>
          </div>
       </div>
 

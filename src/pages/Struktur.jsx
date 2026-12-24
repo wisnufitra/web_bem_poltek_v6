@@ -4,11 +4,18 @@ import { safeHref } from '../utils/safeUrl';
 import { db } from "../firebase/firebaseConfig";
 import { collection, onSnapshot, query, where, limit, getDoc, doc } from "firebase/firestore";
 
-import { Users, Network, BookOpen, Mail, Instagram, Linkedin, GraduationCap, X, Phone, ShieldCheck, Loader2 } from 'lucide-react';
+import { Users, Network, BookOpen, Mail, Instagram, Linkedin, GraduationCap, X, Phone, ShieldCheck } from 'lucide-react';
 import './StrukturPublic.css'; // <-- INI CARA IMPORT CSS YANG BENAR DAN AMAN
 import { reportSnapshotError } from '../utils/snapshotError';
 import { useModalBehavior, keyActivate } from '../hooks/useModalBehavior';
 import { useI18n } from '../i18n/I18nProvider';
+import { tidyName } from '../utils/personName';
+import { canonicalProdiName } from '../utils/prodi';
+
+// Salinan terakhir data publik struktur: kunjungan berikutnya langsung tampil dan langganan divisi tidak menunggu kueri kabinet.
+const STRUKTUR_CACHE_KEY = 'struktur_publik_v1';
+const bacaCache = () => { try { const c = JSON.parse(localStorage.getItem(STRUKTUR_CACHE_KEY) || 'null'); return c && typeof c === 'object' ? c : null; } catch (e) { return null; } };
+const tulisCache = (data) => { try { localStorage.setItem(STRUKTUR_CACHE_KEY, JSON.stringify(data)); } catch (e) { /* penyimpanan penuh/dimatikan: abaikan */ } };
 
 // Avatar cadangan (inisial nama) dipakai bila foto kosong atau gagal dimuat
 const avatarCadangan = (nama) => `https://ui-avatars.com/api/?name=${encodeURIComponent(nama || 'BEM')}&background=eff6ff&color=1d4ed8&bold=true`;
@@ -26,7 +33,7 @@ const tautanInstagram = (v) => {
 
 const StrukturCard = ({ anggota, onCardClick }) => {
     const { t } = useI18n();
-    const nama = anggota.nama || t('structure.defaultMemberName');
+    const nama = tidyName(anggota.nama) || t('structure.defaultMemberName');
     const jabatan = anggota.jabatan || t('structure.defaultMember');
     return (
         <div className="struktur-card" role="button" tabIndex={0} aria-label={t('structure.viewProfile', { nama, jabatan })} onClick={onCardClick} onKeyDown={keyActivate(onCardClick)}>
@@ -54,12 +61,13 @@ const StrukturCard = ({ anggota, onCardClick }) => {
 
 const Struktur = () => {
     const { t } = useI18n();
-    const [activeKabinet, setActiveKabinet] = useState(null);
-    const [divisiList, setDivisiList] = useState([]);
-    const [pembina, setPembina] = useState([]);
-    const [metadata, setMetadata] = useState({});
+    const [cache] = useState(bacaCache);
+    const [activeKabinet, setActiveKabinet] = useState(cache ? cache.kabinet || null : null);
+    const [divisiList, setDivisiList] = useState(cache && Array.isArray(cache.divisi) ? cache.divisi : []);
+    const [pembina, setPembina] = useState(cache && Array.isArray(cache.pembina) ? cache.pembina : []);
+    const [metadata, setMetadata] = useState(cache && cache.metadata ? cache.metadata : {});
     
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(!(cache && cache.kabinet));
     const [selectedMember, setSelectedMember] = useState(null);
 
     // 1. FETCH DATA UTAMA
@@ -108,6 +116,12 @@ const Struktur = () => {
         return () => unsubDivisi();
     }, [activeKabinetId]);
 
+    // Simpan salinan setelah data segar masuk (bukan saat memuat dari salinan lama)
+    useEffect(() => {
+        if (loading || !activeKabinet) return;
+        tulisCache({ kabinet: activeKabinet, divisi: divisiList, pembina, metadata });
+    }, [loading, activeKabinet, divisiList, pembina, metadata]);
+
     // 3. LOGIKA MERGE DATA (+ urutan divisi)
     const mergedDivisi = useMemo(() => {
         const predefinedOrder = (activeKabinet && metadata[activeKabinet.orgId] && metadata[activeKabinet.orgId].divisions) || [];
@@ -129,7 +143,7 @@ const Struktur = () => {
                 return {
                     isLinked,
                     jabatan: ang.jabatan || '', // teks cadangan ("Anggota") ditentukan saat tampil, mengikuti bahasa
-                    nama: ang.namaLegacy || '',
+                    nama: tidyName(ang.namaLegacy),
                     prodi: ang.prodiLegacy || '',
                     foto: ang.fotoResmi || avatarCadangan(ang.namaLegacy),
                     // PERBAIKAN PRIVASI (2026-07-30): NIM sengaja TIDAK lagi dibaca/ditampilkan di
@@ -152,7 +166,7 @@ const Struktur = () => {
         mergedDivisi.forEach(divisi => {
             totalAnggota += divisi.anggota.length;
             divisi.anggota.forEach(anggota => {
-                const p = (anggota.prodi || 'Tidak Disebutkan').trim();
+                const p = canonicalProdiName((anggota.prodi || 'Tidak Disebutkan').trim()) || 'Tidak Disebutkan';
                 if(p !== 'Tidak Disebutkan') prodiCount[p] = (prodiCount[p] || 0) + 1;
             });
         });
@@ -172,7 +186,7 @@ const Struktur = () => {
     // --- MODAL DIGITAL ID CARD ---
     const DetailModal = ({ member, onClose }) => {
         if (!member) return null;
-        const nama = member.nama || t('structure.defaultMemberName');
+        const nama = tidyName(member.nama) || t('structure.defaultMemberName');
         const jabatan = member.jabatan || t('structure.defaultMember');
         return (
             <div className="modal-overlay" onClick={onClose}>
@@ -243,7 +257,14 @@ const Struktur = () => {
             
             <div className="struktur-public-page">
                 {loading ? (
-                    <div className="loading-container"><Loader2 className="animate-spin" size={40}/> <p>{t('structure.loading')}</p></div>
+                    <div className="struktur-skeleton" role="status" aria-live="polite" aria-label={t('structure.loading')}>
+                        {[0, 1, 2].map((g) => (
+                            <div key={g} className="skel-group">
+                                <div className="skel-title"></div>
+                                <div className="skel-grid">{Array.from({ length: g === 0 ? 1 : 4 }, (_, i) => <div key={i} className="skel-card"></div>)}</div>
+                            </div>
+                        ))}
+                    </div>
                 ) : !activeKabinet && pembina.length === 0 ? (
                     <div className="empty-state-public">
                         <Users size={48} />
@@ -307,7 +328,7 @@ const Struktur = () => {
                                         <div key={idx} className="stat-card">
                                             <div className="sc-icon highlight"><BookOpen size={24}/></div>
                                             <div className="sc-info">
-                                                <h4 title={prodiName} style={{whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', maxWidth:'120px'}}>{prodiName}</h4>
+                                                <h4 title={prodiName}>{prodiName}</h4>
                                                 <p>{count} <span>{t('structure.students')}</span></p>
                                             </div>
                                         </div>

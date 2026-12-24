@@ -25,12 +25,15 @@ import { confirmAsync } from '../../../utils/notify';
 import InlineCss from '../../../components/common/InlineCss';
 import { CSS_STYLES } from './PengajuanSurat.styles';
 import { Toast } from '../../../components/common/Toast';
+import { bolehMengajukan } from '../../../utils/jabatan';
+import BannerHanyaLihat from '../../../components/common/BannerHanyaLihat';
+import { periodeAktifDari } from '../../../utils/periode';
 
 // --- KOMPONEN TOAST ---
 
 const PengajuanSurat = () => {
     const { profil, activeRole, sysConfig } = useAdmin();
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const periodeAktif = periodeAktifDari(sysConfig);
 
     // State Form
     const [form, setForm] = useState({ targetRoles: [], subject: '', description: '' });
@@ -57,6 +60,7 @@ const PengajuanSurat = () => {
     };
 
     const showToast = (msg, type = 'success') => setToast({ msg, type });
+    const bolehKirim = profil?.role_global === 'master' || bolehMengajukan(activeRole);
 
     const toggleTargetRole = (id) => {
         setForm(prev => {
@@ -153,6 +157,7 @@ const PengajuanSurat = () => {
     // sepihak lagi, harus hubungi verifikator terkait). Pola "ubah status", bukan hapus
     // dokumen -- konsisten dengan alur batal di Peminjaman SC (status:'dibatalkan').
     const handleBatalkan = async (surat) => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (!await confirmAsync(`Batalkan surat "${surat.subject}"? Aksi ini tidak bisa diurungkan.`)) return;
         try {
             await updateDoc(doc(db, 'external_letters', surat.id), { status: 'DIBATALKAN' });
@@ -165,6 +170,7 @@ const PengajuanSurat = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         
         if (form.targetRoles.length === 0 || !form.subject.trim() || fileSurats.length === 0) {
             return showToast('Pilih minimal satu tujuan, isi perihal, dan unggah lampiran.', 'error');
@@ -263,6 +269,7 @@ const PengajuanSurat = () => {
     return (
         <div className="surat-container">
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+            {!bolehKirim && <BannerHanyaLihat />}
             <InlineCss css={CSS_STYLES} />
 
             <div className="page-header">

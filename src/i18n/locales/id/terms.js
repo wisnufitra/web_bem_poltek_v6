@@ -1,7 +1,7 @@
 // Halaman Syarat & Ketentuan. Teks Indonesia = sumber.
 const dictionary = {
   'terms.title': 'Syarat & Ketentuan',
-  'terms.updated': 'Terakhir diperbarui: 2 Oktober 2025',
+  'terms.updated': 'Terakhir diperbarui: 23 Desember 2026',
   'terms.s1.title': '1. Penerimaan Persyaratan',
   'terms.s1.body': 'Dengan mendaftar dan menggunakan Portal BEM Politeknik Teknologi Nuklir Indonesia ("Layanan"), Anda setuju untuk terikat oleh Syarat & Ketentuan ini. Jika Anda tidak menyetujui bagian mana pun dari persyaratan ini, Anda tidak diizinkan untuk menggunakan Layanan.',
   'terms.s2.title': '2. Deskripsi Layanan',
@@ -13,7 +13,7 @@ const dictionary = {
   'terms.s3.i3': 'Menggunakan Layanan ini hanya untuk tujuan yang sah dan sesuai dengan fungsinya sebagai anggota BEM.',
   'terms.s3.i4': 'Tidak menyalahgunakan Layanan untuk menyebarkan konten ilegal, kebencian, atau melanggar hak kekayaan intelektual.',
   'terms.s4.title': '4. Kebijakan Privasi',
-  'terms.s4.body': 'Data pribadi yang Anda berikan saat pendaftaran, seperti nama, email, dan kementerian, akan disimpan dan dikelola sesuai dengan kebijakan privasi kami. Kami berkomitmen untuk melindungi data Anda dan tidak akan membagikannya kepada pihak ketiga tanpa persetujuan Anda, kecuali diwajibkan oleh hukum.',
+  'terms.s4.body': 'Data pribadi yang Anda berikan saat pendaftaran dikelola menurut Kebijakan Privasi kami. Kami tidak menjual data Anda dan hanya membagikannya kepada penyedia layanan teknis yang dijelaskan di sana, atau bila diwajibkan oleh hukum.',
   'terms.s5.title': '5. Pembatasan Tanggung Jawab',
   'terms.s5.body': 'Administrator tidak bertanggung jawab atas kehilangan data atau kerusakan yang timbul dari penggunaan Layanan yang tidak semestinya. Layanan disediakan "sebagaimana adanya" tanpa jaminan apa pun.',
   'terms.s6.title': '6. Perubahan Persyaratan',

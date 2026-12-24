@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { db, auth } from '../../firebase/firebaseConfig';
-import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, where, orderBy, limit, writeBatch } from 'firebase/firestore';
+import { collection, getDocs, getCountFromServer, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
   Users,
@@ -40,6 +40,10 @@ import { reconcileUserDirectory, writeDirectoryEntry } from '../../utils/userDir
 import { UNVERIFIED_RETENTION_DAYS } from '../../utils/emailVerification';
 import { isProtectedRole, isKpuAssignment, roleAfterRemoval } from '../../utils/roleSafety';
 import { cleanName, cleanNim, validateField } from '../../utils/registerValidation';
+import { canonicalProdiName } from '../../utils/prodi';
+import { useAdmin } from '../../layouts/AdminLayout';
+import { periodeAktifDari } from '../../utils/periode';
+import { keRiwayat } from '../../utils/jabatan';
 
 const ITEMS_PER_PAGE = 10;
 
@@ -169,11 +173,11 @@ const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
                             <p>{user.email}</p>
                             <div className="badge-container">
                                 <span className={`status-pill ${user.role_global}`}>{roleLabel(user.role_global)}</span>
-                                {user.isVerifiedStudent ? (
+                                {user.role_global === 'mahasiswa' && (user.isVerifiedStudent ? (
                                     <span className="status-pill verified"><ShieldCheck size={12}/> Disetujui</span>
                                 ) : (
                                     <span className="status-pill pending" title="Belum disetujui admin/KPU sebagai mahasiswa"><ShieldAlert size={12}/> Belum disetujui</span>
-                                )}
+                                ))}
                             </div>
                         </div>
                     </div>
@@ -185,6 +189,10 @@ const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
                             <div className="meta-row">
                                 <span>Nomor Induk (NIM)</span>
                                 <strong>{user.nim || '-'}</strong>
+                            </div>
+                            <div className="meta-row">
+                                <span>Program Studi</span>
+                                <strong>{canonicalProdiName(user.prodi || user.programStudi) || '-'}</strong>
                             </div>
                             <div className="meta-row">
                                 <span>Tanggal Terdaftar</span>
@@ -214,7 +222,7 @@ const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
                                     <div key={idx} className="role-card">
                                         <div className="role-head">
                                             <strong>{role.position}</strong>
-                                            <span className="period-badge">{role.period || '2025/2026'}</span>
+                                            <span className="period-badge">{role.period || '-'}</span>
                                         </div>
                                         <p className="role-org"><Building2 size={12}/> {role.entity_name}</p>
                                         <p className="role-div">{role.division}</p>
@@ -228,6 +236,24 @@ const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
                             </div>
                         )}
                     </div>
+
+                    {Array.isArray(user.riwayat_jabatan) && user.riwayat_jabatan.length > 0 && (
+                        <div className="drawer-section">
+                            <h5><Shield size={14}/> Riwayat Jabatan (berakhir)</h5>
+                            <div className="role-list">
+                                {[...user.riwayat_jabatan].reverse().map((role, idx) => (
+                                    <div key={idx} className="role-card" style={{opacity: 0.85}}>
+                                        <div className="role-head">
+                                            <strong>{role.position}</strong>
+                                            <span className="period-badge">{role.period || '-'}</span>
+                                        </div>
+                                        <p className="role-org"><Building2 size={12}/> {role.entity_name}</p>
+                                        <p className="role-div">{role.division} • {role.endedReason === 'dicabut' ? 'dicabut' : 'periode berakhir'}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Audit Logs */}
                     <div className="drawer-section">
@@ -257,6 +283,9 @@ const UserDetailDrawer = ({ user, onClose, auditLogs, logsError }) => {
 
 // --- MAIN COMPONENT ---
 const UserManagement = () => {
+    const { sysConfig } = useAdmin();
+    // Periode jabatan bawaan mengikuti periode aktif di Konfigurasi Sistem (dulu selalu "2025/2026" walau periodenya sudah berganti).
+    const periodeBawaan = periodeAktifDari(sysConfig);
     const [users, setUsers] = useState([]);
     const [masterOrg, setMasterOrg] = useState({});
     const [loading, setLoading] = useState(true);
@@ -280,7 +309,7 @@ const UserManagement = () => {
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     
     const [assignMode, setAssignMode] = useState('single'); 
-    const [assignForm, setAssignForm] = useState({ orgId: '', division: '', position: '', period: '2025/2026' });
+    const [assignForm, setAssignForm] = useState({ orgId: '', division: '', position: '', period: periodeAktifDari(null) });
     const [editForm, setEditForm] = useState({ id: '', namaTampilan: '', nim: '', email: '', prodi: '' });
     
     const [isSaving, setIsSaving] = useState(false);
@@ -349,6 +378,15 @@ const UserManagement = () => {
     // mendadak kehilangan akses dokumen internal/aset/berita/anggaran/RKT. Aman dijalankan
     // berkali-kali (idempotent -- menghitung ulang dari assignments yang ada, bukan menambah).
     const [isBackfillingEntityIds, setIsBackfillingEntityIds] = useState(false);
+    // Jumlah akun login yang menunggu dihapus skrip admin (null = tidak diketahui)
+    const [queueCount, setQueueCount] = useState(null);
+    useEffect(() => {
+        let batal = false;
+        getCountFromServer(collection(db, 'auth_cleanup_queue'))
+            .then((r) => { if (!batal) setQueueCount(r.data().count); })
+            .catch(() => { /* aturan belum dipasang / tanpa izin: biarkan tanpa angka */ });
+        return () => { batal = true; };
+    }, []);
     const handleBackfillAssignedEntityIds = async () => {
         if (!await confirmAsync('Sinkronkan ulang field assignedEntityIds untuk SEMUA pengguna berdasarkan assignments yang sudah ada? Wajib dijalankan sebelum rules keamanan terbaru aktif. Aman dijalankan berkali-kali. Lanjutkan?')) return;
         setIsBackfillingEntityIds(true);
@@ -442,7 +480,7 @@ const UserManagement = () => {
             namaTampilan: user.namaTampilan || '', 
             nim: user.nim || '', 
             email: user.email || '',
-            prodi: user.prodi || '' // <-- TAMBAHKAN INI
+            prodi: canonicalProdiName(user.prodi || user.programStudi)
         });
         setIsEditModalOpen(true);
     };
@@ -453,7 +491,7 @@ const UserManagement = () => {
         // Bersihkan isian dulu: dulu nama berisi spasi saja lolos, dan spasi di awal/akhir ikut tersimpan.
         const namaTampilan = cleanName(editForm.namaTampilan);
         const nim = cleanNim(editForm.nim);
-        const prodi = cleanName(editForm.prodi);
+        const prodi = canonicalProdiName(cleanName(editForm.prodi));
         if (!namaTampilan) return showToast("Nama tidak boleh kosong", "error");
         const asal = users.find(u => u.id === editForm.id);
         // NIM lama yang tidak diubah tidak divalidasi ulang, supaya data lama tetap bisa diperbaiki namanya. Kosong = akun non-mahasiswa.
@@ -481,7 +519,7 @@ const UserManagement = () => {
     const handleOpenAssign = (mode, user = null) => {
         setAssignMode(mode);
         setAssignTarget(mode === 'single' ? user : null);
-        setAssignForm({ orgId: '', division: '', position: '', period: '2025/2026' });
+        setAssignForm({ orgId: '', division: '', position: '', period: periodeBawaan });
         setIsAssignModalOpen(true);
     };
 
@@ -569,8 +607,10 @@ const UserManagement = () => {
             // lain (mis. jabatan lain di organisasi sama), entity_id itu tetap dipertahankan;
             // kalau tidak ada assignment lain ke organisasi itu, entity_id-nya ikut dicabut.
             const newEntityIds = Array.from(new Set(newAssigns.map(a => a.entity_id)));
-            await updateDoc(doc(db, 'users', userId), { assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds });
-            setUsers(prev => prev.map(u => u.id === userId ? { ...u, assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds } : u));
+            // Jabatan yang dicabut dicatat ke riwayat (tampil di profil orang itu), bukan hilang begitu saja.
+            const riwayatBaru = [...(Array.isArray(target.riwayat_jabatan) ? target.riwayat_jabatan : []), keRiwayat(target.assignments[idx], 'dicabut', new Date().toISOString())];
+            await updateDoc(doc(db, 'users', userId), { assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds, riwayat_jabatan: riwayatBaru });
+            setUsers(prev => prev.map(u => u.id === userId ? { ...u, assignments: newAssigns, role_global: newRoleGlobal, assignedEntityIds: newEntityIds, riwayat_jabatan: riwayatBaru } : u));
             showToast("Jabatan dicabut");
         } catch (e) { console.error(e); showToast("Gagal mencabut jabatan", "error"); }
     };
@@ -581,15 +621,27 @@ const UserManagement = () => {
         try {
             await deleteDoc(doc(db, 'users', confirmModal.userId));
             try { await deleteDoc(doc(db, 'users_directory', confirmModal.userId)); } catch (dirError) { /* direktori nama: bukan jalur kritis */ }
+            // Akun login tidak bisa dihapus dari browser: catat di antrean agar skrip admin menghapusnya (email lalu bebas dipakai mendaftar lagi).
+            let diantrekan = true;
+            try {
+                const target = users.find(u => u.id === confirmModal.userId);
+                await setDoc(doc(db, 'auth_cleanup_queue', confirmModal.userId), {
+                    uid: confirmModal.userId, email: (target && target.email) || '', namaTampilan: confirmModal.name || '',
+                    requestedAt: serverTimestamp(), requestedBy: auth.currentUser ? auth.currentUser.uid : ''
+                });
+                setQueueCount(c => (c === null ? c : c + 1));
+            } catch (queueError) { diantrekan = false; console.warn('Antrean hapus akun gagal dicatat:', queueError && queueError.code); }
             setUsers(prev => prev.filter(u => u.id !== confirmModal.userId));
             setSelectedIds(prev => { const next = new Set(prev); next.delete(confirmModal.userId); return next; });
             setDetailUser(prev => (prev && prev.id === confirmModal.userId ? null : prev));
-            showToast("Profil dihapus (akun login tetap ada di Authentication)");
+            showToast(diantrekan ? "Profil dihapus. Akun login masuk antrean pembersihan." : "Profil dihapus (akun login tetap ada di Authentication)");
             setConfirmModal(null);
         } catch (e) { console.error(e); showToast("Gagal menghapus pengguna", "error"); } finally { setIsSaving(false); }
     };
 
     const handleResetPass = async (email) => {
+        if (!email) return showToast("Pengguna ini tidak punya email terdaftar", "error");
+        if (!await confirmAsync(`Kirim tautan reset password ke ${email}?`, { confirmLabel: 'Ya, Kirim' })) return;
         try { await sendPasswordResetEmail(auth, email); showToast(`Link reset terkirim ke ${email}`); } 
         catch (e) { console.error(e); showToast("Gagal mengirim tautan reset", "error"); }
     };
@@ -644,7 +696,7 @@ const UserManagement = () => {
                     </div>
                     <div className="tabs-wrapper">
                         {['Semua', 'Pending', 'Admin', 'Eksekutif', 'Legislatif', 'Yudikatif', 'UKM', 'HIMA'].map(tab => (
-                            <button key={tab} className={`tab-pill ${activeTab === tab ? 'active' : ''}`} onClick={() => {setActiveTab(tab); setCurrentPage(1);}}>
+                            <button key={tab} type="button" aria-pressed={activeTab === tab} className={`tab-pill ${activeTab === tab ? 'active' : ''}`} onClick={() => {setActiveTab(tab); setCurrentPage(1);}}>
                                 {tab}{tab === 'Pending' && pendingCount > 0 ? ` (${pendingCount})` : ''}
                             </button>
                         ))}
@@ -672,6 +724,12 @@ const UserManagement = () => {
                         <button className="btn-bulk primary" onClick={() => handleOpenAssign('bulk')}><UserCog size={16}/> Tetapkan Jabatan Massal</button>
                     </div>
                 </div>
+            )}
+
+            {!loading && (
+                <p className="result-count" role="status" aria-live="polite">
+                    {processedUsers.length === users.length ? `${users.length} pengguna` : `${processedUsers.length} dari ${users.length} pengguna`}
+                </p>
             )}
 
             {/* DATA TABLE */}
@@ -761,7 +819,7 @@ const UserManagement = () => {
             {/* PAGINATION */}
             {!loading && totalPages > 1 && (
                 <div className="pagination-bar">
-                    <span>Menampilkan halaman <strong>{currentPage}</strong> dari <strong>{totalPages}</strong></span>
+                    <span>Halaman <strong>{currentPage}</strong> dari <strong>{totalPages}</strong> &bull; {processedUsers.length} pengguna</span>
                     <div className="page-btns">
                         <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}><ChevronLeft size={16}/> Sebelumnya</button>
                         <button disabled={currentPage === totalPages} onClick={() => setCurrentPage(p => p + 1)}>Selanjutnya <ChevronRight size={16}/></button>
@@ -774,6 +832,9 @@ const UserManagement = () => {
                 <details className="maint-tools">
                     <summary>Alat pemeliharaan (Master)</summary>
                     <p>Hitung ulang field <code>assignedEntityIds</code> semua pengguna dari jabatan yang sudah ada. Hanya perlu bila akses admin suatu organisasi tidak sesuai dengan jabatannya. Aman dijalankan berkali-kali.</p>
+                    {queueCount !== null && (
+                        <p><strong>Antrean hapus akun login:</strong> {queueCount} akun{queueCount > 0 ? <> menunggu. Jalankan <code>node auth-process-delete-queue.js --yes</code> di folder <code>scripts</code> untuk menghapusnya.</> : '. Tidak ada yang menunggu.'}</p>
+                    )}
                     <button type="button" className="btn-maint" onClick={handleBackfillAssignedEntityIds} disabled={isBackfillingEntityIds}>
                         {isBackfillingEntityIds ? 'Menyinkronkan...' : 'Sinkronkan ulang akses organisasi'}
                     </button>
@@ -782,7 +843,7 @@ const UserManagement = () => {
 
             {/* --- MODAL EDIT PROFILE (MODERN) --- */}
             {isEditModalOpen && (
-                <div className="modal-overlay">
+                <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !isSaving) closeEditModal(); }}>
                     <div className="modal-content" role="dialog" aria-modal="true" aria-label="Edit profil pengguna">
                         <div className="modal-header">
                             <div>
@@ -838,7 +899,7 @@ const UserManagement = () => {
 
             {/* --- MODAL ASSIGN ROLE (MODERN) --- */}
             {isAssignModalOpen && (
-                <div className="modal-overlay">
+                <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !isSaving) closeAssignModal(); }}>
                     <div className="modal-content" role="dialog" aria-modal="true" aria-label="Tetapkan jabatan">
                         <div className="modal-header">
                             <div>
@@ -873,7 +934,7 @@ const UserManagement = () => {
                                     <label htmlFor="um-assign-period">Periode Jabatan</label>
                                     <div className="input-with-icon">
                                         <Calendar size={18} className="icon"/>
-                                        <input id="um-assign-period" maxLength={30} value={assignForm.period} onChange={(e) => setAssignForm({...assignForm, period: e.target.value})} placeholder="Contoh: 2025/2026"/>
+                                        <input id="um-assign-period" maxLength={30} value={assignForm.period} onChange={(e) => setAssignForm({...assignForm, period: e.target.value})} placeholder={`Contoh: ${periodeBawaan}`}/>
                                     </div>
                                 </div>
                                 <div className="input-group-modern">
@@ -927,8 +988,7 @@ const UserManagement = () => {
                 title="Hapus Pengguna Permanen?"
                 message={confirmModal && (
                     <>Hapus profil <strong>{confirmModal.name}</strong> (nama, NIM, jabatan, status persetujuan)? Tindakan ini tidak dapat dibatalkan.
-                        <br /><br />Catatan: <strong>akun login (email + password) tetap ada</strong> di Firebase Authentication, jadi email itu <em>belum bebas</em> dipakai mendaftar baru. Bila mahasiswa ini login lagi, ia diminta mendaftar ulang dengan email dan password yang sama untuk membuat profilnya kembali.
-                        Untuk membebaskan email sepenuhnya, hapus juga akunnya di Firebase Console &rarr; Authentication, atau pakai skrip <code>scripts/auth-cleanup-unverified.js</code>.</>
+                        <br /><br />Catatan: <strong>akun login (email + password) belum ikut terhapus</strong> karena tidak bisa dihapus dari browser. Akun itu dicatat di antrean pembersihan; setelah skrip <code>scripts/auth-process-delete-queue.js</code> dijalankan admin, emailnya bebas dipakai mendaftar baru. Sebelum itu, bila mahasiswa ini login lagi, ia diminta mendaftar ulang dengan email dan password yang sama untuk membuat profilnya kembali.</>
                 )}
                 confirmLabel="Ya, Hapus Sekarang"
                 cancelLabel="Batalkan"

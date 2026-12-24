@@ -64,10 +64,10 @@ export const DP_STYLES = `
     .cat-pill { background: #f1f5f9; padding: 2px 8px; border-radius: 6px; color: #475569;}
 
     .dp-card-actions { display: flex; gap: 12px; }
-    .dp-btn-outline { flex: 1; background: white; border: 1px solid #cbd5e1; color: #475569; padding: 12px 10px; border-radius: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s; font-size: 0.9rem;}
+    .dp-btn-outline { flex: 1 1 0; white-space: nowrap; background: white; border: 1px solid #cbd5e1; color: #475569; padding: 12px 10px; border-radius: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s; font-size: 0.9rem;}
     .dp-btn-outline:hover { background: #f8fafc; border-color: #94a3b8; color: #0f172a; }
     .dp-btn-outline.copied { background: #dcfce7; border-color: #10b981; color: #166534; }
-    .dp-btn-solid { flex: 1; background: #2563eb; color: white; border: none; padding: 12px 10px; border-radius: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s; font-size: 0.9rem;}
+    .dp-btn-solid { flex: 1.35 1 0; white-space: nowrap; background: #2563eb; color: white; border: none; padding: 12px 10px; border-radius: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s; font-size: 0.9rem;}
     .dp-btn-solid:hover { background: #1d4ed8; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(37,99,235,0.3);}
 
     .dp-empty { text-align: center; padding: 80px 20px; background: white; border: 2px dashed #cbd5e1; border-radius: 24px; margin-top: 40px;}

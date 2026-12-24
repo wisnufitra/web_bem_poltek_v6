@@ -41,6 +41,9 @@ const EmptyState = ({ message }) => (
     </div>
 );
 
+// Jumlah log terbaru yang dimuat (semua pengguna). Setiap log = 1 pembacaan Firestore pada paket Spark, jadi dibatasi.
+const HISTORI_BATAS = 1000;
+
 const AdminHistori = () => {
     const navigate = useNavigate();
     const [histori, setHistori] = useState([]);
@@ -88,7 +91,7 @@ const AdminHistori = () => {
         });
 
         // Ambil log aktivitas
-        const q = query(collection(db, 'histori'), orderBy('timestamp', 'desc'), limit(1000));
+        const q = query(collection(db, 'histori'), orderBy('timestamp', 'desc'), limit(HISTORI_BATAS));
         const unsubscribeFirestore = onSnapshot(q, (snapshot) => {
             const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setHistori(list);
@@ -212,7 +215,7 @@ const AdminHistori = () => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `KM_Audit_Log_${new Date().toISOString().split('T')[0]}.csv`;
+        link.download = `BEM_Audit_Log_${new Date().toISOString().split('T')[0]}.csv`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -297,6 +300,11 @@ const AdminHistori = () => {
                         )}
                     </div>
 
+                    {histori.length >= HISTORI_BATAS && (
+                        <p role="note" style={{ margin: '0 0 12px', padding: '10px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, color: '#92400e', fontSize: '0.88rem' }}>
+                            Menampilkan {HISTORI_BATAS} log terbaru dari seluruh pengguna. Pencarian dan filter hanya mencakup log ini; log yang lebih lama tetap tersimpan di database. Hapus log lama yang sudah tidak diperlukan agar arsip tetap ringan.
+                        </p>
+                    )}
                     <div className="history-table">
                         <div className="table-header">
                             <input type="checkbox" aria-label="Pilih semua log di halaman ini" onChange={handleSelectAll} checked={currentItems.length > 0 && currentItems.every(i => selectedItems.includes(i.id))} />

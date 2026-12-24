@@ -36,13 +36,13 @@ const KelolaBeranda = () => {
     // ✅ Struktur Data Default
     const defaultData = {
         heroImage: '',
-        heroTitle: 'Selamat Datang di Website Resmi BEM KM Poltek Nuklir',
+        heroTitle: 'Selamat Datang di Website Resmi BEM Poltek Nuklir',
         heroSubtitle: 'Mengabdi dengan Aksi, Berkarya untuk Negeri. Bersama membangun KM Poltek Nuklir yang lebih baik.',
         heroPos: 50, 
         heroZoom: 100,
         videoUrl: 'https://www.youtube.com/embed/gpOL94CNMbw', 
         videoAutoplay: true, 
-        mapUrl: 'https://www.google.com/maps/embed?pb=...'
+        mapUrl: 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3953.1075750779455!2d110.4117637!3d-7.7784172!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e7a5996aaaaaaab%3A0xdd5277d8652c4602!2sIndonesian%20Polytechnic%20of%20Nuclear%20Technology!5e0!3m2!1sen!2sid!4v1759900105221!5m2!1sen!2sid'
     };
     
     const [formData, setFormData] = useState(defaultData);
@@ -202,7 +202,7 @@ const KelolaBeranda = () => {
                         <div className="input-row mt-4">
                             <div className="input-group">
                                 <label className="sb-label">Judul Utama (Headline)</label>
-                                <textarea className="sb-textarea no-resize" rows="2" value={formData.heroTitle} onChange={e => setFormData({...formData, heroTitle: e.target.value})} placeholder="e.g. Selamat Datang di BEM KM..." required></textarea>
+                                <textarea className="sb-textarea no-resize" rows="2" value={formData.heroTitle} onChange={e => setFormData({...formData, heroTitle: e.target.value})} placeholder="e.g. Selamat Datang di BEM Poltek Nuklir..." required></textarea>
                             </div>
                             <div className="input-group">
                                 <label className="sb-label">Slogan / Sub-Judul</label>

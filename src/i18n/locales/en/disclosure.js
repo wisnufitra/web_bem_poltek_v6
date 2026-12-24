@@ -67,7 +67,7 @@ const dictionary = {
 
   // --- asset inventory ---
   'disclosure.assetTitle': 'Public Asset Inventory',
-  'disclosure.assetSubtitle': 'Transparency of the asset and inventory data of BEM KM Poltek Nuklir that is open to the public.',
+  'disclosure.assetSubtitle': 'Transparency of the asset and inventory data of BEM Poltek Nuklir that is open to the public.',
   'disclosure.assetSearchLabel': 'Search by asset name or code',
   'disclosure.assetSearchPlaceholder': 'Search asset name or code...',
   'disclosure.assetConditionLabel': 'Filter by asset condition',
@@ -121,7 +121,7 @@ const dictionary = {
 
   // --- meeting minutes ---
   'disclosure.minutesTitle': 'Meeting Minutes Archive',
-  'disclosure.minutesSubtitle': 'Browse the notes and decisions of important BEM KM Poltek Nuklir meetings.',
+  'disclosure.minutesSubtitle': 'Browse the notes and decisions of important BEM Poltek Nuklir meetings.',
   'disclosure.minutesSearchTitle': 'Search Meeting Minutes',
   'disclosure.minutesSearchLabel': 'Search minutes by meeting name',
   'disclosure.minutesSearchPlaceholder': 'Type a meeting name...',

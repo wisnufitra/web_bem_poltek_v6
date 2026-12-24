@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { validatePasswordKey } from '../utils/passwordPolicy';
 import { useI18n } from '../i18n/I18nProvider';
 import { useNavigate } from 'react-router-dom';
@@ -6,6 +6,8 @@ import { db, auth } from '../firebase/firebaseConfig';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { logActivity } from '../utils/logActivity';
+import { useAdmin } from '../layouts/AdminLayout';
+import { pisahPenugasan, gabungRiwayat } from '../utils/jabatan';
 import { uploadToGoogleDrive } from '../utils/driveUpload';
 import Cropper from 'react-easy-crop';
 
@@ -35,12 +37,14 @@ import PasswordStrengthBar from '../components/PasswordStrengthBar';
 import { CSS_STYLES } from './AdminProfil.styles';
 import { writeDirectoryEntry } from '../utils/userDirectory';
 import { cleanNim } from '../utils/registerValidation';
+import { canonicalProdiName } from '../utils/prodi';
 
 
 // --- KOMPONEN UTAMA ---
 const AdminProfil = () => {
     const navigate = useNavigate();
-    const { t } = useI18n();
+    const { t, formatDate } = useI18n();
+    const { sysConfig } = useAdmin() || {};
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState({ profile: false, password: false, initial: true, photo: false });
     const [notification, setNotification] = useState(null);
@@ -248,7 +252,7 @@ const AdminProfil = () => {
         // Validasi sisi klien (rules hanya membatasi KOLOM yang boleh diubah, bukan isinya)
         const nama = (profilData.namaTampilan || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
         const nim = cleanNim(profilData.nim || '');
-        const prodi = (profilData.prodi || '').replace(/\s+/g, ' ').trim();
+        const prodi = canonicalProdiName((profilData.prodi || '').replace(/\s+/g, ' ').trim());
         const instagram = (profilData.instagram || '').trim();
         const linkedin = (profilData.linkedin || '').trim();
         if (nama.length < 3) return showNotification('panel.profile.msg.nameShort', 'error');
@@ -342,6 +346,11 @@ const AdminProfil = () => {
             setLoading(prev => ({...prev, password: false}));
         }
     };
+
+    const riwayatJabatan = useMemo(() => {
+        const { aktif, arsip } = pisahPenugasan(profilData?.assignments, sysConfig?.activePeriod);
+        return gabungRiwayat({ assignments: aktif, assignmentsArsip: arsip, riwayat_jabatan: profilData?.riwayat_jabatan });
+    }, [profilData, sysConfig]);
 
     if (loading.initial) {
         return (
@@ -549,6 +558,38 @@ const AdminProfil = () => {
                                 </div>
                             </div>
                         </form>
+
+                        {/* CARD: RIWAYAT JABATAN (aktif + yang sudah berakhir/dicabut) */}
+                        <div className="content-card mt-24">
+                            <div className="card-heading">
+                                <h3 style={{display:'flex', alignItems:'center', gap:8}}><ShieldCheck size={20}/> {t('panel.profile.history.title')}</h3>
+                                <p>{t('panel.profile.history.desc')}</p>
+                            </div>
+                            <div className="card-body">
+                                {riwayatJabatan.length === 0 ? (
+                                    <p style={{color:'#64748b', margin:0}}>{t('panel.profile.history.empty')}</p>
+                                ) : (
+                                    <ol style={{listStyle:'none', margin:0, padding:0, display:'grid', gap:10}}>
+                                        {riwayatJabatan.map((j, i) => (
+                                            <li key={`${j.entity_id}-${j.period}-${j.position}-${i}`} style={{display:'flex', justifyContent:'space-between', gap:12, flexWrap:'wrap', padding:'12px 14px', border:'1px solid #e2e8f0', borderRadius:12, background: j.status === 'aktif' ? '#f0fdf4' : '#f8fafc'}}>
+                                                <div style={{minWidth:0}}>
+                                                    <strong style={{display:'block', color:'#0f172a'}}>{j.position || '-'}</strong>
+                                                    <span style={{color:'#475569', fontSize:'0.9rem'}}>{[j.division, j.entity_name].filter(Boolean).join(' • ')}</span>
+                                                    <span style={{display:'block', color:'#64748b', fontSize:'0.82rem', marginTop:2}}>
+                                                        {j.period ? t('panel.profile.history.period', { period: j.period }) : ''}
+                                                        {j.assignedAt ? ` • ${t('panel.profile.history.since', { date: formatDate(j.assignedAt, { day: 'numeric', month: 'short', year: 'numeric' }) })}` : ''}
+                                                        {j.endedAt ? ` • ${t('panel.profile.history.until', { date: formatDate(j.endedAt, { day: 'numeric', month: 'short', year: 'numeric' }) })}` : ''}
+                                                    </span>
+                                                </div>
+                                                <span style={{alignSelf:'center', fontSize:'0.78rem', fontWeight:700, padding:'4px 10px', borderRadius:999, background: j.status === 'aktif' ? '#dcfce7' : (j.status === 'dicabut' ? '#fee2e2' : '#e2e8f0'), color: j.status === 'aktif' ? '#166534' : (j.status === 'dicabut' ? '#991b1b' : '#475569')}}>
+                                                    {t(j.status === 'aktif' ? 'panel.profile.history.active' : (j.status === 'dicabut' ? 'panel.profile.history.revoked' : 'panel.profile.history.ended'))}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                            </div>
+                        </div>
 
                         {/* CARD: KEAMANAN AKUN */}
                         <form onSubmit={handleSimpanPassword}>

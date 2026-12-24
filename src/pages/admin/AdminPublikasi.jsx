@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { safeHref } from '../../utils/safeUrl';
 import { useNavigate } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { db } from "../../firebase/firebaseConfig";
-import { collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc, setDoc, getDocs, Timestamp } from "firebase/firestore";
+import { collection, query, orderBy, onSnapshot, doc, updateDoc, deleteDoc, setDoc, getDoc, getDocs, Timestamp } from "firebase/firestore";
+import { buildPublicMirror, planMirrorSync } from "../../utils/publikasiMirror";
 import emailjs from '@emailjs/browser';
 import { useAdmin } from '../../layouts/AdminLayout';
 import { logActivity } from '../../utils/logActivity';
@@ -39,6 +41,7 @@ import InlineCss from '../../components/common/InlineCss';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { INLINE_CSS_1 } from './AdminPublikasi.styles';
 import { SendModal, SkeletonList, UniversalPreviewModal } from './AdminPublikasi.parts';
+import { canonicalProdiName, dedupeProdiList } from '../../utils/prodi';
 
 // --- KONFIGURASI GOOGLE APPS SCRIPT (kirim bukti PDF via email) ---
 const PUBLIKASI_GAS_URL = "https://script.google.com/macros/s/AKfycbx7xnEpjOUlVjQZ-kGYaaT52XrO_yy4FhzNVJ0LGj8d28d6ITK95s-L3xipjYC3LIxJPA/exec";
@@ -100,67 +103,54 @@ const formatTanggalSafe = (dateData, formatType = 'short') => {
     if (formatType === 'long') {
       return dateObj.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
+    if (formatType === 'long-date') {
+      return dateObj.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
     return dateObj.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   } catch (error) {
     return '-';
   }
 };
 
-// --- PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30) ---
-// repository/{docId} menyimpan data pribadi uploader (email_kontak, no_wa) yang TIDAK BOLEH
-// terbaca publik. Halaman publik sekarang membaca dari mirror repository_public/{docId} yang
-// hanya boleh berisi field non-PII berikut — daftar ini HARUS SAMA PERSIS dengan whitelist
-// `hasOnly([...])` pada rule create/update repository_public di firestore.rules.
-const PUBLIC_MIRROR_FIELDS = [
-  'judul', 'judul_en', 'abstrak', 'abstrak_en', 'jenis_karya', 'jenis_karya_lainnya',
-  'bidang', 'bidang_lainnya', 'bahasa', 'pendanaan', 'doi', 'dataset_link', 'referensi',
-  'tanggal_publikasi', 'prodi', 'kata_kunci', 'penulis', 'kontributor',
-  'file_url', 'file_view_url', 'file_type', 'file_size', 'cover_url', 'status',
-  'created_at', 'updated_at', 'submission_id', 'views', 'downloads',
-  'nama_konferensi', 'penerbit'
-];
-
-// Sinkronkan mirror publik repository_public/{id} setiap kali dokumen repository/{id} berubah
-// status (approve/reject/unpublish/edit). `mergedData` harus berupa state dokumen FINAL setelah
-// perubahan diterapkan (bukan cuma delta), supaya field yang tidak ikut diedit tetap terbawa.
-// - status akhir "approved": tulis ulang snapshot berisi HANYA field yang di-whitelist.
-// - status akhir lainnya: hapus mirror-nya (idempotent, diamkan jika memang belum pernah ada).
+// --- CERMIN PUBLIK (repository_public) ---
+// repository/{docId} menyimpan data pribadi uploader (email_kontak, no_wa) yang TIDAK BOLEH terbaca publik. Halaman
+// publik membaca cermin repository_public/{docId} yang hanya berisi field non-PII. Daftar field dan aturan bentuk cermin
+// ada di src/utils/publikasiMirror.ts (HARUS sama dengan `hasOnly([...])` rule repository_public di firestore.rules).
+//
+// Sinkronkan cermin setiap kali dokumen repository/{id} berubah status (approve/reject/unpublish/edit). `mergedData`
+// harus berupa state dokumen FINAL setelah perubahan (bukan cuma delta).
+// - status akhir "approved": tulis ulang cermin (tanpa tautan berkas bila visibilitas bukan Open Access; hitungan
+//   views/downloads dari cermin yang ada tidak diturunkan).
+// - status akhir lainnya: hapus cermin (idempotent).
 const syncPublicMirror = async (id, mergedData) => {
   if (mergedData?.status === 'approved') {
-    const publicData = {};
-    PUBLIC_MIRROR_FIELDS.forEach((key) => {
-      if (mergedData[key] !== undefined) publicData[key] = mergedData[key];
-    });
-    // Halaman publik mengurutkan dengan orderBy('updated_at'): dokumen tanpa field ini DIKECUALIKAN diam-diam
-    // oleh Firestore. Karya lama yang belum punya updated_at memakai created_at (atau waktu sekarang).
-    if (!publicData.updated_at) publicData.updated_at = mergedData.created_at || Timestamp.now();
-    await setDoc(doc(db, "repository_public", id), publicData);
+    let existing = null;
+    try {
+      const snap = await getDoc(doc(db, "repository_public", id));
+      existing = snap.exists() ? snap.data() : null;
+    } catch (e) { /* tanpa cermin lama: pakai angka dari repository */ }
+    await setDoc(doc(db, "repository_public", id), buildPublicMirror(mergedData, existing, Timestamp.now()));
   } else {
     await deleteDoc(doc(db, "repository_public", id)).catch(() => {});
   }
 };
 
-// Samakan cermin publik dengan isi `repository`. Karya yang disetujui SEBELUM cermin ada (atau yang salinannya
-// rusak/tanpa updated_at) tidak pernah tampil di /publikasi; salinan karya yang tidak lagi disetujui dibuang.
-// Idempotent: tidak menulis apa pun bila sudah sinkron.
-const reconcilePublicMirror = async (allDocs) => {
-  const mirrorSnap = await getDocs(collection(db, "repository_public"));
+// Samakan cermin publik dengan isi `repository`. Karya yang disetujui SEBELUM cermin ada (atau yang salinannya rusak,
+// tanpa updated_at, atau membocorkan tautan karya Embargo/Internal) diperbaiki; salinan karya yang tidak lagi
+// disetujui dibuang. Idempotent.
+// PENGAMAN: membaca ulang SELURUH `repository` (bukan daftar tampilan panel yang bisa kosong karena galat atau
+// kehilangan karya tanpa created_at). Bila pembacaan gagal, lempar galat TANPA menghapus apa pun.
+const reconcilePublicMirror = async () => {
+  const [repoSnap, mirrorSnap] = await Promise.all([
+    getDocs(collection(db, "repository")),
+    getDocs(collection(db, "repository_public")),
+  ]);
+  const repoDocs = repoSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const mirrorById = new Map(mirrorSnap.docs.map((d) => [d.id, d.data()]));
-  const approved = allDocs.filter((d) => d.status === 'approved');
-  const approvedIds = new Set(approved.map((d) => d.id));
-  let added = 0, removed = 0;
-  for (const d of approved) {
-    const m = mirrorById.get(d.id);
-    if (m && m.status === 'approved' && m.updated_at) continue;
-    await syncPublicMirror(d.id, d);
-    added++;
-  }
-  for (const id of mirrorById.keys()) {
-    if (approvedIds.has(id)) continue;
-    await deleteDoc(doc(db, "repository_public", id));
-    removed++;
-  }
-  return { added, removed, total: approved.length };
+  const plan = planMirrorSync(repoDocs, mirrorById);
+  for (const d of plan.toWrite) await syncPublicMirror(d.id, d);
+  for (const id of plan.toDelete) await deleteDoc(doc(db, "repository_public", id));
+  return { added: plan.toWrite.length, removed: plan.toDelete.length, skipped: plan.deleteSkipped };
 };
 
 // Toast aplikasi (NotifyHost) menggantikan react-hot-toast: pustaka itu menyuntik <style> teks yang diblokir CSP ketat.
@@ -206,7 +196,7 @@ const DetailModal = ({ docData, onClose, metaOptions, onSendProof, onQuickStatus
     judul: docData.judul || "",
     abstrak: docData.abstrak || "",
     jenis_karya: docData.jenis_karya || "",
-    prodi: docData.prodi || "",
+    prodi: canonicalProdiName(docData.prodi),
     tanggal_publikasi: docData.tanggal_publikasi || "",
     bahasa: docData.bahasa || "Bahasa Indonesia",
     email_kontak: docData.email_kontak || "",
@@ -372,11 +362,11 @@ const DetailModal = ({ docData, onClose, metaOptions, onSendProof, onQuickStatus
                       >
                          <option value="" disabled>-- Pilih Prodi --</option>
 
-                         {formData.prodi && !metaOptions.prodi_list?.includes(formData.prodi) && (
+                         {formData.prodi && !dedupeProdiList(metaOptions.prodi_list).includes(formData.prodi) && (
                             <option value={formData.prodi}>{formData.prodi} (Data Lama)</option>
                          )}
 
-                         {metaOptions.prodi_list?.map((item, idx) => (
+                         {dedupeProdiList(metaOptions.prodi_list).map((item, idx) => (
                             <option key={idx} value={item}>{item}</option>
                          ))}
                       </select>
@@ -641,24 +631,26 @@ const AdminPublikasi = () => {
     return () => unsub();
   }, []);
 
-  // 1b. Penyembuhan cermin publik (sekali per kunjungan panel): lihat reconcilePublicMirror
+  // 1b. Penyembuhan cermin publik (sekali per kunjungan panel, hanya Master): lihat reconcilePublicMirror.
+  // Membaca data sendiri, tidak bergantung pada daftar tampilan di atas.
   const mirrorChecked = useRef(false);
   const [mirrorNote, setMirrorNote] = useState('');
   useEffect(() => {
-    if (loading || mirrorChecked.current) return;
+    if (!isMaster || mirrorChecked.current) return;
     mirrorChecked.current = true;
-    reconcilePublicMirror(docs)
-      .then(({ added, removed }) => {
+    reconcilePublicMirror()
+      .then(({ added, removed, skipped }) => {
+        if (skipped) setMirrorNote('Sinkronisasi dilewati: daftar karya terbaca kosong, tidak ada salinan publik yang dihapus. Muat ulang halaman ini.');
         if (!added && !removed) return;
-        const note = `Halaman publik disinkronkan: ${added} karya ditampilkan${removed ? `, ${removed} salinan usang dihapus` : ''}.`;
+        const note = `Halaman publik disinkronkan: ${added} karya diperbarui${removed ? `, ${removed} salinan usang dihapus` : ''}.`;
         setMirrorNote(note);
         toast.success(note);
       })
       .catch((err) => {
         console.error('Sinkronisasi cermin publik gagal:', err);
-        setMirrorNote('Sinkronisasi ke halaman publik gagal. Muat ulang halaman ini untuk mencoba lagi.');
+        setMirrorNote('Sinkronisasi ke halaman publik gagal (tidak ada yang dihapus). Muat ulang halaman ini untuk mencoba lagi.');
       });
-  }, [loading, docs]);
+  }, [isMaster]);
 
   // 2. Stats & Filter
   const stats = useMemo(() => ({
@@ -787,6 +779,7 @@ const AdminPublikasi = () => {
       if (newStatus === 'approved') {
           updateData.rejection_reason = "";
           updateData.updated_at = new Date(); 
+          updateData.approved_at = new Date(); // tanggal pengesahan asli (dipakai di LoA); updated_at berubah tiap edit
       }
 
       await updateDoc(doc(db, "repository", id), updateData);
@@ -1135,16 +1128,16 @@ const AdminPublikasi = () => {
               <div className="print-header">
                 <img loading="lazy" decoding="async" src={logo} alt="Logo" className="print-logo" />
                 <div className="print-header-text">
-                  <h2>BEM KM POLTEK NUKLIR</h2>
-                  <h3>SISTEM REPOSITORY KARYA ILMIAH MAHASISWA</h3>
-                  <p>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
+                  <h2>BADAN EKSEKUTIF MAHASISWA</h2>
+                  <h3>POLITEKNIK TEKNOLOGI NUKLIR INDONESIA</h3>
+                  <p>Sistem Repositori Ilmiah Digital (Open Access)<br/>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
                 </div>
               </div>
               <div className="print-divider-thick"></div>
 
               <div className="print-doc-title">
-                <h1>TANDA TERIMA PENYERAHAN DIGITAL</h1>
-                <p>Submission Receipt (Reprint by Admin)</p>
+                <h1>TANDA TERIMA PENYERAHAN DOKUMEN</h1>
+                <p>Submission Receipt (Cetak Ulang)</p>
               </div>
 
               <div className="print-body">
@@ -1157,24 +1150,24 @@ const AdminPublikasi = () => {
                     <tr><td className="td-label">Jenis Karya</td><td className="td-val">{printingDoc.jenis_karya}</td></tr>
                     <tr><td className="td-label">Penulis Utama</td><td className="td-val">{printingDoc.penulis && printingDoc.penulis[0] ? `${printingDoc.penulis[0].nama} (${printingDoc.penulis[0].nim})` : '-'}</td></tr>
                     <tr><td className="td-label">Bidang / Kategori</td><td className="td-val">{printingDoc.bidang}</td></tr>
-                    <tr><td className="td-label">Tanggal Upload</td><td className="td-val">{formatTanggalSafe(printingDoc.created_at, 'long')}</td></tr>
+                    <tr><td className="td-label">Tanggal Submit</td><td className="td-val">{formatTanggalSafe(printingDoc.created_at, 'long')}</td></tr>
                     <tr><td className="td-label">Status Terkini</td><td className="td-val" style={{textTransform: 'uppercase', fontWeight:'bold'}}>{printingDoc.status}</td></tr>
                   </tbody>
                 </table>
 
                 <div className="print-footer-grid">
                   <div className="qr-section">
-                    <img loading="lazy" decoding="async" src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(window.location.origin + "/publikasi/" + (printingDoc.submission_id || printingDoc.id))}`} alt="QR Code" className="qr-img" />
+                    <QRCodeSVG value={window.location.origin + "/publikasi/" + encodeURIComponent(printingDoc.submission_id || printingDoc.id)} size={110} level="M" className="qr-img" />
                     <span>Scan untuk Validasi</span>
                   </div>
                   <div className="signature-section">
-                    <p>Yogyakarta, {new Date().toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'})}</p>
+                    <p>Sleman, {formatTanggalSafe(printingDoc.status === 'approved' ? (printingDoc.approved_at || printingDoc.updated_at) : printingDoc.created_at, 'long-date')}</p>
                     <div className="digital-stamp"><span>TERVERIFIKASI SISTEM</span><small>REPOSITORY BEM</small></div>
                     <p className="signer-name">Admin Repository</p>
                   </div>
                 </div>
               </div>
-              <div className="print-bottom-footer"><p>Dokumen ini dihasilkan secara otomatis oleh sistem admin dan sah tanpa tanda tangan basah.</p></div>
+              <div className="print-bottom-footer"><p>Dokumen ini diterbitkan secara elektronik oleh sistem Repository BEM KM Poltek Nuklir dan sah tanpa tanda tangan basah. Keaslian dapat diperiksa dengan memindai kode QR.</p></div>
            </>
         )}
       </div>

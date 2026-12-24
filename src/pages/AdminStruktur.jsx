@@ -40,6 +40,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { reportSnapshotError } from '../utils/snapshotError';
+import { periodeValid, periodeDariTanggal } from '../utils/periode';
 import { notify, confirmAsync } from '../utils/notify';
 import InlineCss from '../components/common/InlineCss';
 import { CSS_STYLES, INLINE_CSS_1 } from './AdminStruktur.styles';
@@ -133,7 +134,7 @@ const AdminStruktur = () => {
         const qKabinet = query(collection(db, "kabinet"));
         const unsubKabinet = onSnapshot(qKabinet, (snapshot) => {
             const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-            list.sort((a, b) => b.tahunPeriode.localeCompare(a.tahunPeriode));
+            list.sort((a, b) => String(b.tahunPeriode || '').localeCompare(String(a.tahunPeriode || '')));
             setKabinetList(list);
             if (list.length > 0 && !selectedKabinet) setSelectedKabinet(list.find(k => k.isActive) || list[0]);
             setLoading(false);
@@ -215,9 +216,13 @@ const AdminStruktur = () => {
     // ==========================================
     const handleTambahPeriode = async (e) => {
         e.preventDefault();
+        const namaKabinet = newPeriode.namaKabinet.trim();
+        const tahunPeriode = newPeriode.tahunPeriode.trim();
+        if (!periodeValid(tahunPeriode)) return notify(`Tahun periode harus berformat ${periodeDariTanggal()} (tahun kedua = tahun pertama + 1).`, 'error');
+        if (kabinetList.some(k => k.orgId === newPeriode.orgId && String(k.tahunPeriode || '').trim() === tahunPeriode)) return notify(`Periode ${tahunPeriode} untuk organisasi ini sudah ada.`, 'error');
         try {
             const kabinetRef = await addDoc(collection(db, "kabinet"), {
-                namaKabinet: newPeriode.namaKabinet, tahunPeriode: newPeriode.tahunPeriode,
+                namaKabinet, tahunPeriode,
                 isActive: false, orgId: newPeriode.orgId, createdAt: new Date().toISOString()
             });
 
@@ -639,7 +644,7 @@ const AdminStruktur = () => {
                                             {Object.keys(metadataMaster).map(key => <option key={key} value={key}>{metadataMaster[key].name || key}</option>)}
                                         </select>
                                         <input maxLength={300} className="input-sm mt-2" placeholder="Nama Kabinet (Contoh: Sinergi)" value={newPeriode.namaKabinet} onChange={e => setNewPeriode({...newPeriode, namaKabinet: e.target.value})} required />
-                                        <input maxLength={300} className="input-sm mt-2" placeholder="Tahun (cth: 2025/2026)" value={newPeriode.tahunPeriode} onChange={e => setNewPeriode({...newPeriode, tahunPeriode: e.target.value})} required />
+                                        <input maxLength={300} className="input-sm mt-2" placeholder="Tahun (cth: 2026/2027)" value={newPeriode.tahunPeriode} onChange={e => setNewPeriode({...newPeriode, tahunPeriode: e.target.value})} required />
                                         <div className="form-actions mt-2">
                                             <button type="submit" className="btn-sm btn-success">Simpan</button>
                                             <button type="button" onClick={() => setShowAddForm(false)} className="btn-sm btn-secondary-outline">Batal</button>

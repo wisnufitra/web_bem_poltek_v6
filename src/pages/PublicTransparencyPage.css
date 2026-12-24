@@ -106,9 +106,12 @@
 /* === GLOBAL SUMMARY CARD & STATUS CHART LAYOUT (BARU) === */
 .summary-section-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr; /* Dua kolom yang sama besar */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); /* Dua kolom yang sama besar; minmax(0,..) supaya kolom boleh menyusut di bawah lebar isinya */
     gap: 24px;
 }
+
+/* Anak grid ringkasan boleh menyusut; tanpa ini kartu melebarkan halaman di HP sempit dan tombol menu situs terdorong keluar layar. */
+.summary-section-grid > *{min-width:0}
 
 /* Biarkan Global Summary Card lebih lebar di layar besar */
 .global-summary-card {
@@ -135,7 +138,7 @@
 /* Media Query untuk Responsiveness */
 @media (max-width: 1024px) {
     .summary-section-grid {
-        grid-template-columns: 1fr; /* Menjadi 1 kolom di layar yang lebih kecil */
+        grid-template-columns: minmax(0, 1fr); /* Menjadi 1 kolom di layar yang lebih kecil */
         gap: 40px;
     }
     .global-summary-card, .status-chart-card {
@@ -305,17 +308,20 @@
     .card{padding:24px}
     .section-title{font-size:1.5rem}
     .filter-controls{flex-direction:column}
-    .summary-grid{grid-template-columns:1fr}
-    .summary-stats{grid-template-columns:1fr}
+    .summary-grid{grid-template-columns:minmax(0,1fr)}
+    .summary-stats{grid-template-columns:minmax(0,1fr)}
     .global-summary-card{padding:24px}
     .list-item-condensed{
-        grid-template-columns:1fr;
+        grid-template-columns:minmax(0,1fr);
         gap:12px;
         flex-direction:column;
         align-items:flex-start;
         padding:12px
     }
-    .item-main-info,.item-stats,.item-progress,.item-status{text-align:left; width: 100%;}
+    .item-main-info,.item-stats,.item-progress,.item-status{text-align:left; width: 100%; min-width:0;}
+    /* Nama program panjang harus boleh turun baris di HP; jika tidak, kolom grid melebar melewati layar dan tombol menu situs ikut terdorong keluar layar. */
+    .item-main-info strong{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+    .public-page-content{min-width:0;max-width:100%}
     .item-stats{justify-content:space-between}
     .item-progress{order:4;width:100%}
     .item-status{order:3;width:100%;justify-content:flex-start}

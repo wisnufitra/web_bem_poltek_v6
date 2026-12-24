@@ -34,6 +34,9 @@ import InlineCss from '../../../components/common/InlineCss';
 import { globalCss, styles } from './RktPengajuan.styles';
 import { Toast } from '../../../components/common/Toast';
 import { ApprovalStepper, ChatBubble } from './RktPengajuan.parts';
+import { bolehMengajukan } from '../../../utils/jabatan';
+import BannerHanyaLihat from '../../../components/common/BannerHanyaLihat';
+import { periodeAktifDari } from '../../../utils/periode';
 
 const RktPengajuan = () => {
     const { profil, sysConfig, activeRole } = useAdmin(); 
@@ -60,7 +63,7 @@ const RktPengajuan = () => {
     // --- METADATA ---
     const myOrgId = activeRole?.entity_id || '';
     const myOrgName = activeRole?.entity_name || '';
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const periodeAktif = periodeAktifDari(sysConfig);
 
     // Helpers
     const formatDate = (isoString) => {
@@ -71,6 +74,7 @@ const RktPengajuan = () => {
     };
     const formatRp = (num) => new Intl.NumberFormat('id-ID').format(num);
     const showToast = (msg, type = 'success') => setToast({ msg, type });
+    const bolehKirim = profil?.role_global === 'master' || bolehMengajukan(activeRole);
 
     const handleBudgetChange = (e) => {
         const raw = e.target.value.replace(/\D/g, '');
@@ -151,6 +155,7 @@ const RktPengajuan = () => {
 
     // 3. HANDLER UPLOAD CANGGIH (PARALLEL PROMISE)
     const handleUpload = async () => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (sysConfig?.allowRktSubmission === false && !rktData) return showToast("Sesi pengajuan Program Kerja Tahunan baru sedang ditutup.", "error");
         
         // Hanya blokir deadline jika ini pengajuan PERTAMA. Jika revisi, biarkan lewat.
@@ -304,6 +309,7 @@ const RktPengajuan = () => {
     return (
         <div style={styles.container} className="page-container rkt-page">
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+            {!bolehKirim && <BannerHanyaLihat />}
             <InlineCss css={globalCss} />
             
             {/* --- HEADER PREMIUM --- */}

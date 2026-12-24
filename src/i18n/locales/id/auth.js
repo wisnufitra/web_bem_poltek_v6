@@ -145,7 +145,7 @@ const dictionary = {
   'auth.reg.notesLabel': 'Catatan Kepengurusan',
   'auth.reg.optional': 'Opsional',
   'auth.reg.notesPlaceholder': 'Pengurus BEM/HIMA/UKM? Tulis jabatan Anda agar diverifikasi Admin (contoh: Kadiv Kominfo BEM 2025)',
-  'auth.reg.terms': 'Saya menyetujui [[terms]]Syarat & Ketentuan[[/terms]] sistem.',
+  'auth.reg.terms': 'Saya menyetujui [[terms]]Syarat & Ketentuan[[/terms]] dan [[privacy]]Kebijakan Privasi[[/privacy]] sistem.',
   'auth.reg.submit': 'Buat Akun Sekarang',
   'auth.reg.creating': 'Membuat akun…',
   'auth.reg.submitNote': 'Setelah mendaftar, kami mengirim tautan verifikasi ke email Anda. Pendaftaran yang tidak diverifikasi dibersihkan berkala (±{days} hari).',
@@ -235,6 +235,12 @@ const dictionary = {
   'auth.act.toLogin': 'Ke halaman masuk',
   'auth.act.requestNew': 'Minta tautan baru',
   'auth.act.backToRegister': 'Kembali ke pendaftaran',
+  'auth.login.scene.vote.title': 'E-Voting Pemira',
+  'auth.login.scene.vote.desc': 'Pemilihan yang aman dan transparan',
+  'auth.login.scene.karya.title': 'Repositori Karya',
+  'auth.login.scene.karya.desc': 'Karya ilmiah mahasiswa yang terbuka',
+  'auth.login.scene.layanan.title': 'Layanan Mahasiswa',
+  'auth.login.scene.layanan.desc': 'Berkas dan surat secara daring',
 };
 
 export default dictionary;

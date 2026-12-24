@@ -1,0 +1,87 @@
+# Pembaruan malam: salin karya baru yang disetujui (PDF + halaman Google Scholar + sitemap) ke Hosting.
+# Spark tidak punya Cloud Functions, jadi "otomatis" dikerjakan di sini. Aktif hanya setelah rahasia di bawah dibuat
+# (GitHub -> Settings -> Secrets and variables -> Actions); tanpa itu jalannya dilewati dengan pesan jelas.
+#   FIREBASE_SERVICE_ACCOUNT : isi berkas JSON akun layanan dengan peran "Firebase Hosting Admin"
+#   REACT_APP_RECAPTCHA_SITE_KEY, REACT_APP_GAS_GATEWAY_URL : nilai yang sama dengan .env.local produksi (bukan rahasia besar)
+# Hanya `hosting` yang dideploy (aturan Firestore tidak disentuh).
+# Keamanan: kunci akun layanan HANYA ada di job `deploy`, yang tidak menjalankan npm/skrip proyek. Job `build` (npm ci, vite,
+# skrip) berjalan tanpa kunci itu dan hanya menyerahkan folder build lewat artifact.
+name: Scholar nightly
+
+on:
+  schedule:
+    - cron: '30 19 * * *'   # 02:30 WIB
+  workflow_dispatch:
+
+concurrency:
+  group: scholar-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+    steps:
+      - name: Periksa rahasia (hanya status ada/tidak)
+        id: gate
+        env:
+          HAS_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          if [ "$HAS_SA" != "true" ]; then echo "FIREBASE_SERVICE_ACCOUNT belum diatur: dilewati."; echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          path: scripts/.scholar-cache
+          key: scholar-pdf-${{ github.run_id }}
+          restore-keys: scholar-pdf-
+      - name: Build situs + halaman Scholar
+        if: steps.gate.outputs.go == 'yes'
+        env:
+          REACT_APP_RECAPTCHA_SITE_KEY: ${{ secrets.REACT_APP_RECAPTCHA_SITE_KEY }}
+          REACT_APP_GAS_GATEWAY_URL: ${{ secrets.REACT_APP_GAS_GATEWAY_URL }}
+        run: |
+          npm ci --ignore-scripts
+          npm run build:site
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          name: site-build
+          path: build
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.go == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-build
+          path: build
+      - name: Deploy hosting
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@13.35.1 deploy --only hosting --project bem-poltek
+          rm -f "$RUNNER_TEMP/sa.json"

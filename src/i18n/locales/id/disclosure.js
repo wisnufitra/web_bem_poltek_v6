@@ -67,7 +67,7 @@ const dictionary = {
 
   // --- inventaris aset ---
   'disclosure.assetTitle': 'Inventaris Aset Publik',
-  'disclosure.assetSubtitle': 'Transparansi data aset dan barang inventaris BEM KM Poltek Nuklir yang tersedia untuk umum.',
+  'disclosure.assetSubtitle': 'Transparansi data aset dan barang inventaris BEM Poltek Nuklir yang tersedia untuk umum.',
   'disclosure.assetSearchLabel': 'Cari nama atau kode aset',
   'disclosure.assetSearchPlaceholder': 'Cari nama atau kode aset...',
   'disclosure.assetConditionLabel': 'Filter kondisi aset',
@@ -121,7 +121,7 @@ const dictionary = {
 
   // --- risalah rapat ---
   'disclosure.minutesTitle': 'Arsip Risalah Rapat',
-  'disclosure.minutesSubtitle': 'Akses catatan dan hasil keputusan rapat-rapat penting BEM KM Poltek Nuklir.',
+  'disclosure.minutesSubtitle': 'Akses catatan dan hasil keputusan rapat-rapat penting BEM Poltek Nuklir.',
   'disclosure.minutesSearchTitle': 'Cari Risalah Rapat',
   'disclosure.minutesSearchLabel': 'Cari risalah berdasarkan nama rapat',
   'disclosure.minutesSearchPlaceholder': 'Ketik nama rapat...',

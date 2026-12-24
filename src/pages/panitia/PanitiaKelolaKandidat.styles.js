@@ -125,6 +125,39 @@ export const cssStyles = `
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
+    /* Anak flex/grid boleh menyusut; teks panjang (nama paslon, alasan kunci) membungkus, bukan melebar. */
+    .panitia-wrapper { min-width: 0; max-width: 100%; }
+    .panitia-container, .kandidat-card, .card-content, .modal-form-grid > *, .modal-header-with-close > div, .locked-banner > span { min-width: 0; }
+    .card-title-lg, .modal-title, .modal-subtitle, .locked-banner span, .page-subtitle { overflow-wrap: anywhere; }
+    .visi-misi-content { overflow-wrap: anywhere; }
+    .card-image-wrapper { max-width: 100%; }
+
+    /* HP: bantalan tipis (admin-content sudah memberi jarak), kolom isian >= 16px agar iOS tidak memperbesar, target sentuh >= 44px. */
+    @media (max-width: 640px) {
+        .panitia-wrapper { padding: 4px 0 16px; background-color: transparent; min-height: 0; }
+        .page-header { margin-bottom: 20px; gap: 12px; }
+        .page-title { font-size: clamp(1.25rem, 5.5vw, 1.5rem); line-height: 1.25; letter-spacing: 0; }
+        .page-subtitle { font-size: 0.95rem; }
+        .locked-banner { font-size: 0.9rem; padding: 12px; margin-bottom: 16px; }
+        .kandidat-grid { gap: 16px; }
+        .card-image-wrapper { aspect-ratio: 4/3; }
+        .card-content { padding: 16px; }
+        .card-title-lg { font-size: 1.15rem; margin-bottom: 12px; }
+        .nomor-badge { top: 12px; left: 12px; font-size: 0.75rem; }
+        .button-icon-close { width: 44px; height: 44px; margin: -8px -8px 0 0; }
+        .modal-overlay { padding: 12px; }
+        .modal-header-with-close { margin-bottom: 16px; padding-bottom: 12px; gap: 8px; }
+        .modal-title { font-size: 1.2rem; }
+        .form-input { font-size: 1rem; min-height: 44px; }
+        .textarea-tall { min-height: 160px; }
+        .modal-body-scroll { padding-right: 4px; }
+        .modal-actions { flex-direction: column-reverse; }
+        .modal-actions .btn { width: 100%; flex: 0 0 auto; }
+        .border-top-actions { padding-top: 16px; margin-top: 16px; }
+        .upload-actions .btn { width: 100%; }
+        .empty-state { padding: 36px 16px; }
+    }
+
     @media (min-width: 768px) {
         .panitia-wrapper { padding: 24px; }
         .page-title { font-size: 2rem; }

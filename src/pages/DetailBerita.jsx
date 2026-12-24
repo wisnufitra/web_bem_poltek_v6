@@ -1,7 +1,9 @@
 // src/pages/DetailBerita.js
 import React, { useEffect, useState } from "react";
+import { setPageMeta } from '../utils/pageMeta';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { catatHit } from "../utils/hitHarian";
 import { doc, getDoc, updateDoc, increment, collection, query, where, orderBy, limit, getDocs } from "firebase/firestore";
 import { db } from "../firebase/firebaseConfig";
 import { Calendar, User, Eye, Share2, Tag, ChevronRight, Home, ArrowLeft, X } from "lucide-react";
@@ -70,6 +72,7 @@ const DetailBerita = () => {
                 if (docData) {
                     setBerita({ id: actualDocId, ...docData });
 
+                    catatHit('berita', actualDocId);
                     // Update views berdasarkan ID dokumen asli (bukan slug); tidak boleh menghambat/menggagalkan halaman
                     updateDoc(doc(db, "berita", actualDocId), { views: increment(1) })
                         .then(() => { if (!batal) setViewBump(1); })
@@ -134,6 +137,14 @@ const DetailBerita = () => {
         }
     };
 
+    // Judul/deskripsi/canonical per berita (tanpa ini canonical tertinggal di halaman sebelumnya).
+    useEffect(() => {
+        if (!berita) return;
+        const ringkas = String(berita.deskripsi || '').replace(/<[^>]*>/g, ' ');
+        const gambar = Array.isArray(berita.gambarList) ? berita.gambarList[0] : '';
+        setPageMeta({ title: berita.judul || 'Berita', description: ringkas, path: `/berita/${berita.slug || id}/`, image: gambar }); // sama dengan halaman statis & sitemap (pakai garis miring penutup)
+    }, [berita, id]);
+
     if (loading) {
         return (
             <div className="pn-loading-wrapper">
@@ -179,7 +190,7 @@ const DetailBerita = () => {
                         <div className="pn-meta-row">
                             <span className="pn-meta-item"><Calendar size={14}/> {formatTimestamp(berita.dibuatPada)}</span>
                             <span className="pn-meta-item"><User size={14}/> {t('news.detail.by', { name: berita.dibuatOleh || t('news.detail.defaultAuthor') })}</span>
-                            <span className="pn-meta-item"><Eye size={14}/> {t('news.detail.viewCount', { n: (berita.views || 0) + viewBump })}</span>
+                            {((berita.views || 0) + viewBump) > 0 && <span className="pn-meta-item"><Eye size={14}/> {t('news.detail.viewCount', { n: (berita.views || 0) + viewBump })}</span>}
                         </div>
                     </header>
 

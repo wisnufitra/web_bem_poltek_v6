@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Phone, Mail, MapPin } from 'lucide-react';
+import { ArrowLeft, Phone, Mail, MapPin, MessageCircle } from 'lucide-react';
 import { db } from '../../firebase/firebaseConfig';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { reportSnapshotError } from '../../utils/snapshotError';
@@ -44,6 +44,7 @@ const PublikasiKontak = () => {
 
       <div className="content-container">
          <div className="header-hero">
+            <div className="hero-icon"><MessageCircle size={36} strokeWidth={1.5} aria-hidden="true"/></div>
             <h1>{t('publikasi.contactTitle')}</h1>
             <p>{t('publikasi.contactSubtitle')}</p>
          </div>
@@ -79,6 +80,13 @@ const PublikasiKontak = () => {
                  ))}
                </p>
             </div>
+         </div>
+
+         <div className="quick-links">
+            <span>{t('publikasi.contactQuickTitle')}:</span>
+            <Link to="/publikasi/bantuan">{t('publikasi.contactQuickHelp')}</Link>
+            <Link to="/publikasi/panduan">{t('publikasi.contactQuickGuide')}</Link>
+            <Link to="/publikasi/kebijakan">{t('publikasi.contactQuickPolicy')}</Link>
          </div>
       </div>
 

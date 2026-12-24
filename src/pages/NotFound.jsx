@@ -1,5 +1,5 @@
 // src/pages/NotFound.jsx
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, Home, ArrowLeft } from 'lucide-react';
 import InlineCss from '../components/common/InlineCss';
@@ -8,6 +8,15 @@ import { CSS_STYLES } from './NotFound.styles';
 
 const NotFound = () => {
     const { t } = useI18n();
+    // Halaman galat jangan diindeks mesin pencari.
+    useEffect(() => {
+        const m = document.createElement('meta');
+        m.name = 'robots'; m.content = 'noindex';
+        document.head.appendChild(m);
+        const judul = document.title;
+        document.title = `404 | BEM Poltek Nuklir`;
+        return () => { m.remove(); document.title = judul; };
+    }, []);
     return (
         <div className="nf-page">
             <div className="nf-card">

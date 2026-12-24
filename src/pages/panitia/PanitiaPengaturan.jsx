@@ -469,7 +469,7 @@ const PanitiaPengaturan = () => {
                         </div>
                     </div>
                     
-                    <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px'}}>
+                    <div className="date-grid">
                         <div>
                             <label className="label">Buka Bilik (Mulai)</label>
                             <input type="datetime-local" className="input" value={jadwalMulai} onChange={(e) => setJadwalMulai(e.target.value)} disabled={isScheduleLocked} />
@@ -527,7 +527,7 @@ const PanitiaPengaturan = () => {
                                 <div>
                                     <div className="form-group mb-24">
                                         <label className="label">Banyaknya Laptop Pencoblosan (Bilik)</label>
-                                        <div style={{display: 'flex', alignItems: 'center', gap: '12px'}}>
+                                        <div className="jumlah-bilik-row">
                                             <input type="number" value={jumlahBilik} onChange={(e) => setJumlahBilik(e.target.value)} onBlur={() => handleUpdate('jumlahBilik', Number(jumlahBilik))} className="input input-small m-0" min="1" disabled={isLockedFinished} />
                                             <span style={{color: '#64748b', fontSize: '0.85rem'}}>Perangkat. Token akan didistribusikan merata ke bilik-bilik ini.</span>
                                         </div>
@@ -553,14 +553,14 @@ const PanitiaPengaturan = () => {
                                 </div>
 
                                 {/* KOLOM KANAN: MANAJEMEN PETUGAS */}
-                                <div style={{backgroundColor: '#f8fafc', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0'}}>
+                                <div className="kolom-petugas">
                                     <h4 className="sub-heading"><Users size={16}/> Pembuatan Akun Petugas TPS</h4>
                                     <p style={{fontSize: '0.85rem', color: '#64748b', margin: '0 0 16px 0'}}>Delegasikan kredensial login khusus untuk panitia jaga.</p>
                                     
                                     <div className="petugas-form-box">
-                                        <div style={{display: 'flex', gap: '12px', marginBottom: '12px'}}>
-                                            <input maxLength={300} placeholder="Nama/ID petugas (cth: meja1)" value={newPetugas.username} onChange={e => setNewPetugas({...newPetugas, username: e.target.value})} className="input m-0" style={{flex: 1}}/>
-                                            <select value={newPetugas.role} onChange={e => setNewPetugas({...newPetugas, role: e.target.value})} className="input m-0" style={{width: '130px'}}>
+                                        <div className="petugas-row">
+                                            <input maxLength={300} placeholder="Nama/ID petugas (cth: meja1)" value={newPetugas.username} onChange={e => setNewPetugas({...newPetugas, username: e.target.value})} className="input m-0" style={{flex: 1, minWidth: 0}}/>
+                                            <select value={newPetugas.role} onChange={e => setNewPetugas({...newPetugas, role: e.target.value})} className="input m-0 petugas-role">
                                                 <option value="registrasi">Registrasi</option>
                                                 <option value="bilik">Bilik</option>
                                             </select>

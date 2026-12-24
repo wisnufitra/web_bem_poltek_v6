@@ -12,7 +12,7 @@ npm install
 ```bash
 npm run rules
 ```
-Menjalankan emulator Firestore + 4 rangkaian uji: `evoting` (suara, kiosk, token, panitia, petugas), `tahap0` (peminjaman SC, token WhatsApp), `tahap2` (log, pengajuan, koleksi poster), `tahap6` (privasi koleksi `users`, direktori nama). Wajib dijalankan setiap kali `firestore.rules` diubah.
+Menjalankan emulator Firestore + 5 rangkaian uji: `evoting` (suara, kiosk, token, panitia, petugas), `tahap0` (peminjaman SC, token WhatsApp), `tahap2` (log, pengajuan, koleksi poster), `tahap6` (privasi koleksi `users`, direktori nama), `tahap7` (admin organisasi mengelola profil `organisasi/{id}`: hak per organisasi, kolom terlarang, batas ukuran/tipe, batas 1000 ekspresi), `tahap8` (cermin publik Publikasi: penghitung hanya +1, kolom `visibilitas`; Pengajuan Berkas: daftar hanya verifikator, batas kolom). Wajib dijalankan setiap kali `firestore.rules` diubah.
 
 ## 2. Uji alur end-to-end di browser (pengajuan → persetujuan → pencoblosan → hasil)
 
@@ -60,7 +60,8 @@ Server statis menerapkan header **produksi** (`FB_JSON=../firebase.json`) dan `C
 ```bash
 npm run e2e:seed && npm run e2e:tahap5       # halaman panitia tak macet, modal SC, kalender SC, dialog konfirmasi, tiket (html2canvas), drag-and-drop di bawah CSP ketat
 npm run e2e:seed && npm run e2e:tahap6       # logout lintas-tab, direktori nama, penguncian users
-npm run e2e:seed && npm run e2e:publikasi    # regresi halaman Publikasi kosong
+npm run e2e:seed && npm run e2e:publikasi    # regresi halaman Publikasi kosong + karya Embargo terkunci
+npm run e2e:seed && npm run e2e:berkas        # Verifikasi Berkas KM: menu/halaman hanya Master + verifikator
 ```
 ```bash
 npm run e2e:seed && node e2e/registrasi.js   # pendaftaran, verifikasi email, kirim ulang, batal daftar, atur ulang password, panel admin (24 langkah)

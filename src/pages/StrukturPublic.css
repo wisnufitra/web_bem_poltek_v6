@@ -132,3 +132,15 @@
 
 /* Bagian @media (min-width: 1024px) untuk grid tidak diperlukan lagi dan bisa dihapus, 
 karena flexbox sudah otomatis menangani penataan posisi berapapun lebarnya! */
+
+/* Kerangka saat memuat (menggantikan putaran loading) */
+.struktur-skeleton { padding-top: 10px; }
+.skel-group { margin-bottom: 36px; }
+.skel-title { width: 220px; max-width: 70%; height: 26px; border-radius: 8px; background: #e2e8f0; margin: 0 auto 20px; }
+.skel-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; }
+.skel-card { width: 200px; height: 150px; border-radius: 16px; background: linear-gradient(90deg, #eef2f7 25%, #e2e8f0 37%, #eef2f7 63%); background-size: 400% 100%; animation: skel-shimmer 1.4s ease infinite; }
+@keyframes skel-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .skel-card { animation: none; } }
+
+/* Label statistik boleh membungkus (dulu dipotong "ELEKTRO MEK…") */
+.sc-info h4 { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }

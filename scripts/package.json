@@ -14,6 +14,8 @@
     "auth:status": "node auth-email-status.js",
     "test:auth": "firebase emulators:exec --config ../tests/e2e/firebase.json --only auth --project demo-bem \"node auth-email-status.test.js\"",
     "auth:cleanup": "node auth-cleanup-unverified.js",
+    "auth:queue": "node auth-process-delete-queue.js",
+    "test:queue": "firebase emulators:exec --config ../tests/e2e/firebase.json --only auth,firestore --project demo-bem \"node auth-process-delete-queue.test.js\"",
     "test:cleanup": "firebase emulators:exec --config ../tests/e2e/firebase.json --only auth,firestore --project demo-bem \"node auth-cleanup-unverified.test.js\""
   },
   "dependencies": {

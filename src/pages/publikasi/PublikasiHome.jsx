@@ -12,9 +12,10 @@ import { reportSnapshotError } from '../../utils/snapshotError';
 import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1 } from './PublikasiHome.styles';
+import { PRODI_RESMI, dedupeProdiList, sameProdi, canonicalProdiName } from '../../utils/prodi';
 
 // Pilihan bawaan bila dokumen repository_settings/metadata_options belum ada atau tidak terbaca.
-const DEFAULT_PRODI = ["Teknokimia Nuklir", "Elektronika Instrumentasi", "Elektromekanika"];
+const DEFAULT_PRODI = [...PRODI_RESMI];
 const DEFAULT_BIDANG = ["Instrumentasi Medik", "Keselamatan Nuklir", "Proteksi Radiasi", "Radiokimia", "Mekatronika", "Lainnya"];
 const DEFAULT_JENIS = ["Paper", "Tugas Akhir", "PKL"];
 
@@ -57,7 +58,7 @@ const PublikasiHome = () => {
     getDoc(doc(db, "repository_settings", "metadata_options")).then((metaSnap) => {
       if (!aktif || !metaSnap.exists()) return;
       const d = metaSnap.data();
-      if (d.prodi_list) setProdiOptions(d.prodi_list);
+      if (d.prodi_list) setProdiOptions(dedupeProdiList(d.prodi_list));
       if (d.bidang_list) setBidangOptions(d.bidang_list);
       if (d.jenis_karya_list) setJenisOptions(d.jenis_karya_list);
     }).catch((err) => { console.error("Error baca metadata filter:", err); });
@@ -115,7 +116,7 @@ const PublikasiHome = () => {
             doc.penulis?.[0]?.nama?.toLowerCase().includes(searchTerms) ||
             doc.abstrak?.toLowerCase().includes(searchTerms);
 
-        const matchProdi = !filters.prodi || doc.prodi === filters.prodi;
+        const matchProdi = !filters.prodi || sameProdi(doc.prodi, filters.prodi);
         const matchBidang = !filters.bidang || doc.bidang === filters.bidang;
         const matchJenis = !filters.jenis_karya || doc.jenis_karya === filters.jenis_karya;
 
@@ -315,7 +316,7 @@ const PublikasiHome = () => {
                        </div>
 
                        <div className="item-footer">
-                          <div className="footer-links">
+                          <div className="pub-footer-links">
                              <Link to={`/publikasi/${encodeURIComponent(doc.submission_id)}`} className="action-link">{t('publikasi.viewDetail')}</Link>
                              {doc.file_view_url && (
                                  <a href={safeHref(doc.file_view_url)} target="_blank" rel="noopener noreferrer" className="action-link">{t('publikasi.previewPdf')}</a>
@@ -323,7 +324,7 @@ const PublikasiHome = () => {
                              <span className="stats-tiny"><Eye size={12} aria-hidden="true"/> {doc.views || 0}</span>
                           </div>
                           <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
-                              {doc.prodi && <span className="badge-prodi">{doc.prodi}</span>}
+                              {doc.prodi && <span className="badge-prodi">{canonicalProdiName(doc.prodi)}</span>}
                               {doc.bidang && <span className="badge-bidang" style={{background: '#e0f2fe', color: '#0369a1'}}>{doc.bidang}</span>}
                           </div>
                        </div>

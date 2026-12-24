@@ -43,6 +43,8 @@ import { INLINE_CSS_1, styles } from './VerifikasiEksternal.styles';
 import { Toast } from '../../../components/common/Toast';
 import { isFileSizeOk, MAX_UPLOAD_SIZE_BYTES } from '../../../utils/fileSizeLimit';
 import { BudgetAnalytics, ChatInterface, CommitteeInfo, DispositionCard, DocumentViewer, ExternalFeedbackBoard, LpjAuditWidget, QuickStats, RevisionHistoryWidget, TimelineItem, formatRp } from './VerifikasiEksternal.parts';
+import { periodeAktifDari } from '../../../utils/periode';
+import { peranEksternal } from '../../../utils/jabatan';
 
 // Tambahkan blok ini
 const TARGET_OPTIONS = [
@@ -52,6 +54,7 @@ const TARGET_OPTIONS = [
     { id: 'dpm_banggar', label: 'Badan Anggaran (DPM)' }
 ];
 
+const ORDE_PERAN = ['bem_dagri', 'bem_sekjen', 'bem_keu', 'dpm_banggar'];
 const REQUIRED_ROLES = ['bem_dagri', 'bem_sekjen', 'bem_keu', 'dpm_banggar'];
 
 // Galat tulis: aturan basis data menolak (mis. reviewer DPM menulis ke activity_proposals) dijelaskan terus terang.
@@ -63,7 +66,7 @@ const describeWriteError = (error, fallback) => (error?.code === 'permission-den
 const VerifikasiEksternal = () => {
     const { profil, sysConfig, activeRole } = useAdmin(); 
     const navigate = useNavigate();
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const periodeAktif = periodeAktifDari(sysConfig);
     
     // State
     const [proposals, setProposals] = useState([]);
@@ -139,17 +142,23 @@ const VerifikasiEksternal = () => {
         setSuratFeedbackFiles(prev => prev.filter((_, index) => index !== indexToRemove));
     };
 
-    // Role Detection
+    // Role Detection (utils/jabatan.js): hanya penugasan aktif di BEM Pusat / DPM Pusat. Divisi bernama "Keuangan" di HIMA/UKM tidak
+    // lagi terbaca sebagai peninjau. Pimpinan (Presiden/Wakil BEM, Ketua/Wakil DPM) memegang semua tahap lembaganya.
+    const myRoles = useMemo(() => {
+        const set = peranEksternal(activeRole);
+        return ORDE_PERAN.filter((r) => set.has(r));
+    }, [activeRole]);
     const myRole = useMemo(() => {
         if (profil.role === 'master' || profil.role_global === 'master') return 'master';
-        const division = (activeRole?.division || '').toLowerCase();
-        const entity = (activeRole?.entity_id || '').toLowerCase();
-        if (division.includes('dalam negeri') || division.includes('dagri')) return 'bem_dagri';
-        if (division.includes('keuangan') || division.includes('bendahara')) return 'bem_keu';
-        if (division.includes('sekretaris') || division.includes('sekjen')) return 'bem_sekjen';
-        if (entity.includes('dpm') || division.includes('anggaran') || division.includes('banggar')) return 'dpm_banggar';
-        return null; 
-    }, [profil, activeRole]);
+        return myRoles[0] || null;
+    }, [profil, myRoles]);
+    // Peran yang dipakai menjawab satu surat: tujuan surat yang dipegang user dan belum dijawab (pimpinan bisa mewakili).
+    const rolePadaSurat = (surat) => {
+        if (myRole === 'master' || !surat) return myRole;
+        const tujuan = surat.targetRoles || [];
+        return myRoles.find((r) => tujuan.includes(r) && (surat.responses?.[r]?.status || 'WAITING') === 'WAITING')
+            || myRoles.find((r) => tujuan.includes(r)) || myRole;
+    };
 
    // Fetch Data
     useEffect(() => {
@@ -191,7 +200,7 @@ const VerifikasiEksternal = () => {
             ? query(collection(db, 'external_letters'), where('periode', '==', periodeAktif))
             : query(collection(db, 'external_letters'),
                 where('periode', '==', periodeAktif),
-                where('targetRoles', 'array-contains', myRole)
+                where('targetRoles', 'array-contains-any', myRoles)
             );
 
         const unsubSurat = onSnapshot(qSurat, (snapshot) => {
@@ -201,7 +210,7 @@ const VerifikasiEksternal = () => {
         }, (error) => { reportSnapshotError(error, 'pages/admin/activity/VerifikasiEksternal'); });
 
         return () => { unsubProposal(); unsubSurat(); };
-    }, [periodeAktif, myRole]);
+    }, [periodeAktif, myRole, myRoles]);
 
     // Handlers
     const handleOpenReview = (item, roleKey) => {
@@ -211,7 +220,7 @@ const VerifikasiEksternal = () => {
         });
         
         // Tetap set role (untuk view as), tapi nanti di render kita kunci
-        setReviewingRole(myRole === 'master' ? roleKey : myRole);
+        setReviewingRole(myRole === 'master' || myRoles.includes(roleKey) ? roleKey : myRole);
         
         setReviewNote('');
         setFeedbackFile(null);
@@ -332,7 +341,7 @@ const VerifikasiEksternal = () => {
         // Hanya Sekjen BEM atau Master yang berwenang mengubah kewajiban LPJ.
         // Sebelumnya fungsi ini tidak divalidasi sama sekali (bisa dipanggil siapapun)
         // dan history-nya selalu hardcode role 'SEKJEN_BEM' walau yang klik bukan Sekjen.
-        if (myRole !== 'bem_sekjen' && myRole !== 'master') {
+        if (!myRoles.includes('bem_sekjen') && myRole !== 'master') {
             return showToast("Akses Ditolak: Hanya Sekretaris Jenderal BEM atau Master yang berwenang mengubah status wajib LPJ.", "error");
         }
 
@@ -347,7 +356,7 @@ const VerifikasiEksternal = () => {
                 history: arrayUnion({
                     action: newVal ? 'SET_LPJ_REQUIRED' : 'SET_LPJ_NOT_REQUIRED',
                     actor: profil.namaTampilan,
-                    role: myRole.toUpperCase(),
+                    role: (myRoles.includes('bem_sekjen') ? 'bem_sekjen' : myRole).toUpperCase(),
                     timestamp: new Date().toISOString(),
                     note: newVal ? 'Mewajibkan pengumpulan LPJ' : 'Membebaskan kewajiban LPJ'
                 })
@@ -420,6 +429,7 @@ const VerifikasiEksternal = () => {
     };
 
     const submitSuratAction = async (decision) => {
+        const peranSurat = rolePadaSurat(selectedSurat);
         if (selectedSurat?.status === 'DIBATALKAN') return showToast('Surat ini sudah dibatalkan pengirim, tidak dapat ditanggapi.', 'error');
         if (decision === 'REJECTED' && !suratNote.trim()) return showToast('Wajib mengisi alasan penolakan.', 'error');
         setIsProcessing(true);
@@ -427,7 +437,7 @@ const VerifikasiEksternal = () => {
             // --- UPLOAD MULTI FILE ---
             let uploadedAttachments = [];
             if (suratFeedbackFiles.length > 0) {
-                const folder = [periodeAktif, "Surat_Balasan", myRole];
+                const folder = [periodeAktif, "Surat_Balasan", peranSurat];
                 uploadedAttachments = await Promise.all(
                     suratFeedbackFiles.map(async (file) => {
                         const url = await uploadToGoogleDrive(file, folder);
@@ -438,11 +448,11 @@ const VerifikasiEksternal = () => {
 
             // Simpan status spesifik beserta array file lampirannya
             await updateDoc(doc(db, 'external_letters', selectedSurat.id), {
-                [`responses.${myRole}.status`]: decision,
-                [`responses.${myRole}.note`]: suratNote,
-                [`responses.${myRole}.reviewedBy`]: profil.namaTampilan,
-                [`responses.${myRole}.reviewedAt`]: new Date().toISOString(),
-                [`responses.${myRole}.attachments`]: uploadedAttachments // <-- ARRAY LAMPIRAN
+                [`responses.${peranSurat}.status`]: decision,
+                [`responses.${peranSurat}.note`]: suratNote,
+                [`responses.${peranSurat}.reviewedBy`]: profil.namaTampilan,
+                [`responses.${peranSurat}.reviewedAt`]: new Date().toISOString(),
+                [`responses.${peranSurat}.attachments`]: uploadedAttachments // <-- ARRAY LAMPIRAN
             });
 
             // --- LOGIKA NOTIFIKASI WA TERPUSAT ---
@@ -461,7 +471,7 @@ const VerifikasiEksternal = () => {
                 const currentResponses = selectedSurat.responses || {};
                 const updatedResponses = { 
                     ...currentResponses, 
-                    [myRole]: { status: decision } 
+                    [peranSurat]: { status: decision } 
                 };
                 
                 // Cek apakah SEMUA tujuan sudah berstatus 'APPROVED'
@@ -495,10 +505,10 @@ const VerifikasiEksternal = () => {
             surat: suratList.filter(s => {
                 if (s.status === 'DIBATALKAN') return false;
                 if (myRole === 'master') return false;
-                return (s.responses?.[myRole]?.status || 'WAITING') === 'WAITING';
+                return myRoles.some((r) => (s.targetRoles || []).includes(r) && (s.responses?.[r]?.status || 'WAITING') === 'WAITING');
             }).length
         };
-    }, [proposals, suratList, myRole]);
+    }, [proposals, suratList, myRole, myRoles]);
 
     const filteredList = useMemo(() => {
         return proposals.filter(p => {
@@ -521,7 +531,7 @@ const VerifikasiEksternal = () => {
     // Sub-render
     const ApprovalCell = ({ item, data, label, roleKey }) => {
         // Master atau pemilik role bisa edit
-        const canEdit = myRole === 'master' || myRole === roleKey;
+        const canEdit = myRole === 'master' || myRoles.includes(roleKey);
         
         // Cek apakah proses sudah final (APPROVED total atau DONE)
         // Jika sudah final, tidak bisa diubah lagi.
@@ -647,7 +657,7 @@ const VerifikasiEksternal = () => {
                                 // Ambil status khusus untuk orang yang sedang login
                                 const mySuratStatus = myRole === 'master' 
                                     ? 'TERKIRIM' // Master hanya melihat global
-                                    : (surat.responses?.[myRole]?.status || 'WAITING');
+                                    : (surat.responses?.[rolePadaSurat(surat)]?.status || 'WAITING');
 
                                 return (
                                 <tr key={surat.id}>
@@ -734,7 +744,7 @@ const VerifikasiEksternal = () => {
                                     <div style={{display:'flex', gap:6, justifyContent:'center'}}>
                                         
                                         {/* Tombol Upload SK */}
-                                        {(myRole === 'bem_sekjen' || myRole === 'master') && item.status === 'APPROVED' && (
+                                        {(myRoles.includes('bem_sekjen') || myRole === 'master') && item.status === 'APPROVED' && (
                                             <button onClick={()=>{setSelectedItem(item); setIsDispModalOpen(true)}} style={styles.btnUpload} title="Unggah SK" aria-label="Unggah SK / disposisi">
                                                 <UploadCloud size={14}/>
                                             </button>
@@ -800,7 +810,7 @@ const VerifikasiEksternal = () => {
                                             {/* [BARU] Gunakan CommitteeInfo Card */}
                                             <CommitteeInfo committee={selectedItem.committee}/>
 
-                                            {(myRole === 'bem_sekjen' || myRole === 'master') && (
+                                            {(myRoles.includes('bem_sekjen') || myRole === 'master') && (
                                                 <div style={{marginTop: 16, padding: 12, background: '#FFF7ED', borderRadius: 8, border: '1px dashed #FDBA74'}}>
                                                     <div style={{fontSize: '0.75rem', fontWeight: 700, color: '#9A3412', marginBottom: 8, display:'flex', alignItems:'center', gap:6}}>
                                                         <LockKeyhole size={12}/> KONTROL SEKJEN
@@ -1124,7 +1134,7 @@ const VerifikasiEksternal = () => {
                                 </div>
                             ) : (
                                 /* TAMPILAN JIKA LOGIN SEBAGAI ADMIN KEMENTERIAN */
-                                (selectedSurat.responses?.[myRole]?.status || 'WAITING') === 'WAITING' ? (selectedSurat.status === 'DIBATALKAN' ? null : (
+                                (selectedSurat.responses?.[rolePadaSurat(selectedSurat)]?.status || 'WAITING') === 'WAITING' ? (selectedSurat.status === 'DIBATALKAN' ? null : (
                                     /* FORM RESPON */
                                     <div style={{background: '#FFF', border:'1px solid #E2E8F0', padding:20, borderRadius:16, boxShadow:'0 4px 6px -1px rgba(0,0,0,0.05)'}}>
                                         <h4 style={{margin:'0 0 16px', fontSize:'1rem', color:'#0F172A'}}>Berikan Tanggapan</h4>
@@ -1191,31 +1201,31 @@ const VerifikasiEksternal = () => {
                                 )) : (
                                     /* SUDAH DIRESPON */
                                     <div style={{
-                                        background: selectedSurat.responses[myRole].status === 'APPROVED' ? '#F0FDF4' : '#FEF2F2', 
-                                        padding: 20, borderRadius: 16, border: `1px solid ${selectedSurat.responses[myRole].status === 'APPROVED' ? '#BBF7D0' : '#FECACA'}`
+                                        background: selectedSurat.responses[rolePadaSurat(selectedSurat)].status === 'APPROVED' ? '#F0FDF4' : '#FEF2F2', 
+                                        padding: 20, borderRadius: 16, border: `1px solid ${selectedSurat.responses[rolePadaSurat(selectedSurat)].status === 'APPROVED' ? '#BBF7D0' : '#FECACA'}`
                                     }}>
-                                        <div style={{display:'flex', alignItems:'center', gap:8, fontWeight:800, fontSize:'1.1rem', color: selectedSurat.responses[myRole].status === 'APPROVED' ? '#166534' : '#991B1B', marginBottom:12}}>
-                                            {selectedSurat.responses[myRole].status === 'APPROVED' ? <CheckCircle2 size={24}/> : <XCircle size={24}/>}
-                                            {selectedSurat.responses[myRole].status === 'APPROVED' ? 'Surat Telah Anda Setujui' : 'Surat Telah Anda Tolak'}
+                                        <div style={{display:'flex', alignItems:'center', gap:8, fontWeight:800, fontSize:'1.1rem', color: selectedSurat.responses[rolePadaSurat(selectedSurat)].status === 'APPROVED' ? '#166534' : '#991B1B', marginBottom:12}}>
+                                            {selectedSurat.responses[rolePadaSurat(selectedSurat)].status === 'APPROVED' ? <CheckCircle2 size={24}/> : <XCircle size={24}/>}
+                                            {selectedSurat.responses[rolePadaSurat(selectedSurat)].status === 'APPROVED' ? 'Surat Telah Anda Setujui' : 'Surat Telah Anda Tolak'}
                                         </div>
                                         
-                                        {selectedSurat.responses[myRole].note && (
+                                        {selectedSurat.responses[rolePadaSurat(selectedSurat)].note && (
                                             <div style={{background:'#FFF', padding:12, borderRadius:8, fontSize:'0.9rem', color:'#475569', marginBottom: 12}}>
                                                 <strong>Catatan Anda:</strong><br/>
-                                                {selectedSurat.responses[myRole].note}
+                                                {selectedSurat.responses[rolePadaSurat(selectedSurat)].note}
                                             </div>
                                         )}
 
                                         {/* Tampilkan multi-file di history admin bersangkutan */}
                                         <div style={{display:'flex', flexDirection:'column', gap:8}}>
-                                            {selectedSurat.responses[myRole].attachments?.map((doc, idx) => (
+                                            {selectedSurat.responses[rolePadaSurat(selectedSurat)].attachments?.map((doc, idx) => (
                                                 <a key={idx} href={safeHref(doc.fileUrl)} target="_blank" rel="noreferrer" style={{...styles.fileLink, margin:0, background:'#FFF'}}>
                                                     <Paperclip size={16}/> {doc.fileName}
                                                 </a>
                                             ))}
                                             {/* Fallback old data */}
-                                            {!selectedSurat.responses[myRole].attachments && selectedSurat.responses[myRole].attachmentUrl && (
-                                                <a href={safeHref(selectedSurat.responses[myRole].attachmentUrl)} target="_blank" rel="noreferrer" style={{...styles.fileLink, margin:0, background:'#FFF'}}>
+                                            {!selectedSurat.responses[rolePadaSurat(selectedSurat)].attachments && selectedSurat.responses[rolePadaSurat(selectedSurat)].attachmentUrl && (
+                                                <a href={safeHref(selectedSurat.responses[rolePadaSurat(selectedSurat)].attachmentUrl)} target="_blank" rel="noreferrer" style={{...styles.fileLink, margin:0, background:'#FFF'}}>
                                                     <Paperclip size={16}/> Dokumen Balasan
                                                 </a>
                                             )}

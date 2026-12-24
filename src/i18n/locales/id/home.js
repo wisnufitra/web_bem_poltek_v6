@@ -1,7 +1,8 @@
 // Beranda + kartu Berita Terbaru. Teks Indonesia = sumber (identik dengan tampilan sebelum dwibahasa).
 const dictionary = {
   'home.howToVote': 'Panduan cara memilih',
-  'home.heroTitle': 'Selamat Datang di Website Resmi BEM KM Poltek Nuklir',
+  'home.heroTitle': 'Selamat Datang di Website Resmi BEM Poltek Nuklir',
+  'home.badge': 'BEM Poltek Nuklir',
   'home.heroSubtitle': 'Mengabdi dengan Aksi, Berkarya untuk Negeri. Bersama membangun KM Poltek Nuklir yang lebih baik.',
   'home.aboutUs': 'Tentang Kami',
   'home.viewStructure': 'Lihat Struktur',

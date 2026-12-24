@@ -15,12 +15,14 @@ import { Users, Activity, Eye, EyeOff, Download, PieChart as PieChartIcon, BarCh
 import { reportSnapshotError } from '../../utils/snapshotError';
 import useEventDoc from '../../hooks/useEventDoc';
 import EventLoadState from '../../components/panitia/EventLoadState';
+import PanitiaLokasiPemilih from '../../components/panitia/PanitiaLokasiPemilih';
 import { notify, confirmAsync } from '../../utils/notify';
 import { createStyleElement } from '../../utils/cspSafeStyle';
 import { cssStyles } from './PanitiaRingkasan.styles';
+import { canonicalProdiName } from '../../utils/prodi';
 
 // Prodi kosong / '-' (akun tanpa data prodi) dikelompokkan sebagai 'Lainnya' supaya kartu & grafik tidak menampilkan "-"
-const prodiLabel = (p) => (p.prodi && p.prodi !== '-') ? p.prodi : 'Lainnya';
+const prodiLabel = (p) => (p.prodi && p.prodi !== '-') ? (canonicalProdiName(p.prodi) || 'Lainnya') : 'Lainnya';
 
 const StatCard = ({ icon, title, value, suffix, color, gradient }) => (
     <div className="stat-card" style={{ background: gradient || '#ffffff' }}>
@@ -213,7 +215,7 @@ const PanitiaRingkasan = () => {
     if (!event) return <EventLoadState status={eventStatus} loadingText="Menginisialisasi Pusat Kendali..." />;
 
     // Palet warna resmi/akademis
-    const PRODI_COLORS = {'Teknokimia Nuklir': '#10b981', 'Elektronika Instrumentasi':'#1e3a8a', 'Elektro Mekanika': '#d97706', 'Lainnya': '#64748b' };
+    const PRODI_COLORS = {'Teknokimia Nuklir': '#10b981', 'Elektronika Instrumentasi':'#1e3a8a', 'Elektromekanika': '#d97706', 'Lainnya': '#64748b' };
     const ANGKATAN_COLORS = ['#1e3a8a', '#3b82f6', '#0ea5e9', '#10b981', '#f59e0b'];
 
     const handleExportPDF = async () => {
@@ -623,6 +625,7 @@ const PanitiaRingkasan = () => {
                     ) : <EmptyState icon={<UsersIcon size={48} />} message="Grafik distribusi angkatan kosong" />}
                 </div>
             </div>
+            <PanitiaLokasiPemilih event={event} />
             <div style={{height: '60px', width: '100%'}}></div>
         </div>
     );

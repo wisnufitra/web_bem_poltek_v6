@@ -12,7 +12,7 @@ import {
     CalendarPlus, AlarmClock, Building, MapPin, School, Home, Key, Library, Landmark,
     Wallet, Coins, Receipt, Banknote, Ticket, PartyPopper, Users, Flag, Swords,
     Sparkles, Megaphone, Link as LinkIcon, Star, Info, HelpCircle, Award, LifeBuoy,
-    FolderCheck
+    FolderCheck, ExternalLink
 } from 'lucide-react';
 import { reportSnapshotError } from '../utils/snapshotError';
 import InlineCss from '../components/common/InlineCss';
@@ -190,11 +190,12 @@ const Layanan = () => {
                                     <h3 className="ly-category-title">{labelKategori(category)}</h3>
                                     <div className="ly-card-grid">
                                         {groupedLayanan[category].map((item) => (
-                                            <div key={item.id} className="ly-card" role="button" tabIndex={0} onClick={() => handleCardClick(item)} onKeyDown={keyActivate(() => handleCardClick(item))}>
+                                            <div key={item.id} className="ly-card" role="button" aria-haspopup="dialog" tabIndex={0} onClick={() => handleCardClick(item)} onKeyDown={keyActivate(() => handleCardClick(item))}>
                                                 <div className="ly-card-icon light"><IconComponent name={item.iconName} size={28}/></div>
                                                 <div className="ly-card-text-wrapper">
                                                     <h3 className="ly-card-title">{item.judul}</h3>
-                                                    <p className="ly-card-desc">{item.deskripsi}</p>
+                                                    {item.deskripsi && <p className="ly-card-desc">{item.deskripsi}</p>}
+                                                    <span className="ly-card-hint"><ExternalLink size={13} aria-hidden="true"/> {t('services.openForm')}</span>
                                                 </div>
                                                 <div className="ly-card-arrow">&rarr;</div>
                                             </div>

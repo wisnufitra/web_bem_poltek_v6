@@ -1,6 +1,8 @@
 // Alat murni (tanpa Firebase/React) untuk halaman Manajemen DPT panitia: pencarian, deteksi data bermasalah, ringkasan,
 // ekspor CSV yang aman, perkiraan ukuran dokumen Firestore, dan pemeriksaan sinkronisasi pemilih / pemilihUids.
 
+import { PRODI_RESMI, canonicalProdiName } from './prodi';
+
 export interface VoterRecord { uid: string; nama?: string; email?: string; nim?: string; prodi?: string }
 export type PemilihInfoMap = Record<string, { telahMemilih?: boolean; via?: string } | undefined>;
 
@@ -27,7 +29,7 @@ export const matchesQuery = (rec: Partial<VoterRecord> | null | undefined, query
 
 // ---------- Prodi & angkatan ----------
 
-export const KNOWN_PRODI: readonly string[] = ['Teknokimia Nuklir', 'Elektronika Instrumentasi', 'Elektro Mekanika'];
+export const KNOWN_PRODI: readonly string[] = PRODI_RESMI;
 
 export const isBlankProdi = (p: unknown): boolean => {
   const n = normalizeText(p);
@@ -35,14 +37,12 @@ export const isBlankProdi = (p: unknown): boolean => {
 };
 
 /** Kunci pengelompokan prodi ('' = tanpa prodi). Beda huruf besar/spasi dianggap sama. */
-export const prodiKey = (p: unknown): string => (isBlankProdi(p) ? '' : normalizeText(p));
+export const prodiKey = (p: unknown): string => (isBlankProdi(p) ? '' : normalizeText(canonicalProdiName(p)));
 
 /** Nama prodi yang dirapikan: prodi dikenal memakai ejaan baku, lainnya dipertahankan apa adanya (spasi dirapatkan). */
 export const canonicalProdi = (p: unknown, blankLabel = 'Tanpa prodi'): string => {
   if (isBlankProdi(p)) return blankLabel;
-  const key = normalizeText(p);
-  const known = KNOWN_PRODI.find((k) => normalizeText(k) === key);
-  return known || String(p).replace(/\s+/g, ' ').trim();
+  return canonicalProdiName(p);
 };
 
 /**

@@ -36,7 +36,7 @@ const DEFAULT_FAQ = [
   { pertanyaan: "Bagaimana cara mendapatkan LoA dan Tanda Terima Submit?", jawaban: "Di menu 'Karya Saya', jika status masih Pending, Anda bisa mengunduh 'Resi Tanda Terima'. Jika sudah Approved, akan muncul tombol 'Unduh LoA (Diterima)' yang dilengkapi stempel QR Code resmi." },
   { pertanyaan: "Apa itu fitur AI Assistant saat mengisi formulir?", jawaban: "Sistem kami terintegrasi AI untuk membantu kemudahan Anda. AI dapat menerjemahkan Abstrak & Judul ke Bahasa Inggris, membuat Kata Kunci otomatis, serta merapihkan format Daftar Pustaka secara otomatis." },
   { pertanyaan: "Apa arti persentase 'Kekuatan Publikasi' (Submission Strength)?", jawaban: "Ini adalah skor kelengkapan data (0-100%). Skor 100% berarti dokumen memiliki data super lengkap (ada cover, plagiasi, abstrak EN, LinkedIn). Skor tinggi membuat karya Anda mudah ditemukan di Google." },
-  { pertanyaan: "Apa perbedaan Open Access, Internal Campus, dan Embargo?", jawaban: "Open Access: PDF bisa didownload publik bebas. Internal Campus: PDF dikunci hanya untuk mahasiswa yang login. Embargo: PDF dikunci sepenuhnya sementara waktu (misal: menunggu proses Hak Paten/HAKI selesai)." },
+  { pertanyaan: "Apa perbedaan Open Access dan Embargo?", jawaban: "Open Access: hanya mahasiswa Poltek Nuklir yang dapat mengunggah, tetapi PDF bisa dibaca dan diunduh siapa pun. Embargo: PDF dikunci sepenuhnya sementara waktu (misal: menunggu proses Hak Paten/HAKI selesai)." },
   { pertanyaan: "Kenapa muncul peringatan 'Karya Anda Ditemukan' di Dashboard?", jawaban: "Itu adalah fitur canggih Auto-Claim. Sistem mendeteksi ada naskah lama di database yang terdaftar dengan Email Anda. Klik 'Klaim Sekarang' agar naskah itu masuk sepenuhnya ke portofolio Anda." },
   { pertanyaan: "Bisakah saya menghapus karya yang sudah terbit?", jawaban: "Penghapusan karya yang sudah 'Approved' (Retraction) hanya bisa dilakukan jika ada pelanggaran kode etik akademik berat. Silakan hubungi Admin. Namun, jika statusnya masih Draft/Rejected, Anda bisa menghapusnya sendiri." }
 ];
@@ -59,7 +59,7 @@ const DEFAULT_KEBIJAKAN = {
     },
     {
       judul: "Pengelolaan Hak Akses & Visibilitas",
-      isi: "Penulis memiliki kendali atas visibilitas karyanya melalui sistem kami. Terdapat tiga skema akses yang diterapkan:\n\n- Open Access: Metadata (Judul, Abstrak) dan dokumen PDF dapat diakses, dibaca, dan diunduh secara bebas oleh publik demi kemajuan ilmu pengetahuan.\n- Internal Campus: Dokumen PDF hanya dapat diakses oleh pihak yang memiliki kredensial (login) aktif sebagai mahasiswa/civitas akademika Poltek Nuklir.\n- Embargo: Dokumen PDF dikunci dan tidak dipublikasikan untuk jangka waktu tertentu (biasanya terkait proses pendaftaran Hak Paten atau publikasi di jurnal berbayar). Metadata tetap terlihat oleh publik."
+      isi: "Penulis memiliki kendali atas visibilitas karyanya melalui sistem kami. Terdapat dua skema akses yang diterapkan:\n\n- Open Access: Karya hanya dapat diunggah oleh mahasiswa/civitas akademika Poltek Nuklir (wajib login), tetapi metadata (Judul, Abstrak) dan dokumen PDF dapat diakses, dibaca, dan diunduh secara bebas oleh siapa pun demi kemajuan ilmu pengetahuan.\n- Embargo: Dokumen PDF dikunci dan tidak dipublikasikan untuk jangka waktu tertentu (biasanya terkait proses pendaftaran Hak Paten atau publikasi di jurnal berbayar). Metadata tetap terlihat oleh publik."
     },
     {
       judul: "Hak Cipta (Copyright) dan Lisensi",

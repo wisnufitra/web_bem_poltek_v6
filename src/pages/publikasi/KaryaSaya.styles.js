@@ -232,6 +232,8 @@ export const styleSheet = `
     .qr-wrap { text-align: center; }
     .qr-wrap img { width: 120px; height: 120px; margin-bottom: 5px; }
     .qr-wrap span { font-size: 9pt; color: #555; display: block; }
+    .qr-wrap .verify-url { font-size: 7.5pt; color: #333; margin-top: 3px; word-break: break-all; max-width: 150px; }
+    .doc-note { margin-top: 24px; padding-top: 10px; border-top: 1px solid #bbb; font-family: Arial, sans-serif; font-size: 8.5pt; color: #555; text-align: center; line-height: 1.5; }
     
     .sign-wrap { text-align: center; width: 320px; }
     .sign-wrap p { margin: 0 0 10px 0; font-size: 11pt; }

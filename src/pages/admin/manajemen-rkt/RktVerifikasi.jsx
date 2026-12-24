@@ -45,6 +45,8 @@ import InlineCss from '../../../components/common/InlineCss';
 import { INLINE_CSS_1, INLINE_CSS_2, styles } from './RktVerifikasi.styles';
 import { Toast } from '../../../components/common/Toast';
 import { ChatBubble, QuickStats, RevisionHistoryWidget, TimelineItem, getRoleLabel } from './RktVerifikasi.parts';
+import { periodeAktifDari } from '../../../utils/periode';
+import { peranEksternal } from '../../../utils/jabatan';
 
 // PERBAIKAN (audit menyeluruh 2026-07-30): urutan tahap approval yang WAJIB dipatuhi
 // secara berurutan, sesuai urutan kolom & visual stepper yang sudah ditampilkan di tabel
@@ -68,7 +70,7 @@ const STATUS_ID = { APPROVED: 'Disetujui', REJECTED: 'Ditolak', WAITING: 'Menung
 const RktVerifikasi = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
     const navigate = useNavigate();
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const periodeAktif = periodeAktifDari(sysConfig);
 
     // --- STATE ---
     const [submissions, setSubmissions] = useState([]);
@@ -129,42 +131,12 @@ const RktVerifikasi = () => {
     const myPermissions = useMemo(() => {
         const perms = { bem_dagri: false, bem_sekjen: false, bem_bendahara: false, dpm_banggar: false };
         if (profil?.role_global === 'master') return { bem_dagri: true, bem_sekjen: true, bem_bendahara: true, dpm_banggar: true };
-        if (!activeRole) return perms;
-
-        const eid = activeRole.entity_id;
-        const div = (activeRole.division || '').toLowerCase();
-        const pos = (activeRole.position || '').toLowerCase();
-
-        if (eid === 'bem_pusat') {
-            // 1. Cek DAGRI (Cocok dengan "Kementerian Dalam Negeri")
-            if (div.includes('dalam negeri') || div.includes('dagri')) {
-                perms.bem_dagri = true;
-            }
-            
-            // 2. Cek SEKJEN (Cocok dengan "Sekretaris Jendral" atau "Sekretariat")
-            if (div.includes('sekretaris') || div.includes('jendral') || div.includes('sekretariat') || div.includes('sekjen') || pos.includes('sekretaris')) {
-                perms.bem_sekjen = true;
-            }
-            
-            // 3. Cek KEUANGAN / BENDAHARA (Cocok dengan "Kementerian Keuangan")
-            if (div.includes('keuangan') || div.includes('bendahara') || pos.includes('bendahara')) {
-                perms.bem_bendahara = true;
-            }
-            
-            // Opsi tambahan jika Sekjen/Bendum masuk di divisi "Pengurus Harian" / "Inti"
-            if (div === 'inti' || div.includes('pengurus harian')) {
-                if (pos.includes('sekretaris')) perms.bem_sekjen = true;
-                if (pos.includes('bendahara')) perms.bem_bendahara = true;
-            }
-        }
-        
-        // LOGIKA PENGECEKAN DPM PUSAT
-        if (eid === 'dpm_pusat') {
-            // 4. Cek BANGGAR (Cocok dengan "Badan Anggaran")
-            if (div.includes('anggaran') || div.includes('banggar') || div.includes('inti') || div.includes('pimpinan')) {
-                perms.dpm_banggar = true;
-            }
-        }
+        // Aturan peran satu sumber (utils/jabatan.js): hanya penugasan aktif di BEM Pusat/DPM Pusat; pimpinan mengisi semua tahap lembaganya.
+        const peran = peranEksternal(activeRole);
+        if (peran.has('bem_dagri')) perms.bem_dagri = true;
+        if (peran.has('bem_sekjen')) perms.bem_sekjen = true;
+        if (peran.has('bem_keu')) perms.bem_bendahara = true;
+        if (peran.has('dpm_banggar')) perms.dpm_banggar = true;
         return perms;
     }, [profil, activeRole]);
 
@@ -276,7 +248,8 @@ const RktVerifikasi = () => {
         const stageIdx = APPROVAL_STAGE_ORDER.indexOf(reviewingRole);
         const priorStages = stageIdx > 0 ? APPROVAL_STAGE_ORDER.slice(0, stageIdx) : [];
         const unapprovedPrior = priorStages.find(r => selectedItem.approvals?.[r]?.status !== 'APPROVED');
-        if (unapprovedPrior) {
+        // Master boleh bertindak di keempat tahap tanpa menunggu urutan (mis. mengambil alih saat verifikator berhalangan).
+        if (unapprovedPrior && profil?.role_global !== 'master') {
             return showToast(`Tahap ${getRoleLabel(unapprovedPrior)} belum disetujui, tidak bisa lanjut ke tahap ini.`, "error");
         }
 
@@ -505,7 +478,7 @@ const RktVerifikasi = () => {
 
         // Tahap sebelumnya harus disetujui dulu (ditegakkan di handleSubmitReview); jangan tawarkan tombol Review yang pasti ditolak.
         const blockedBy = APPROVAL_STAGE_ORDER.slice(0, Math.max(APPROVAL_STAGE_ORDER.indexOf(roleKey), 0)).find(r => item.approvals?.[r]?.status !== 'APPROVED');
-        const isBlocked = canEdit && !isFullyApproved && status === 'WAITING' && !!blockedBy;
+        const isBlocked = canEdit && !isFullyApproved && status === 'WAITING' && !!blockedBy && profil?.role_global !== 'master';
 
         let style = { bg: '#f1f5f9', color: '#64748b', icon: <Clock size={14}/>, border: '#e2e8f0', text: 'Menunggu' };
         if (status === 'APPROVED') style = { bg: '#dcfce7', color: '#166534', icon: <CheckCircle size={14}/>, border: '#bbf7d0', text: 'Disetujui' };

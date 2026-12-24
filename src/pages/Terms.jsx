@@ -38,6 +38,9 @@ const Terms = () => {
           {renderSection(sections[4])}
         </div>
 
+        <p style={{ textAlign: 'center', margin: '24px 0 0' }}>
+            <Link to="/kebijakan-privasi" style={{ color: '#1d4ed8', fontWeight: 600 }}>{t('privacy.title')}</Link>
+        </p>
         <div style={styles.buttonContainer}>
             <Link to="/register" className="terms-back-btn" style={{...styles.button, textDecoration: 'none', textAlign: 'center'}}>
                 {t('terms.back')}

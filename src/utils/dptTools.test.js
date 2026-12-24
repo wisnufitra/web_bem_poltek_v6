@@ -15,7 +15,7 @@ describe('dptTools: pencarian', () => {
   });
 
   test('matchesQuery: nama, NIM, email, prodi; semua kata kunci harus cocok; email kosong tidak runtuh', () => {
-    const r = v('a', 'Budi Santoso', '2210045', 'Elektro Mekanika', 'budi@poltek.id');
+    const r = v('a', 'Budi Santoso', '2210045', 'Elektromekanika', 'budi@poltek.id');
     expect(matchesQuery(r, '')).toBe(true);
     expect(matchesQuery(r, '  BUDI   santoso ')).toBe(true);
     expect(matchesQuery(r, '2210045')).toBe(true);
@@ -57,7 +57,7 @@ describe('dptTools: deteksi data bermasalah', () => {
     v('2', 'Ani Kembar', '22.01001'),            // NIM sama dengan 1 (beda format)
     v('3', 'Tanpa NIM', ''),
     v('4', 'Tanpa Prodi', '2201004', '-'),
-    v('5', 'Tanpa Email', '2201005', 'Elektro Mekanika', ''),
+    v('5', 'Tanpa Email', '2201005', 'Elektromekanika', ''),
     v('6', 'Aman', '2201006'),
     v('7', 'Tanpa Nama', '2201007'),
   ];
@@ -91,7 +91,7 @@ describe('dptTools: deteksi data bermasalah', () => {
 
 describe('dptTools: ringkasan', () => {
   test('total, sudah/belum, dan per prodi (prodi kosong digabung)', () => {
-    const pemilih = [v('1', 'A', '1', 'Teknokimia Nuklir'), v('2', 'B', '2', 'teknokimia nuklir'), v('3', 'C', '3', '-'), v('4', 'D', '4', 'Elektro Mekanika')];
+    const pemilih = [v('1', 'A', '1', 'Teknokimia Nuklir'), v('2', 'B', '2', 'teknokimia nuklir'), v('3', 'C', '3', '-'), v('4', 'D', '4', 'Elektromekanika')];
     const s = summarizeDpt(pemilih, { 1: { telahMemilih: true }, 3: { telahMemilih: true }, 4: { telahMemilih: false } });
     expect(s).toMatchObject({ total: 4, sudah: 2, belum: 2 });
     expect(s.perProdi[0]).toEqual({ label: 'Teknokimia Nuklir', total: 2, sudah: 1 });
@@ -176,12 +176,12 @@ describe('dptTools: ekspor CSV', () => {
 
   test('CSV DPT: kepala, urutan nama, status, prodi kosong', () => {
     const csv = buildDptCsv(
-      [v('2', 'Zaki', '22002', '-', 'z@x.id'), v('1', '=cmd|calc', '22001', 'Elektro Mekanika', 'a@x.id')],
+      [v('2', 'Zaki', '22002', '-', 'z@x.id'), v('1', '=cmd|calc', '22001', 'Elektromekanika', 'a@x.id')],
       { 1: { telahMemilih: true } },
     );
     const lines = csv.split('\r\n');
     expect(lines[0]).toBe('"Nama","NIM","Program Studi","Email","Status"');
-    expect(lines[1]).toBe('"\'=cmd|calc","22001","Elektro Mekanika","a@x.id","Sudah memilih"');
+    expect(lines[1]).toBe('"\'=cmd|calc","22001","Elektromekanika","a@x.id","Sudah memilih"');
     expect(lines[2]).toBe('"Zaki","22002","","z@x.id","Belum memilih"');
     expect(lines).toHaveLength(3);
   });

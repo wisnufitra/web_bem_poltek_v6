@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '../../../firebase/firebaseConfig';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, query, where, getCountFromServer, getDocs, writeBatch } from 'firebase/firestore';
 import {
   Save,
   Calendar,
@@ -13,6 +13,9 @@ import { useNavigate } from 'react-router-dom';
 import { useAdmin } from '../../../layouts/AdminLayout';
 import { notify, confirmAsync } from '../../../utils/notify';
 import InlineCss from '../../../components/common/InlineCss';
+import { periodeDariTanggal, periodeValid, periodeBerikutnya } from '../../../utils/periode';
+import { logActivity } from '../../../utils/logActivity';
+import { rencanaPergantianPeriode } from '../../../utils/jabatan';
 
 // Saklar. Di luar SystemConfig supaya tidak dipasang ulang (dan kehilangan fokus keyboard) tiap kali status berubah.
 const ToggleSwitch = ({ label, value, onChange, danger = false }) => (
@@ -53,7 +56,7 @@ const SystemConfig = () => {
 
     // State Config
     const [config, setConfig] = useState({
-        activePeriod: '2025/2026',
+        activePeriod: periodeDariTanggal(),
         rktDeadline: '',
         proposalLeadTime: 14, // hari minimal upload sebelum hari-H
         reportingGracePeriod: 7, // hari batas upload LPJ setelah selesai
@@ -61,6 +64,9 @@ const SystemConfig = () => {
         allowProgramInput: false,
         isSystemMaintenance: false
     });
+
+    // Periode yang tersimpan di server (pembanding untuk mendeteksi pergantian periode saat menyimpan)
+    const [periodeTersimpan, setPeriodeTersimpan] = useState('');
 
     // 1. Load Config saat ini
     useEffect(() => {
@@ -71,17 +77,19 @@ const SystemConfig = () => {
                 
                 if (docSnap.exists()) {
                     setConfig(prev => ({ ...prev, ...docSnap.data() }));
+                    setPeriodeTersimpan(String(docSnap.data().activePeriod || '').trim());
                 } else {
                     // Jika belum ada, buat default (First run initialization)
                     const defaultConfig = {
-                        activePeriod: '2025/2026',
-                        rktDeadline: '2025-12-31',
+                        activePeriod: periodeDariTanggal(),
+                        rktDeadline: '',
                         allowRktSubmission: true,
                         allowProgramInput: false,
                         isSystemMaintenance: false
                     };
                     await setDoc(docRef, defaultConfig);
                     setConfig(defaultConfig);
+                    setPeriodeTersimpan(defaultConfig.activePeriod);
                 }
             } catch (error) {
                 console.error("Gagal load config:", error);
@@ -93,6 +101,37 @@ const SystemConfig = () => {
         fetchConfig();
     }, []);
 
+    // Rencana arsip jabatan: pengurus (role_global 'admin') yang jabatannya BUKAN periode `periode` dipindah ke riwayat dan, bila
+    // tidak punya jabatan lain, kembali menjadi mahasiswa. Tanpa Cloud Functions, jadi dijalankan di sini oleh Master.
+    const hitungRencanaArsip = async (periode) => {
+        const snap = await getDocs(query(collection(db, 'users'), where('role_global', '==', 'admin')));
+        const pengguna = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const rencana = rencanaPergantianPeriode(pengguna, periode, new Date().toISOString());
+        const punyaPeriodeBaru = pengguna.filter(u => (u.assignments || []).some(a => a && String(a.period || '').trim() === periode)).length;
+        return { rencana, punyaPeriodeBaru, jabatan: rencana.reduce((n, r) => n + r.diarsipkan, 0), jadiMahasiswa: rencana.filter(r => r.jadiMahasiswa).length };
+    };
+    const terapkanArsip = async (rencana) => {
+        for (let i = 0; i < rencana.length; i += 400) {
+            const batch = writeBatch(db);
+            rencana.slice(i, i + 400).forEach(r => batch.update(doc(db, 'users', r.uid), r.update));
+            await batch.commit();
+        }
+    };
+    const handleArsipSekarang = async () => {
+        if (!isMaster) return;
+        const period = String(periodeTersimpan || config.activePeriod || '').trim();
+        if (!periodeValid(period)) return notify('Periode aktif belum valid.', 'error');
+        setSaving(true);
+        try {
+            const r = await hitungRencanaArsip(period);
+            if (r.rencana.length === 0) return notify(`Tidak ada jabatan di luar periode ${period} yang perlu diarsipkan.`, 'success');
+            if (!await confirmAsync(`Arsipkan ${r.jabatan} jabatan lama milik ${r.rencana.length} pengguna? ${r.jadiMahasiswa} di antaranya tidak punya jabatan periode ${period} dan akan kembali menjadi mahasiswa. Jabatan tetap tercatat di riwayat profil mereka.`, { danger: true, confirmLabel: 'Ya, Arsipkan' })) return;
+            await terapkanArsip(r.rencana);
+            logActivity(`Mengarsipkan ${r.jabatan} jabatan di luar periode ${period} (${r.rencana.length} pengguna)`);
+            notify(`${r.jabatan} jabatan diarsipkan ke riwayat.`, 'success');
+        } catch (e) { console.error(e); notify('Gagal mengarsipkan jabatan: ' + e.message, 'error'); } finally { setSaving(false); }
+    };
+
     // 2. Handle Save
     const handleSave = async () => {
         if (!isMaster) {
@@ -102,13 +141,46 @@ const SystemConfig = () => {
 
         // Validasi dulu: periode berformat 2025/2026 (tahun kedua = tahun pertama + 1), hari berupa bilangan bulat 0-365
         const period = String(config.activePeriod || '').trim();
-        const m = /^(\d{4})\/(\d{4})$/.exec(period);
-        if (!m || Number(m[2]) !== Number(m[1]) + 1) return notify("Periode akademik harus berformat 2025/2026 (tahun kedua = tahun pertama + 1).", "error");
+        if (!periodeValid(period)) return notify(`Periode akademik harus berformat ${periodeDariTanggal()} (tahun kedua = tahun pertama + 1).`, "error");
         const lead = toDays(config.proposalLeadTime);
         const grace = toDays(config.reportingGracePeriod);
         if (!Number.isInteger(lead) || lead < 0 || lead > 365) return notify("Minimal upload proposal harus bilangan bulat 0 sampai 365 hari.", "error");
         if (!Number.isInteger(grace) || grace < 0 || grace > 365) return notify("Batas hari upload LPJ harus bilangan bulat 0 sampai 365 hari.", "error");
         const payload = { ...config, activePeriod: period, proposalLeadTime: lead, reportingGracePeriod: grace };
+
+        // Pergantian periode memengaruhi seluruh modul sekaligus: minta konfirmasi dengan ringkasan antrean periode lama.
+        const gantiPeriode = !!periodeTersimpan && period !== periodeTersimpan;
+        let arsip = { rencana: [] };
+        if (gantiPeriode) {
+            let ringkas = '';
+            try {
+                const hitung = async (koleksi, ...syarat) => (await getCountFromServer(query(collection(db, koleksi), ...syarat))).data().count;
+                const [rkt, proposal] = await Promise.all([
+                    hitung('rkt_submissions', where('periode', '==', periodeTersimpan), where('status', '==', 'PENDING_REVIEW')),
+                    hitung('activity_proposals', where('periode', '==', periodeTersimpan), where('status', '==', 'WAITING_KM')),
+                ]);
+                ringkas = `\n\nMasih menunggu keputusan di periode ${periodeTersimpan}: ${rkt} RKT dan ${proposal} proposal kegiatan. Setelah periode diganti, item itu tidak muncul lagi di antrean kerja (RKT lama masih bisa dibuka lewat pilihan periode).`;
+            } catch (e) { console.warn('Ringkasan antrean periode lama tidak dapat dimuat:', e); }
+            try {
+                arsip = await hitungRencanaArsip(period);
+            } catch (e) {
+                console.error(e);
+                return notify('Tidak dapat membaca daftar pengurus untuk menyusun arsip jabatan. Periode belum diganti; coba lagi.', 'error');
+            }
+            const ringkasJabatan = `\n\nJabatan: ${arsip.jabatan} jabatan lama milik ${arsip.rencana.length} pengguna akan DIARSIPKAN otomatis ke riwayat profil mereka; ${arsip.jadiMahasiswa} pengguna yang tidak punya jabatan periode ${period} kembali menjadi mahasiswa. ${arsip.punyaPeriodeBaru} pengguna sudah punya jabatan periode ${period}.`;
+            const lanjut = await confirmAsync(
+                `Ganti periode aktif dari ${periodeTersimpan} ke ${period}?${ringkas}${ringkasJabatan}\n\nSemua halaman kerja (RKT, program kerja, proposal, surat, voting) langsung memakai periode baru. Struktur kabinet publik dan pemilihan TIDAK ikut berganti otomatis — lihat panduan "Alur Pergantian Periode" di docs. Lanjutkan?`,
+                { danger: true, confirmLabel: 'Ya, Ganti Periode' }
+            );
+            if (!lanjut) return;
+            if (arsip.punyaPeriodeBaru === 0 && arsip.rencana.length > 0) {
+                const yakin = await confirmAsync(
+                    `PERINGATAN: belum ada satu pun pengguna yang memegang jabatan periode ${period}. Jika dilanjutkan, semua pengurus lama kehilangan akses dan hanya Master yang bisa masuk panel admin sampai jabatan baru diberikan di Manajemen Pengguna. Sebaiknya beri jabatan periode ${period} lebih dulu. Tetap ganti sekarang?`,
+                    { danger: true, confirmLabel: 'Tetap Ganti' }
+                );
+                if (!yakin) return;
+            }
+        }
 
         if (payload.isSystemMaintenance) {
             const confirmed = await confirmAsync(
@@ -123,6 +195,20 @@ const SystemConfig = () => {
             const docRef = doc(db, 'master_metadata', 'system_config');
             await setDoc(docRef, payload, { merge: true }); // Overwrite/Merge
             setConfig(payload);
+            if (gantiPeriode) {
+                logActivity(`Mengganti periode aktif dari ${periodeTersimpan} ke ${period}`);
+                setPeriodeTersimpan(period);
+                if (arsip.rencana.length > 0) {
+                    try {
+                        await terapkanArsip(arsip.rencana);
+                        logActivity(`Mengarsipkan ${arsip.jabatan} jabatan periode lama (${arsip.rencana.length} pengguna) saat pergantian ke ${period}`);
+                    } catch (e) {
+                        console.error(e);
+                        notify('Periode berhasil diganti, tetapi pengarsipan jabatan lama gagal. Jabatan lama sudah tidak dipakai di panel; tekan "Arsipkan jabatan lama" untuk mengulang.', 'error');
+                        return;
+                    }
+                }
+            }
             notify("Pengaturan sistem berhasil disimpan!", "success");
         } catch (error) {
             console.error(error);
@@ -146,7 +232,7 @@ const SystemConfig = () => {
         <div style={styles.container}>
             <div style={styles.header}>
                 <h1 style={styles.title}><Settings size={28}/> Konfigurasi Sistem Utama</h1>
-                <p style={styles.subtitle}>Pusat kendali operasional sistem KM Poltek Nuklir</p>
+                <p style={styles.subtitle}>Pusat kendali operasional portal BEM Poltek Nuklir</p>
             </div>
 
             <div style={styles.grid}>
@@ -165,9 +251,13 @@ const SystemConfig = () => {
                                 value={config.activePeriod}
                                 onChange={(e) => setConfig({...config, activePeriod: e.target.value})}
                                 style={styles.input}
-                                placeholder="Contoh: 2025/2026"
+                                placeholder={`Contoh: ${periodeDariTanggal()}`}
                             />
-                            <small style={styles.helper}>Ubah ini saat pergantian kepengurusan. Data lama akan terarsip otomatis berdasarkan label ini.</small>
+                            <small style={styles.helper}>
+                                Ubah saat pergantian kepengurusan. Data setiap periode tetap tersimpan dengan labelnya sendiri; halaman kerja hanya menampilkan periode aktif.
+                                {periodeValid(config.activePeriod) && config.activePeriod.trim() === periodeTersimpan && <> Periode berikutnya: <button type="button" onClick={() => setConfig({...config, activePeriod: periodeBerikutnya(periodeTersimpan)})} style={{background:'none',border:'none',color:'#2563eb',cursor:'pointer',padding:0,font:'inherit',textDecoration:'underline'}}>{periodeBerikutnya(periodeTersimpan)}</button>.</>}
+                            </small>
+                            <button type="button" onClick={handleArsipSekarang} disabled={saving} style={{marginTop:8, padding:'6px 12px', borderRadius:8, border:'1px solid #cbd5e1', background:'#fff', cursor:'pointer', fontSize:'0.82rem'}}>Arsipkan jabatan lama sekarang</button>
                         </div>
 
                         <div style={styles.formGroup}>

@@ -447,6 +447,37 @@ service cloud.firestore {
       allow write: if isMaster();
     }
 
+    // Antrean hapus akun login (Firebase Auth). Master mencatat akun yang profilnya baru dihapus di Manajemen Pengguna; skrip admin
+    // (scripts/auth-process-delete-queue.js, hak Admin SDK sehingga tidak terkena rules) menghapus akunnya dari Authentication.
+    match /auth_cleanup_queue/{uid} {
+      allow read, delete: if request.auth != null && isMaster();
+      allow create: if request.auth != null && isMaster()
+                    && request.resource.data.keys().hasOnly(['uid', 'email', 'namaTampilan', 'requestedAt', 'requestedBy'])
+                    && request.resource.data.uid == uid;
+      allow update: if false;
+    }
+
+    // Penghitung HARIAN anonim (Des 2026) untuk grafik tren di /admin/monitoring: pembaca berita/dokumen/karya
+    // dan kunjungan halaman. Satu dokumen per (jenis, item, hari); tanpa identitas pengunjung. Publik hanya boleh
+    // MEMBUAT dokumen baru berisi hitungan 1, atau menaikkan views/downloads tepat 1 -- pola sama dengan
+    // penghitung repository_public. Hanya Master yang boleh membaca.
+    match /stat_harian/{statId} {
+      allow read: if isMaster();
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'itemId', 'tanggal', 'views', 'downloads'])
+                    && request.resource.data.kind in ['berita', 'dokumen', 'karya', 'halaman', 'sesi', 'wilayah', 'perangkat', 'peramban', 'sumber', 'bahasa', 'lokasi']
+                    && request.resource.data.itemId is string && request.resource.data.itemId.size() > 0 && request.resource.data.itemId.size() <= 80
+                    && request.resource.data.tanggal is string && request.resource.data.tanggal.matches('^[0-9]{8}$')
+                    && statId == request.resource.data.kind + '_' + request.resource.data.itemId + '_' + request.resource.data.tanggal
+                    && request.resource.data.get('views', 0) <= 1
+                    && request.resource.data.get('downloads', 0) <= 1;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'downloads'])
+                    && request.resource.data.get('views', 0) - resource.data.get('views', 0) <= 1
+                    && request.resource.data.get('downloads', 0) - resource.data.get('downloads', 0) <= 1
+                    && request.resource.data.get('views', 0) >= resource.data.get('views', 0)
+                    && request.resource.data.get('downloads', 0) >= resource.data.get('downloads', 0);
+      allow delete: if false;
+    }
+
     // Collection: histori (Audit Log User Management)
     match /histori/{logId} {
       // Admin boleh baca semua log
@@ -588,6 +619,25 @@ service cloud.firestore {
       // Hitungan suara v2: map ber-slot tetap (lihat komentar slotSum). Dokumen ini TIDAK ikut
       // terbaca saat pemilih membaca event -- hanya Master/admin/panitia event, atau siapa pun yang
       // login setelah hasil dipublikasikan (publishResults).
+      // Lokasi pemilih (opsional, atas izin pemilih sendiri) untuk pengawasan panitia. Dokumen terpisah dari suara:
+      // tidak memuat pilihan, dan koordinat sudah dibulatkan di klien (~1 km). Hanya pemilih terdaftar (DPT) yang
+      // boleh menulis miliknya sendiri; hanya Master / panitia event ini yang boleh membaca.
+      match /lokasi/{lokasiUid} {
+        allow read: if request.auth != null && (isMaster() || isPanitiaForEvent(eventId));
+        allow create, update: if request.auth != null && request.auth.uid == lokasiUid
+                              && request.auth.token.firebase.sign_in_provider != 'anonymous'
+                              && lokasiUid in get(eventPath(eventId)).data.get('pemilihUids', [])
+                              && request.resource.data.keys().hasOnly(['uid', 'lat', 'lng', 'akurasi', 'wilayah', 'wilayahId', 'jarakKampusKm', 'at'])
+                              && request.resource.data.uid == lokasiUid
+                              && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+                              && request.resource.data.lng is number && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+                              && request.resource.data.wilayah is string && request.resource.data.wilayah.size() <= 100
+                              && request.resource.data.wilayahId is string && request.resource.data.wilayahId.size() <= 30
+                              && request.resource.data.jarakKampusKm is number
+                              && request.resource.data.at == request.time;
+        allow delete: if isMaster();
+      }
+
       match /hasil/{hasilId} {
         // AUDIT 1 Nov 2026: dulu isAdmin() (admin organisasi MANA PUN) bisa membaca hasil real-time, dan hasil yang diterbitkan
         // langsung terbaca semua akun login walau bilik masih buka. Karena lastVote.uid berubah bersama hasil pada tiap suara, pembaca
@@ -866,14 +916,21 @@ service cloud.firestore {
                        'tanggal_publikasi', 'prodi', 'kata_kunci', 'penulis', 'kontributor',
                        'file_url', 'file_view_url', 'file_type', 'file_size',
                        'cover_url', 'status', 'created_at', 'updated_at', 'submission_id',
-                       'views', 'downloads', 'nama_konferensi', 'penerbit'
+                       'views', 'downloads', 'nama_konferensi', 'penerbit', 'visibilitas'
                      ]);
       // Counter "views"/"downloads" publik (dipanggil dari PublikasiDetail.jsx saat halaman
       // dibuka/tombol unduh diklik) -- mengikuti pola yang sama seperti counter "views" publik
       // di /dokumen. Dipisah dari klausa create/update admin di atas supaya publik TIDAK BISA
       // mengubah field lain sekalipun mencoba menyelundupkannya bareng views/downloads.
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'downloads']);
+      // Desember 2026: setiap penghitung hanya boleh naik tepat 1 per permintaan (increment(1) dari klien); dulu angka
+      // bebas, sehingga siapa pun tanpa login bisa mengisi views/downloads dengan nilai sembarang.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'downloads'])
+                    && naikSatu('views') && naikSatu('downloads');
       allow delete: if isAdmin();
+      function naikSatu(k) {
+        return !(k in request.resource.data.diff(resource.data).affectedKeys())
+               || request.resource.data[k] == resource.data.get(k, 0) + 1;
+      }
     }
     // /struktur DIHAPUS (2026-07-30, audit menyeluruh -- temuan Rendah): tidak dipakai di
     // manapun di bem-poltek/src maupun lms-poster/src (dicek keduanya sebelum dihapus, sesuai
@@ -894,9 +951,141 @@ service cloud.firestore {
       // /dokumen /berita /inventaris_aset yang sudah lebih dulu memakai pola ini.
       allow write: if isMaster() || isAdminOfEntity('bem_pusat');
     }
+    // PROFIL ORGANISASI (Nov 2026): admin organisasi mengelola profil publik organisasinya sendiri
+    // (halaman /admin/profil-organisasi). Master tetap bebas. Admin organisasi hanya boleh UPDATE, dan hanya:
+    //  - pada dokumen organisasinya sendiri: id dokumen termasuk assignedEntityIds-nya (isAdminOfEntity), ATAU
+    //    adminUID dokumen == uid-nya (dokumen berid acak buatan manual; kolom adminUID bisa tidak ada pada dokumen lama);
+    //  - pada kolom profil saja (daftar di bawah = ORG_PROFILE_FIELDS di src/utils/orgProfile.ts, dijaga oleh uji
+    //    tests/rules/tahap7.rules.test.js). nama, kategori, adminUID TIDAK termasuk (hak Master);
+    //  - dengan tipe/ukuran sesuai ORG_LIMITS. Hanya kolom yang BERUBAH yang diperiksa (orgSame), supaya data lama
+    //    yang lebih panjang dari batas baru tidak menghalangi perubahan kolom lain.
+    // Catatan jebakan: `||` menoleransi galat bila operand lain true, `&&` tidak, maka setiap akses kolom opsional
+    // dijaga `'kolom' in map` lebih dulu. Daftar dicek per indeks (Rules tak punya loop) sampai batas maksimumnya.
     match /organisasi/{orgId} {
       allow read: if true;
-      allow write: if isMaster();
+      allow create, delete: if isMaster();
+      allow update: if isMaster() || (isOrgProfileEditor(orgId) && orgProfileChangeOk());
+
+      // Setara isAdmin() && isAdminOfEntity(oid) tetapi memanggil getUserData() sekali: Rules dibatasi 1000 ekspresi
+      // per permintaan dan pemeriksaan isi profil di bawah memakai sebagian besarnya. Master ditangani terpisah.
+      function isOrgProfileEditor(oid) {
+        let u = getUserData();
+        return ((u.role_global == 'admin') || (u.role == 'admin'))
+               && ((('assignedEntityIds' in u) && (oid in u.assignedEntityIds))
+                   || (('adminUID' in resource.data) && resource.data.adminUID == request.auth.uid));
+      }
+
+      // Batas ekspresi (lihat di atas): pemeriksaan sehemat mungkin. Hanya kolom yang BERUBAH (anggota `ch`) diperiksa;
+      // tipe string + panjang dicek sekaligus lewat SATU pola regex (RE2, `matches` galat bila bukan string -> ditolak);
+      // butir daftar dicek dengan pola yang sama. Pola `(?s).{0,N}` = string <= N karakter (boleh baris baru).
+      function mStr(m, k, n) { return !(k in m) || (m[k] is string && m[k].size() <= n); }
+      // Butir program/prestasi: peta dengan kunci PERSIS yang ditulis halaman pengelola (sanitizeOrgProfile).
+      function pOk(e) {
+        return e.keys().hasOnly(['judul', 'deskripsi'])
+               && e.judul.matches('(?s).{0,100}') && e.deskripsi.matches('(?s).{0,300}');
+      }
+      function rOk(e) {
+        return e.keys().hasOnly(['judul', 'tahun', 'tingkat', 'deskripsi'])
+               && e.judul.matches('(?s).{0,150}') && e.deskripsi.matches('(?s).{0,300}');
+      }
+      function sosialOk(s) {
+        return s is map
+               && s.keys().hasOnly(['instagram', 'tiktok', 'youtube', 'linkedin', 'facebook', 'x', 'website'])
+               && mStr(s, 'instagram', 200) && mStr(s, 'tiktok', 200) && mStr(s, 'youtube', 200) && mStr(s, 'linkedin', 200)
+               && mStr(s, 'facebook', 200) && mStr(s, 'x', 200) && mStr(s, 'website', 200);
+      }
+      function rekrutmenOk(r) {
+        return r is map
+               && r.keys().hasOnly(['buka', 'judul', 'deskripsi', 'tautan', 'batas'])
+               && (!('buka' in r) || r.buka is bool)
+               && mStr(r, 'judul', 100) && mStr(r, 'deskripsi', 400) && mStr(r, 'batas', 10)
+               && (!('tautan' in r) || r.tautan.matches('(?is)(|https://.{0,492}|http://.{0,493})'));
+      }
+
+      // Daftar: tipe list, jumlah <= batas, lalu butir demi butir (indeks 0..batas-1; butir yang tak ada dilewati).
+      function misiOk(l) {
+        let n = l.size();
+        return l is list && n <= 10
+               && (n < 1 || l[0].matches('(?s).{0,300}')) && (n < 2 || l[1].matches('(?s).{0,300}'))
+               && (n < 3 || l[2].matches('(?s).{0,300}')) && (n < 4 || l[3].matches('(?s).{0,300}'))
+               && (n < 5 || l[4].matches('(?s).{0,300}')) && (n < 6 || l[5].matches('(?s).{0,300}'))
+               && (n < 7 || l[6].matches('(?s).{0,300}')) && (n < 8 || l[7].matches('(?s).{0,300}'))
+               && (n < 9 || l[8].matches('(?s).{0,300}')) && (n < 10 || l[9].matches('(?s).{0,300}'));
+      }
+      function tagsOk(l) {
+        let n = l.size();
+        return l is list && n <= 8
+               && (n < 1 || l[0].matches('(?s).{0,24}')) && (n < 2 || l[1].matches('(?s).{0,24}'))
+               && (n < 3 || l[2].matches('(?s).{0,24}')) && (n < 4 || l[3].matches('(?s).{0,24}'))
+               && (n < 5 || l[4].matches('(?s).{0,24}')) && (n < 6 || l[5].matches('(?s).{0,24}'))
+               && (n < 7 || l[6].matches('(?s).{0,24}')) && (n < 8 || l[7].matches('(?s).{0,24}'));
+      }
+      // GU = pola URL http(s) <= 500 karakter (diberikan sebagai argumen supaya literalnya dihitung sekali).
+      // Bentuk bersarang `n <= i || (butir_i && (n <= i+1 || ...))`: butir yang tidak ada TIDAK dievaluasi sama sekali,
+      // jadi biaya mengikuti isi daftar sesungguhnya.
+      function galeriOk(l, GU) {
+        let n = l.size();
+        return l is list && n <= 24
+               && (n <= 0 || (l[0].matches(GU) && (n <= 1 || (l[1].matches(GU) && (n <= 2 || (l[2].matches(GU) && (n <= 3 || (l[3].matches(GU)
+               && (n <= 4 || (l[4].matches(GU) && (n <= 5 || (l[5].matches(GU) && (n <= 6 || (l[6].matches(GU) && (n <= 7 || (l[7].matches(GU)
+               && (n <= 8 || (l[8].matches(GU) && (n <= 9 || (l[9].matches(GU) && (n <= 10 || (l[10].matches(GU) && (n <= 11 || (l[11].matches(GU)
+               && (n <= 12 || (l[12].matches(GU) && (n <= 13 || (l[13].matches(GU) && (n <= 14 || (l[14].matches(GU) && (n <= 15 || (l[15].matches(GU)
+               && (n <= 16 || (l[16].matches(GU) && (n <= 17 || (l[17].matches(GU) && (n <= 18 || (l[18].matches(GU) && (n <= 19 || (l[19].matches(GU)
+               && (n <= 20 || (l[20].matches(GU) && (n <= 21 || (l[21].matches(GU) && (n <= 22 || (l[22].matches(GU) && (n <= 23 || l[23].matches(GU)
+               )))))))))))))))))))))))))))))))))))))))))))))));
+      }
+      function programOk(l) {
+        let n = l.size();
+        return l is list && n <= 8
+               && (n <= 0 || (pOk(l[0]) && (n <= 1 || (pOk(l[1]) && (n <= 2 || (pOk(l[2]) && (n <= 3 || (pOk(l[3])
+               && (n <= 4 || (pOk(l[4]) && (n <= 5 || (pOk(l[5]) && (n <= 6 || (pOk(l[6]) && (n <= 7 || pOk(l[7])
+               )))))))))))))));
+      }
+      function prestasiOk(l) {
+        let n = l.size();
+        return l is list && n <= 20
+               && (n <= 0 || (rOk(l[0]) && (n <= 1 || (rOk(l[1]) && (n <= 2 || (rOk(l[2]) && (n <= 3 || (rOk(l[3])
+               && (n <= 4 || (rOk(l[4]) && (n <= 5 || (rOk(l[5]) && (n <= 6 || (rOk(l[6]) && (n <= 7 || (rOk(l[7])
+               && (n <= 8 || (rOk(l[8]) && (n <= 9 || (rOk(l[9]) && (n <= 10 || (rOk(l[10]) && (n <= 11 || (rOk(l[11])
+               && (n <= 12 || (rOk(l[12]) && (n <= 13 || (rOk(l[13]) && (n <= 14 || (rOk(l[14]) && (n <= 15 || (rOk(l[15])
+               && (n <= 16 || (rOk(l[16]) && (n <= 17 || (rOk(l[17]) && (n <= 18 || (rOk(l[18]) && (n <= 19 || rOk(l[19])
+               )))))))))))))))))))))))))))))))))))))));
+      }
+
+      function orgProfileChangeOk() {
+        let d = request.resource.data;
+        let ch = d.diff(resource.data).affectedKeys();
+        return ch.hasOnly([
+                 'deskripsi', 'logo', 'kontak', 'sosmed', 'galeriFoto',
+                 'tagline', 'tentang', 'visi', 'misi', 'banner', 'tahunBerdiri', 'pembinaNama', 'email', 'whatsapp', 'alamat', 'jadwalKegiatan',
+                 'sosial', 'programUnggulan', 'prestasi', 'rekrutmen', 'tags',
+                 'profilDiperbaruiPada', 'profilDiperbaruiOleh'])
+               && (!('deskripsi' in ch) || d.deskripsi.matches('(?s).{0,300}'))
+               && (!('kontak' in ch) || d.kontak.matches('(?s).{0,200}'))
+               && (!('tagline' in ch) || d.tagline.matches('(?s).{0,120}'))
+               && (!('tentang' in ch) || (d.tentang is string && d.tentang.size() <= 3000))
+               && (!('visi' in ch) || d.visi.matches('(?s).{0,600}'))
+               && (!('pembinaNama' in ch) || d.pembinaNama.matches('(?s).{0,120}'))
+               && (!('email' in ch) || d.email.matches('(?s).{0,120}'))
+               && (!('whatsapp' in ch) || d.whatsapp.matches('(?s).{0,20}'))
+               && (!('alamat' in ch) || d.alamat.matches('(?s).{0,300}'))
+               && (!('jadwalKegiatan' in ch) || d.jadwalKegiatan.matches('(?s).{0,200}'))
+               && (!('profilDiperbaruiPada' in ch) || d.profilDiperbaruiPada.matches('(?s).{0,40}'))
+               && (!('profilDiperbaruiOleh' in ch) || d.profilDiperbaruiOleh.matches('(?s).{0,120}'))
+               && (!('logo' in ch) || d.logo.matches('(?is)(|https://.{0,492}|http://.{0,493})'))
+               && (!('banner' in ch) || d.banner.matches('(?is)(|https://.{0,492}|http://.{0,493})'))
+               && (!('sosmed' in ch) || d.sosmed.matches('(?is)(|https://.{0,192}|http://.{0,193})'))
+               && (!('tahunBerdiri' in ch)
+                   || d.tahunBerdiri == null
+                   || (d.tahunBerdiri is int && d.tahunBerdiri >= 1900 && d.tahunBerdiri <= 2100))
+               && (!('misi' in ch) || misiOk(d.misi))
+               && (!('tags' in ch) || tagsOk(d.tags))
+               && (!('galeriFoto' in ch) || galeriOk(d.galeriFoto, '(?is)https://.{0,492}|http://.{0,493}'))
+               && (!('programUnggulan' in ch) || programOk(d.programUnggulan))
+               && (!('prestasi' in ch) || prestasiOk(d.prestasi))
+               && (!('sosial' in ch) || sosialOk(d.sosial))
+               && (!('rekrutmen' in ch) || rekrutmenOk(d.rekrutmen));
+      }
     }
     match /kabinet/{document=**} {
       allow read: if true;
@@ -1063,7 +1252,9 @@ service cloud.firestore {
     // role-nya di sisi app, lihat komentar di file itu).
     match /submissions/{submissionId} {
       allow get: if true;
-      allow list: if isAdmin();
+      // Desember 2026: daftar semua pengajuan (memuat nama + kontak pengaju) hanya untuk yang berhak memverifikasi,
+      // sama dengan aturan update di bawah (dulu isAdmin(): admin HIMA/UKM mana pun bisa membaca semuanya).
+      allow list: if isMaster() || isAdminOfEntity('bem_pusat') || isAdminOfEntity('dpm_pusat');
       // PERBAIKAN KEAMANAN KRITIS (audit menyeluruh 2026-07-30): `allow create: if true` tanpa
       // validasi apa pun berarti SIAPA SAJA tanpa login bisa menulis dokumen submissions
       // langsung ber-status 'Selesai'/'Disetujui' lengkap dengan finalResponse berisi link
@@ -1077,7 +1268,9 @@ service cloud.firestore {
                     && request.resource.data.verifiers.kemendagri.status == 'menunggu'
                     && request.resource.data.verifiers.kemenkeu.status == 'menunggu'
                     && request.resource.data.verifiers.banggar.status == 'menunggu'
-                    && !('finalResponse' in request.resource.data);
+                    && !('finalResponse' in request.resource.data)
+                    // Batas jumlah kolom (form berkas dinamis; isinya ±15): cegah dokumen sampah/penuh kolom.
+                    && request.resource.data.keys().size() <= 40;
       // PERBAIKAN KEAMANAN (audit menyeluruh 2026-07-30, temuan Tinggi): `isAdmin()` polos
       // berarti admin organisasi APA PUN (bukan cuma Sekjen/Dagri/Kemenkeu BEM Pusat/Banggar DPM
       // yang jadi verifier sesungguhnya) bisa menulis field verifier kementerian mana pun, atau

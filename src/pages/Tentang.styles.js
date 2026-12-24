@@ -60,7 +60,7 @@ export const CSS_STYLES = `
 
     /* SCROLL INDICATOR */
     .scroll-indicator {
-        position: absolute; bottom: 32px; left: 50%; transform: translateX(-50%);
+        position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
         z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 8px;
         color: rgba(255,255,255,0.6); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 2px;
     }
@@ -216,7 +216,7 @@ export const CSS_STYLES = `
         .history-content { padding-left: 16px; }
         .history-content::before { left: 0; }
         .ambient-glow { display: none; }
-        .scroll-indicator { bottom: 20px; }
+        .scroll-indicator { bottom: 84px; }
         .drop-cap::first-letter { font-size: 4rem; margin-top: 4px; }
     }
 `;

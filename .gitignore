@@ -44,3 +44,10 @@ yarn-error.log*
 /tests/shots_crawl/
 /scripts/node_modules/
 /scripts/backups/
+
+# log emulator Firestore (hasil menjalankan uji aturan/sinkron)
+firestore-debug.log
+**/firestore-debug.log
+ui-debug.log
+
+scripts/.scholar-cache/

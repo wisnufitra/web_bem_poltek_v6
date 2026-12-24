@@ -65,9 +65,9 @@ export const INLINE_CSS_1 = `
         .item-abstract { font-size: 0.95rem; color: #4d5156; line-height: 1.6; margin-bottom: 10px; font-family: 'Arial', sans-serif; }
         
         .item-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; flex-wrap: wrap; gap: 10px; }
-        .footer-links { font-size: 0.85rem; display: flex; gap: 16px; align-items: center; }
-        .footer-links .action-link { color: #1a0dab; text-decoration: none; font-weight: 500; }
-        .footer-links .action-link:hover { text-decoration: underline; }
+        .pub-footer-links { font-size: 0.85rem; display: flex; gap: 16px; align-items: center; }
+        .pub-footer-links .action-link { color: #1a0dab; text-decoration: none; font-weight: 500; }
+        .pub-footer-links .action-link:hover { text-decoration: underline; }
         .stats-tiny { color: #94a3b8; display: flex; align-items: center; gap: 4px; font-size: 0.8rem; }
         
         .badge-prodi { font-size: 0.75rem; background: #f1f3f4; color: #5f6368; padding: 2px 8px; border-radius: 4px; font-weight: 600; }

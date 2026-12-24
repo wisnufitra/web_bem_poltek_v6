@@ -39,7 +39,7 @@ const AdminSettings = () => {
   // 2. Initialize
   const initializeSettings = async () => {
     const defaultData = {
-      prodi_list: ["Teknokimia Nuklir", "Elektronika Instrumentasi", "Elektromekanik"],
+      prodi_list: ["Teknokimia Nuklir", "Elektronika Instrumentasi", "Elektromekanika"],
       jenis_karya_list: ["Paper / Jurnal Ilmiah", "Tugas Akhir / Skripsi", "Laporan Magang (PKL)", "Poster Ilmiah"],
       bahasa_list: ["Bahasa Indonesia", "English", "Lainnya"]
     };
@@ -134,7 +134,7 @@ const AdminSettings = () => {
     <div className="settings-page">
       <div className="page-header">
          <div>
-            <h1>Master Data</h1>
+            <h1>Opsi Formulir Karya</h1>
             <p>Kelola opsi dinamis untuk formulir upload dan filter pencarian.</p>
          </div>
       </div>

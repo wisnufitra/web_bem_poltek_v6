@@ -16,7 +16,7 @@ const PUBLIC_MIRROR_FIELDS = [
   'tanggal_publikasi', 'prodi', 'kata_kunci', 'penulis', 'kontributor',
   'file_url', 'file_view_url', 'file_type', 'file_size', 'cover_url', 'status',
   'created_at', 'updated_at', 'submission_id', 'views', 'downloads',
-  'nama_konferensi', 'penerbit',
+  'nama_konferensi', 'penerbit', 'visibilitas',
 ];
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v === undefined ? true : v]; }));
@@ -26,11 +26,29 @@ admin.initializeApp(args.emulator || process.env.FIRESTORE_EMULATOR_HOST ? { pro
 const db = admin.firestore();
 const real = !!args.yes;
 
-const toPublic = (data) => {
+// Aturan yang SAMA dengan src/utils/publikasiMirror.ts (jaga keduanya tetap serupa):
+//  - hanya karya Embargoed yang tidak membawa tautan berkas ke cermin publik ("Internal Campus" = hanya mahasiswa yang boleh mengunggah, tetap terbuka dibaca);
+//  - views/downloads tidak diturunkan (ambil yang terbesar antara cermin sekarang dan salinan privat).
+const OPEN = 'Open Access';
+const isLocked = (v) => v === 'Embargoed';
+const pubVis = (v) => (isLocked(v) ? 'Embargoed' : OPEN);
+const toPublic = (data, existing) => {
   const out = {};
   PUBLIC_MIRROR_FIELDS.forEach((k) => { if (data[k] !== undefined) out[k] = data[k]; });
+  out.visibilitas = pubVis(data.visibilitas);
+  if (isLocked(out.visibilitas)) { delete out.file_url; delete out.file_view_url; }
+  ['views', 'downloads'].forEach((k) => {
+    const a = Number(existing && existing[k]), b = Number(data[k]);
+    if ((existing && existing[k] !== undefined) || data[k] !== undefined) out[k] = Math.max(Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 0);
+  });
   if (!out.updated_at) out.updated_at = data.created_at || admin.firestore.Timestamp.now();   // halaman publik mengurutkan dengan updated_at
   return out;
+};
+const sudahSinkron = (m, data) => {
+  if (!m || m.status !== 'approved' || !m.updated_at) return false;
+  if (m.visibilitas !== pubVis(data.visibilitas)) return false;
+  if (isLocked(data.visibilitas) && (m.file_url || m.file_view_url)) return false;
+  return true;
 };
 
 (async () => {
@@ -46,13 +64,15 @@ const toPublic = (data) => {
   const flush = async () => { if (real && n) { await batch.commit(); batch = db.batch(); n = 0; } };
   for (const d of approved) {
     const m = mirror.get(d.id);
-    if (m && m.status === 'approved' && m.updated_at) { sama++; continue; }
+    if (sudahSinkron(m, d.data())) { sama++; continue; }
     tambah++;
-    if (real) { batch.set(db.collection('repository_public').doc(d.id), toPublic(d.data())); if (++n >= 400) await flush(); }
+    if (real) { batch.set(db.collection('repository_public').doc(d.id), toPublic(d.data(), m)); if (++n >= 400) await flush(); }
   }
   const approvedIds = new Set(approved.map((d) => d.id));
+  const lewatiHapus = repoSnap.size === 0 && mirror.size > 0;   // pengaman: repository terbaca kosong -> jangan hapus cermin
+  if (lewatiHapus) console.log('PERHATIAN: repository terbaca kosong; tidak ada cermin yang dihapus.');
   for (const id of mirror.keys()) {
-    if (approvedIds.has(id)) continue;
+    if (approvedIds.has(id) || lewatiHapus) continue;
     buang++;
     if (real) { batch.delete(db.collection('repository_public').doc(id)); if (++n >= 400) await flush(); }
   }

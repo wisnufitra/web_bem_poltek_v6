@@ -10,6 +10,7 @@ import { CheckCircle2, AlertCircle, ShieldCheck, Lock, Info, X, Check, Fingerpri
 import { reportSnapshotError } from '../utils/snapshotError';
 import { createStyleElement } from '../utils/cspSafeStyle';
 import { cssStyles } from './BilikSuara.styles';
+import BagikanLokasiPemilih from '../components/panitia/BagikanLokasiPemilih';
 
 const CountdownTimer = React.memo(({ targetDate }) => {
     const calculateTimeLeft = useCallback(() => {
@@ -189,7 +190,12 @@ const BilikSuara = () => {
             setVotedSuccessfully(true);
             
         } catch (error) {
-            setErrorMessage(error.message || "Gagal memvalidasi suara. Pastikan koneksi stabil.");
+            // Galat jaringan: jangan tampilkan teks mentah Firebase. Suara bisa saja sudah tercatat sebelum balasan putus,
+            // jadi arahkan pemilih memeriksa lebih dulu (percobaan ulang yang sah tetap ditolak server bila sudah memilih).
+            const jaringan = ['unavailable', 'deadline-exceeded', 'cancelled'].includes(error?.code) || /network|offline|failed to fetch/i.test(error?.message || '');
+            setErrorMessage(jaringan
+                ? "Koneksi terputus saat mengirim suara. Suara Anda mungkin sudah tercatat: periksa koneksi lalu coba kunci ulang. Bila muncul penolakan \"sudah memilih\", suara Anda aman dan tidak perlu diulang."
+                : (error.message || "Gagal memvalidasi suara. Pastikan koneksi stabil."));
             setLoading(false);
             setShowConfirmModal(true);
         }
@@ -290,6 +296,7 @@ const BilikSuara = () => {
                     </div>
                 </div>
                 
+                {!kioskData && user?.uid && voterAccess.canVote && !voterAccess.hasVoted && <BagikanLokasiPemilih eventId={eventId} uid={user.uid} />}
                 <div className="instruction-banner">
                     <Info size={24} color="#1e3a8a" style={{flexShrink: 0}} />
                     <p className="instruction-text">Gunakan hak suara Anda dengan menekan salah satu instrumen kartu kandidat di bawah ini.</p>

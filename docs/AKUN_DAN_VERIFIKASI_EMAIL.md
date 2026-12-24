@@ -145,6 +145,21 @@ schtasks /create /tn "BEM bersihkan akun" /sc weekly /d SUN /st 03:00 /tr "cmd /
 **Runbook "email tidak sampai ke banyak orang"**
 1. `node auth-email-status.js` → seberapa parah. 2. Uji sendiri (bagian 5) → Spam atau tidak terkirim. 3. Beri tahu mahasiswa: Login → **Kirim ulang**, cek Spam, atau pakai Gmail pribadi. 4. Mendesak (mis. hari pemilihan): `--links` lalu kirim tautan lewat WhatsApp ke pemiliknya, atau `--verify` setelah mencocokkan NIM. 5. Perbaikan permanen (bila memungkinkan): domain pengirim sendiri, 4.5.
 
+### Antrean hapus akun login (sejak 23 Des 2026)
+
+Menghapus pengguna di **Manajemen Pengguna** menghapus profilnya (`users`, `users_directory`) dan mencatat akunnya di koleksi
+`auth_cleanup_queue` (hanya Master yang boleh membaca/menulis; lihat `firestore.rules`). Akun login di Firebase Authentication tidak bisa
+dihapus dari browser dan paket Spark tidak punya Cloud Functions, jadi skrip admin yang menghapusnya:
+
+| Perintah (folder `scripts`) | Fungsi |
+|---|---|
+| `node auth-process-delete-queue.js` | **Simulasi**: tampilkan isi antrean dan yang akan dilakukan |
+| `node auth-process-delete-queue.js --yes` | Hapus sungguhan |
+
+Pengaman: akun yang profilnya **ada lagi** (orangnya mendaftar ulang) tidak dihapus, hanya entri antreannya dibuang; `--max=200`
+menolak antrean yang tidak wajar besar. Uji: `npm run test:queue`. Aturan Firestore baru harus di-deploy (`firestore:rules`) agar
+halaman bisa menulis ke antrean; sebelum itu penghapusan profil tetap berjalan, hanya tanpa pencatatan antrean.
+
 ## 7. Pemecahan masalah
 
 | Gejala | Penyebab umum | Tindakan |
@@ -153,4 +168,4 @@ schtasks /create /tn "BEM bersihkan akun" /sc weekly /d SUN /st 03:00 /tr "cmd /
 | "Profil akun ini tidak ditemukan" saat login | Profil dihapus Master, pendaftaran terputus | Daftar ulang dengan email+password yang sama (profil dipulihkan) |
 | Tautan "sudah dipakai atau kedaluwarsa" padahal belum diklik | Pemindai email (antivirus/kampus) mengklik lebih dulu | Coba **Masuk**; bila gagal, Kirim ulang |
 | "Batas kirim ulang tercapai" | 5 kiriman/jam | Tunggu atau hubungi admin (`--links`) |
-| Master menghapus pengguna tetapi email masih "terpakai" | Hanya profil yang terhapus | Hapus juga di Console → Authentication, atau `auth-cleanup-unverified.js` |
+| Master menghapus pengguna tetapi email masih "terpakai" | Hanya profil yang terhapus; akun login menunggu di antrean `auth_cleanup_queue` | Jalankan `node auth-process-delete-queue.js --yes` (folder `scripts`), atau hapus manual di Console → Authentication |

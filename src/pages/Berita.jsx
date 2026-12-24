@@ -9,6 +9,7 @@ import { keyActivate } from '../hooks/useModalBehavior';
 import { useI18n } from '../i18n/I18nProvider';
 import InlineCss from '../components/common/InlineCss';
 import { CSS_STYLES } from './Berita.styles';
+import { cardImage } from '../utils/beritaImages';
 
 const Berita = () => {
     const { t, formatDate } = useI18n();
@@ -136,7 +137,7 @@ const Berita = () => {
                             <section className="br-hero-section" role="link" tabIndex={0} onClick={() => navigate(`/berita/${heroBerita.slug || heroBerita.id}`)} onKeyDown={keyActivate(() => navigate(`/berita/${heroBerita.slug || heroBerita.id}`))}>
                                 <div className="br-hero-image-wrap">
                                     {heroBerita.gambarList && heroBerita.gambarList[0] ? (
-                                        <img loading="lazy" decoding="async" src={heroBerita.gambarList[0]} alt={heroBerita.judul || t('news.mainImageAlt')} className="br-hero-img" />
+                                        <img loading="lazy" decoding="async" src={cardImage(heroBerita.gambarList[0], 1280)} alt={heroBerita.judul || t('news.mainImageAlt')} className="br-hero-img" />
                                     ) : (
                                         <div className="br-hero-placeholder"><Newspaper size={64}/></div>
                                     )}
@@ -147,10 +148,12 @@ const Berita = () => {
                                         <span className="br-badge-kategori">{labelKategori(heroBerita.kategori || 'Umum')}</span>
                                         <span className="br-meta-text"><Calendar size={14}/> {formatTimestamp(heroBerita.dibuatPada)}</span>
                                         {/* Jika view tinggi, tambahkan efek api */}
-                                        <span className={`br-meta-text ${heroBerita.views > 50 ? 'trending-text' : ''}`}>
-                                            {heroBerita.views > 50 ? <TrendingUp size={14}/> : <Eye size={14}/>} 
-                                            {t('news.views', { n: heroBerita.views || 0 })}
-                                        </span>
+                                        {heroBerita.views > 0 && (
+                                            <span className={`br-meta-text ${heroBerita.views > 50 ? 'trending-text' : ''}`}>
+                                                {heroBerita.views > 50 ? <TrendingUp size={14}/> : <Eye size={14}/>} 
+                                                {t('news.views', { n: heroBerita.views })}
+                                            </span>
+                                        )}
                                     </div>
                                     <h2 className="br-hero-title">{heroBerita.judul}</h2>
                                     <p className="br-hero-desc line-clamp-2">{stripHtmlTags(heroBerita.deskripsi)}</p>
@@ -164,7 +167,7 @@ const Berita = () => {
                                 <div key={item.id} className="br-card" role="link" tabIndex={0} onClick={() => navigate(`/berita/${item.slug || item.id}`)} onKeyDown={keyActivate(() => navigate(`/berita/${item.slug || item.id}`))}>
                                     <div className="br-card-img-wrap">
                                         {item.gambarList && item.gambarList[0] ? (
-                                            <img loading="lazy" decoding="async" src={item.gambarList[0]} alt={item.judul || t('news.imageAlt')} className="br-card-img" />
+                                            <img loading="lazy" decoding="async" src={cardImage(item.gambarList[0])} alt={item.judul || t('news.imageAlt')} className="br-card-img" />
                                         ) : (
                                             <div className="br-card-placeholder"><Newspaper size={32}/></div>
                                         )}
@@ -174,7 +177,7 @@ const Berita = () => {
                                     <div className="br-card-body">
                                         <div className="br-meta-wrap muted">
                                             <span className="br-meta-text"><Calendar size={12}/> {formatTimestamp(item.dibuatPada)}</span>
-                                            <span className="br-meta-text"><Eye size={12}/> {item.views || 0}</span>
+                                            {item.views > 0 && <span className="br-meta-text"><Eye size={12}/> {item.views}</span>}
                                         </div>
                                         <h3 className="br-card-title line-clamp-2">{item.judul}</h3>
                                         <p className="br-card-desc line-clamp-3">{stripHtmlTags(item.deskripsi)}</p>

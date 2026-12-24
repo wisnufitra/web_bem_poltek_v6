@@ -30,6 +30,7 @@ import { cancelRegistrationWithCredentials } from '../utils/accountLifecycle';
 import { confirmAsync } from '../utils/notify';
 import { useI18n } from '../i18n/I18nProvider';
 import { msg, fromAuthError, waitSeconds, renderMsg } from '../utils/authMessages';
+import LoginScene from '../components/auth/LoginScene';
 
 // Pemberitahuan dari App.jsx dikirim sebagai teks Indonesia lewat state navigasi; dua teks tetap itu dicocokkan ke kunci kamus
 // supaya tampil dalam bahasa yang dipilih. Teks lain tampil apa adanya.
@@ -260,7 +261,8 @@ const Login = () => {
   };
 
   return (
-    <div className="login-page">
+    <div className="login-page has-scene">
+      <LoginScene />
       <div className="login-card">
         
         <div className="card-header">
@@ -397,7 +399,7 @@ const Login = () => {
 
         <div className="card-footer">
             <p>{t('auth.login.noAccount')}</p>
-            <div className="footer-links">
+            <div className="auth-links">
                 <Link to="/register">{t('auth.login.register')}</Link>
             </div>
             <div className="copyright">{t('auth.copyright', { year: new Date().getFullYear() })}</div>

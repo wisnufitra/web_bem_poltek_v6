@@ -9,6 +9,7 @@ import { normalizeEmail, isPlausibleEmail, suggestEmail, describeAuthError, cool
 import { styles } from './ForgotPassword.styles';
 import { useI18n } from '../i18n/I18nProvider';
 import { msg, fromAuthError, waitSeconds, renderMsg } from '../utils/authMessages';
+import LoginScene from '../components/auth/LoginScene';
 
 const ForgotPassword = () => {
   const { t } = useI18n();
@@ -64,12 +65,13 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div style={styles.page}>
+    <div style={styles.page} className="has-scene">
+      <LoginScene />
       <div style={styles.container}>
         <div style={styles.logoWrapper}>
           <img src={LogoBEM} alt={t('auth.logoAlt')} style={{ height: "70px" }} />
         </div>
-        <h2 style={styles.heading}>{t('auth.forgot.title')}</h2>
+        <h1 style={styles.heading}>{t('auth.forgot.title')}</h1>
         <p style={styles.subHeading}>
           {t('auth.forgot.subtitle')}
         </p>

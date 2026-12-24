@@ -16,9 +16,9 @@ export const INLINE_CSS_1 = `
         .doc-head p { color: #64748b; font-size: 0.9rem; }
 
         .doc-body h3 { color: #0f172a; margin-top: 35px; margin-bottom: 12px; font-size: 1.15rem; font-weight: 700; border-left: 4px solid #16a34a; padding-left: 10px; }
-        .doc-body p { color: #475569; line-height: 1.8; margin-bottom: 16px; text-align: justify; }
+        .doc-body p { color: #475569; line-height: 1.8; margin-bottom: 16px; text-align: left; }
         .doc-body ul { padding-left: 20px; color: #475569; margin-bottom: 20px; }
-        .doc-body li { margin-bottom: 8px; line-height: 1.6; text-align: justify; }
+        .doc-body li { margin-bottom: 8px; line-height: 1.6; text-align: left; }
 
         .doc-body h3, .doc-body p, .doc-body li { overflow-wrap: anywhere; }
         .back-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
@@ -28,4 +28,8 @@ export const INLINE_CSS_1 = `
            .doc-paper { padding: 22px 18px; }
            .doc-body p, .doc-body li { text-align: left; }
         }
+
+        .policy-foot { text-align: center; color: #64748b; font-size: 0.95rem; margin-top: 24px; }
+        .policy-foot a { color: #2563eb; font-weight: 700; text-decoration: none; }
+        .policy-foot a:hover { text-decoration: underline; }
       `;

@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { safeHref } from '../utils/safeUrl';
 import { db } from "../firebase/firebaseConfig";
 import { collection, onSnapshot, query, orderBy, where, doc, updateDoc, increment } from "firebase/firestore";
+import { catatHit } from "../utils/hitHarian";
 import { 
     FolderKanban, Search, ExternalLink, FileText, File, Book, FileArchive, 
     FileSpreadsheet, FileImage, Download, Upload, ClipboardList, FolderIcon,
@@ -67,6 +68,7 @@ const Dokumen = () => {
             setCopiedId(id);
             setTimeout(() => setCopiedId(null), 2000);
             updateDoc(doc(db, "dokumen", id), { views: increment(1) }).catch(e=>console.log(e));
+            catatHit('dokumen', id);
         };
         if (!navigator.clipboard || !navigator.clipboard.writeText) return;
         navigator.clipboard.writeText(link).then(berhasil).catch(() => { /* ditolak peramban: tombol Buka Dokumen tetap tersedia */ });
@@ -74,6 +76,7 @@ const Dokumen = () => {
 
     // FUNGSI BUKA LINK
     const handleOpenLink = (id, link) => {
+        catatHit('dokumen', id);
         updateDoc(doc(db, "dokumen", id), { views: increment(1) }).catch(e=>console.log(e));
         window.open(safeHref(link), "_blank", "noopener,noreferrer");
     };

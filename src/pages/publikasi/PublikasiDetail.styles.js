@@ -61,6 +61,17 @@ export const INLINE_CSS_3 = `
         .btn-icon-pdf { color: var(--text-muted); cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; }
         .btn-icon-pdf:hover { background: #e2e8f0; color: var(--primary); }
         .pdf-viewer-wrapper { position: relative; height: 750px; background: #525659; }
+        .pdfv { display: flex; flex-direction: column; height: 100%; }
+        .pdfv-bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #3b3f42; color: #e2e8f0; font-size: .85rem; }
+        .pdfv-zoom { display: inline-flex; align-items: center; gap: 8px; }
+        .pdfv-zoom button { background: transparent; border: 0; color: #e2e8f0; cursor: pointer; padding: 4px; border-radius: 4px; display: flex; }
+        .pdfv-zoom button:hover { background: rgba(255,255,255,.15); }
+        .pdfv-scroll { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .pdfv-page { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); flex: none; }
+        .pdfv-page canvas { display: block; }
+        .pdfv-msg { color: #e2e8f0; padding: 30px 12px; text-align: center; }
+        .pdf-corner-shield { position: absolute; top: 0; right: 0; width: 72px; height: 64px; background: transparent; z-index: 2; }
+        .btn-icon-pdf { border: 0; background: transparent; }
         .pdf-viewer-wrapper iframe { width: 100%; height: 100%; border: none; display: block; }
         .link-fullscreen { color: var(--accent); text-decoration: none; font-size: 0.9rem; font-weight: 600; display: flex; align-items: center; gap: 4px; }
         

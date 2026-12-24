@@ -1,4 +1,5 @@
 // src/layouts/AdminLayout.js
+import { pisahPenugasan, peranEksternalSemua, isPimpinan, slotInternal } from '../utils/jabatan';
 import React, { useState, useEffect, useRef, createContext, useContext, useMemo } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -18,6 +19,7 @@ import {
 import { notify } from '../utils/notify';
 import { createStyleElement } from '../utils/cspSafeStyle';
 import { broadcastAuthChange } from '../utils/authSync';
+import { canAccessBerkas } from '../utils/berkasRoles';
 import { useI18n } from '../i18n/I18nProvider';
 
 const AdminContext = createContext();
@@ -89,8 +91,16 @@ const AdminLayout = () => {
     const tRef = useRef(t);
     tRef.current = t;
 
-    const [profil, setProfil] = useState(null);
+    const [profilRaw, setProfil] = useState(null);
     const [sysConfig, setSysConfig] = useState(null);
+    // Jabatan hanya berlaku pada periode aktif (Konfigurasi Sistem): yang periodenya sudah lewat otomatis tidak lagi dipakai
+    // (menu, verifikasi, pengajuan) dan tetap tersimpan sebagai riwayat. Sebelum konfigurasi terbaca, tidak ada yang disaring.
+    const periodeAktifLayout = (sysConfig && typeof sysConfig.activePeriod === 'string' && sysConfig.activePeriod.trim()) || null;
+    const profil = useMemo(() => {
+        if (!profilRaw) return profilRaw;
+        const { aktif, arsip } = pisahPenugasan(profilRaw.assignments, periodeAktifLayout);
+        return { ...profilRaw, assignments: aktif, assignmentsArsip: arsip };
+    }, [profilRaw, periodeAktifLayout]);
     const [loading, setLoading] = useState(true);
     // 'checking' | 'ok' | 'pending' | 'denied' -- dipakai untuk membedakan
     // akun yang masih menunggu approval admin (bukan error) dari akun yang
@@ -289,72 +299,22 @@ const AdminLayout = () => {
     // Hak Akses Spesifik BEM (Akan disembunyikan jika dia sedang memilih role panitia)
     const isBemPusat = isMaster || (activeRole?.entity_id === 'bem_pusat');
     
-    const isKemenkeu = useMemo(() => {
-        if (isMaster) return true;
-        if (!activeRole) return false;
-        const div = (activeRole.division || '').toLowerCase();
-        return activeRole.entity_id === 'bem_pusat' && (div.includes('keuangan') || div.includes('bendahara'));
-    }, [activeRole, isMaster]);
-
-    const isSekjenPusat = useMemo(() => {
-        if (isMaster) return true;
-        if (!activeRole) return false;
-        const div = (activeRole.division || '').toLowerCase();
-        const pos = (activeRole.position || '').toLowerCase();
-        return activeRole.entity_id === 'bem_pusat' && (
-            div.includes('sekretariat') || div.includes('sekjen') || div.includes('sekretaris') || 
-            pos.includes('sekretaris') || pos.includes('sekjen')
-        );
-    }, [activeRole, isMaster]);
-
-    const isDagriPusat = useMemo(() => {
-        if (isMaster) return true;
-        if (!activeRole) return false;
-        const div = (activeRole.division || '').toLowerCase();
-        return activeRole.entity_id === 'bem_pusat' && (div.includes('dalam negeri') || div.includes('dagri'));
-    }, [activeRole, isMaster]);
-
+    // Peran jabatan dihitung dari utils/jabatan.js (satu aturan untuk semua halaman). Pimpinan (Ketua/Wakil) otomatis memegang
+    // semua peran bawahannya di lembaganya.
+    const peranEks = useMemo(() => peranEksternalSemua(activeRole ? [activeRole] : []), [activeRole]);
+    const isPimpinanAktif = useMemo(() => isPimpinan(activeRole), [activeRole]);
+    const isKemenkeu = isMaster || peranEks.has('bem_keu');
+    const isSekjenPusat = isMaster || peranEks.has('bem_sekjen');
+    const isDagriPusat = isMaster || peranEks.has('bem_dagri');
     const isPoraPusat = useMemo(() => {
         if (isMaster) return true;
-        if (!activeRole) return false;
+        if (!activeRole || activeRole.entity_id !== 'bem_pusat') return false;
         const div = (activeRole.division || '').toLowerCase();
-        return activeRole.entity_id === 'bem_pusat' && (div.includes('pemuda') || div.includes('olahraga'));
-    }, [activeRole, isMaster]);
-
-    const isLeaderInternal = useMemo(() => {
-        if (isMaster) return true;
-        if (!activeRole) return false;
-        const pos = (activeRole.position || '').toLowerCase();
-        const div = (activeRole.division || '').toLowerCase();
-        return (
-            pos.includes('ketua') || pos.includes('presiden') || pos.includes('wakil') || 
-            pos.includes('sekretaris') || pos.includes('sekjen') || pos.includes('bendahara') || 
-            div.includes('keuangan') || div.includes('sekretaris') || div.includes('sekjen') || 
-            div === 'inti' || div.includes('pengurus harian')
-        );
-    }, [activeRole, isMaster]);
-
-    const isExternalReviewer = useMemo(() => {
-        if (isMaster) return true;
-        if (!activeRole) return false;
-        const eid = activeRole.entity_id;
-        const div = (activeRole.division || '').toLowerCase();
-        const pos = (activeRole.position || '').toLowerCase(); // <--- Tambahkan deteksi 'pos' di sini
-
-        if (eid === 'bem_pusat') {
-            return (
-                div.includes('dalam negeri') || div.includes('sekretaris') || div.includes('sekjen') || div.includes('keuangan') || div.includes('inti') ||
-                pos.includes('sekretaris') || pos.includes('sekjen') // <--- Berikan akses jika posisinya Sekretaris/Sekjen
-            );
-        }
-        if (eid === 'dpm_pusat') {
-            return (
-                div.includes('anggaran') || div.includes('inti') || div.includes('pimpinan') || 
-                pos.includes('ketua') || pos.includes('wakil')
-            );
-        }
-        return false;
-    }, [activeRole, isMaster]);
+        return isPimpinanAktif || div.includes('pemuda') || div.includes('olahraga');
+    }, [activeRole, isMaster, isPimpinanAktif]);
+    // Verifikasi internal: pemegang slot Ketua/Sekretaris/Bendahara organisasinya (pimpinan = semuanya).
+    const isLeaderInternal = useMemo(() => isMaster || slotInternal(activeRole).size > 0, [activeRole, isMaster]);
+    const isExternalReviewer = isMaster || peranEks.size > 0;
 
     // Sembunyikan Menu Kegiatan jika dia HANYA seorang panitia
     const showActivityMenu = useMemo(() => {
@@ -365,10 +325,13 @@ const AdminLayout = () => {
     const linksUtama = [
         { to: '/admin', text: t('panel.menu.overview'), icon: <LayoutDashboard size={20} />, show: !isActingAsPanitiaVoting }, // Sembunyikan dari panitia (bukan dari Master)
         { to: 'profil', text: t('panel.menu.profile'), icon: <Users size={20} /> },
+        // Profil publik organisasi: Master, atau admin yang memegang jabatan di satu organisasi (bukan hanya panitia voting).
+        { to: 'profil-organisasi', text: t('panel.menu.orgProfile'), icon: <Building2 size={20} />, show: isMaster || (profil?.role_global === 'admin' && (profil?.assignments || []).some((a) => a && a.entity_id && a.entity_id !== 'master' && a.entity_id !== 'panitia_voting')) },
         { to: 'pengumuman', text: t('panel.menu.announcements'), icon: <Megaphone size={20} />, show: isMaster || profil?.role_global === 'admin' },
-        { to: 'berkas', text: t('panel.menu.berkas'), icon: <FileCheck2 size={20} />, show: isMaster || profil?.role_global === 'admin' },
         { to: 'histori', text: t('panel.menu.activityLog'), icon: <Archive size={20} />, show: isMaster },
         { to: 'kelola-publikasi', text: t('panel.menu.verifyPublications'), icon: <CheckCircle2 size={20} />, show: isMaster },
+        { to: 'monitoring', text: t('panel.menu.monitoring'), icon: <BarChart3 size={20} />, show: isMaster },
+        { to: 'analitik-publikasi', text: t('panel.menu.publicationAnalytics'), icon: <BarChart3 size={20} />, show: isMaster },
     ];
 
     const menuBemWebsite = [
@@ -399,6 +362,8 @@ const AdminLayout = () => {
         { to: 'perencanaan-rkt', text: t('panel.menu.rakorProposals'), icon: <FileText size={20} /> },
         { to: 'program-divisi', text: t('panel.menu.activitySubmissions'), icon: <Briefcase size={20} /> },
         { to: 'pengajuan-surat', text: t('panel.menu.otherLetters'), icon: <Mail size={20} /> },
+        // Verifikasi pengajuan SI-BERKAS (/layanan/berkaskm): hanya Master + verifikator (Sekjen/Dagri/Keuangan BEM Pusat, Banggar DPM)
+        { to: 'berkas', text: t('panel.menu.berkas'), icon: <FileCheck2 size={20} />, show: canAccessBerkas(profil) },
         { to: 'verifikasi-internal', text: t('panel.menu.internalVerification'), icon: <CheckCircle2 size={20} />, show: isLeaderInternal },
         { to: 'verifikasi-rkt', text: t('panel.menu.rakorVerification'), icon: <ShieldCheck size={20} />, show: isExternalReviewer },
         { to: 'verifikasi-eksternal', text: t('panel.menu.activityVerification'), icon: <Building2 size={20} />, show: isExternalReviewer },
@@ -643,7 +608,7 @@ const AdminLayout = () => {
         layout: { display: 'flex', minHeight: `calc(100vh - ${REAL_NAVBAR_HEIGHT})`, backgroundColor: '#f8fafc', position: 'relative', marginTop: MAIN_HEADER_HEIGHT },
         mainContainer: { width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column' },
         mobileHeader: { display: 'flex', alignItems: 'center', padding: '16px', backgroundColor: '#ffffff', boxShadow: '0 2px 4px rgba(0,0,0,0.1)', color: '#1e293b',paddingTop: '30px', zIndex: 900, position: 'sticky', top: `calc(${REAL_NAVBAR_HEIGHT} - 30px)` },
-        content: { flex: 1, minWidth: 0, padding: '24px', overflowY: 'auto' },
+        content: { flex: 1, minWidth: 0, overflowY: 'auto' },
         overlay: { position: 'fixed', top: MAIN_HEADER_HEIGHT, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2, 6, 23, 0.55)', zIndex: 1050 }
     };
 
@@ -807,8 +772,10 @@ const styleSheet = createStyleElement();
 styleSheet.innerHTML = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
     .admin-layout { display: flex; min-height: 100vh; background-color: #f8fafc; }
-    .admin-main-container { flex: 1; display: flex; flex-direction: column; }
-    .admin-content { flex: 1; padding: 24px; overflow-y: auto; }
+    .admin-main-container { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .admin-content { flex: 1; min-width: 0; padding: 24px; overflow-y: auto; }
+    /* HP: jarak sisi dipersempit supaya halaman berisi kartu/tabel tidak tinggal ~300px lebarnya (24px di tiap sisi + bantalan halaman). */
+    @media (max-width: 640px) { .admin-content { padding: 12px 10px 20px; } }
     .admin-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0,0,0,0.5); z-index: 1050; }
 
     /* ===== Sidebar (laci): tetap muncul lewat tombol Menu di semua ukuran layar, menimpa konten, lalu bisa ditutup lagi ===== */

@@ -7,8 +7,20 @@ export const cssStyles = `
         --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05); --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1); --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
     }
 
-    .master-voting-wrapper { font-family: 'Inter', sans-serif; padding: 24px; box-sizing: border-box; background-color: var(--color-bg-body); min-height: 100vh; color: var(--color-text-dark);}
+    .master-voting-wrapper { font-family: 'Inter', sans-serif; padding: 24px; box-sizing: border-box; background-color: var(--color-bg-body); min-height: 100vh; color: var(--color-text-dark); min-width: 0; max-width: 100%;}
     .master-voting-wrapper * { box-sizing: border-box; }
+    /* Akar pemotongan di HP: anak flex/grid bertahan selebar isinya (min-width otomatis), sehingga kartu bersarang melebar dan terpotong. */
+    .master-voting-wrapper .master-stats-grid > *, .master-voting-wrapper .master-main-card, .master-voting-wrapper .master-tab-content, .master-voting-wrapper .content-stack > *,
+    .master-voting-wrapper .panitia-grid > *, .master-voting-wrapper .stat-card > div, .master-voting-wrapper .modal-header-with-close > * { min-width: 0; }
+    .master-voting-wrapper .master-title, .master-voting-wrapper .master-subtitle, .master-voting-wrapper .item-title, .master-voting-wrapper .req-title, .master-voting-wrapper .modal-title,
+    .master-voting-wrapper .modal-message, .master-voting-wrapper .req-desc, .master-voting-wrapper .req-badge, .master-voting-wrapper .u-name, .master-voting-wrapper .u-email { overflow-wrap: anywhere; }
+    .master-voting-wrapper .btn-text { background: none; border: none; padding: 8px 0; color: var(--color-primary); font-family: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; text-align: left; }
+    .master-voting-wrapper .u-avatar { flex-shrink: 0; }
+    .master-voting-wrapper .user-result-row > div { min-width: 0; }
+    .master-voting-wrapper .selected-user-card > div:first-child { min-width: 0; }
+    .master-voting-wrapper .selected-user-card p { overflow-wrap: anywhere; }
+    .master-voting-wrapper .search-box-master input { min-width: 0; text-overflow: ellipsis; }
+    .master-voting-wrapper .search-icon { flex-shrink: 0; }
 
     /* Header */
     .master-header { margin-bottom: 32px; border-bottom: 2px solid var(--color-border); padding-bottom: 16px;}
@@ -16,7 +28,7 @@ export const cssStyles = `
     .master-subtitle { color: var(--color-text-medium); font-size: 1.05rem; margin: 4px 0 0 0; }
 
     /* Stat Cards */
-    .master-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 32px; }
+    .master-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 20px; margin-bottom: 32px; }
     .stat-card { display: flex; align-items: center; gap: 16px; background-color: #ffffff; padding: 24px; border-radius: var(--radius-lg); border: 1px solid var(--color-border); box-shadow: var(--shadow-sm); border-left: 4px solid; transition: transform 0.2s;}
     .stat-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
     .stat-icon-wrapper { border-radius: var(--radius-md); width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -50,13 +62,14 @@ export const cssStyles = `
     .list-card:hover, .request-card:hover { border-color: #cbd5e1; box-shadow: var(--shadow-md); }
     .active-border { border-left: 4px solid #10b981; }
 
-    .list-info-block, .req-info { flex: 1; }
+    .list-info-block, .req-info { flex: 1; min-width: 0; }
     .flex-row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap;}
     .item-title, .req-title { margin: 0; font-size: 1.3rem; font-weight: 800; color: var(--color-text-dark); line-height: 1.3;}
-    .item-organizer { margin: 4px 0 16px 0; color: var(--color-text-medium); font-size: 0.95rem; display: flex; align-items: center; gap: 6px;}
-    
+    .item-organizer { margin: 4px 0 16px 0; color: var(--color-text-medium); font-size: 0.95rem; display: block; overflow-wrap: anywhere;}
+    .item-organizer svg, .req-date svg { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+
     .req-badge, .ormawa-badge { background: var(--color-bg-body); color: var(--color-text-medium); padding: 6px 12px; border-radius: 6px; font-size: 0.85rem; font-weight: 700; border: 1px solid var(--color-border); }
-    .req-date { margin: 0 0 12px; color: var(--color-text-light); font-size: 0.9rem; display: flex; align-items: center; gap: 6px;}
+    .req-date { margin: 0 0 12px; color: var(--color-text-light); font-size: 0.9rem; display: block; overflow-wrap: anywhere;}
     .req-desc { margin: 0; font-style: italic; color: var(--color-text-medium); background: #fefce8; padding: 12px 16px; border-radius: var(--radius-md); font-size: 0.95rem; border: 1px dashed #fde047; }
 
     .stats-mini-row { display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap;}
@@ -65,7 +78,7 @@ export const cssStyles = `
     /* Panitia Grid Inside Card */
     .panitia-section { background: var(--color-bg-body); border-radius: var(--radius-md); border: 1px dashed var(--color-border); padding: 16px; }
     .panitia-header { font-size: 0.85rem; font-weight: 800; color: var(--color-text-light); text-transform: uppercase; margin-bottom: 12px; display: flex; align-items: center; gap: 6px;}
-    .panitia-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+    .panitia-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; }
     .panitia-badge { display: flex; justify-content: space-between; align-items: center; background: white; border: 1px solid var(--color-border); padding: 10px 12px; border-radius: var(--radius-md); box-shadow: 0 1px 2px rgba(0,0,0,0.02);}
     .panitia-info-mini { display: flex; flex-direction: column; overflow: hidden; padding-right: 12px;}
     .p-name { font-weight: 700; color: var(--color-text-dark); font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
@@ -147,7 +160,80 @@ export const cssStyles = `
 
     @media (min-width: 768px) {
         .master-voting-wrapper { padding: 40px; }
+    }
+    /* Kartu dua kolom (info + aksi) baru dari 960px; di tablet 768-959px aksi ditaruh di bawah supaya info tidak terjepit lebar 260px. */
+    @media (min-width: 960px) {
         .list-card, .request-card { flex-direction: row; align-items: stretch; padding: 32px; }
-        .list-action-block, .req-actions { flex-direction: column; justify-content: center; padding-top: 0; border-top: none; border-left: 2px dashed var(--color-border); padding-left: 32px; margin-left: 12px; width: 260px; display: flex;}
+        .list-action-block, .req-actions { flex-direction: column; justify-content: center; padding-top: 0; border-top: none; border-left: 2px dashed var(--color-border); padding-left: 32px; margin-left: 12px; width: 260px; flex-shrink: 0; display: flex;}
+        .list-action-block .btn, .req-actions .btn { margin-bottom: 0; }
+        .list-action-block > * + *, .req-actions > * + * { margin-top: 12px; }
+    }
+    /* Tumpuk aksi sebagai grid rapi (bukan tombol bertumpuk dengan teks terbelah) di bawah 960px. */
+    @media (max-width: 959px) {
+        .list-action-block, .req-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+        .list-action-block .btn, .req-actions .btn { margin-bottom: 0; min-height: 44px; }
+    }
+
+    /* Tablet kecil & HP */
+    @media (max-width: 767px) {
+        .master-voting-wrapper { padding: 4px 0 16px; background-color: transparent; min-height: 0; }
+        .master-header { margin-bottom: 20px; padding-bottom: 12px; }
+        .master-title { font-size: clamp(1.3rem, 6vw, 1.7rem); line-height: 1.2; letter-spacing: 0; }
+        .master-subtitle { font-size: 0.95rem; }
+        .master-stats-grid { margin-bottom: 20px; }
+        .master-tabs { scrollbar-width: none; overscroll-behavior-x: contain;
+            /* penanda gulir: bayangan di tepi yang masih tersembunyi (teknik background-attachment local/scroll) */
+            background:
+                linear-gradient(to right, var(--color-bg-body) 30%, rgba(241,245,249,0)) left center / 28px 100% no-repeat local,
+                linear-gradient(to left, var(--color-bg-body) 30%, rgba(241,245,249,0)) right center / 28px 100% no-repeat local,
+                radial-gradient(farthest-side at 0 50%, rgba(15,23,42,0.22), rgba(15,23,42,0)) left center / 12px 100% no-repeat scroll,
+                radial-gradient(farthest-side at 100% 50%, rgba(15,23,42,0.22), rgba(15,23,42,0)) right center / 12px 100% no-repeat scroll,
+                var(--color-bg-body); }
+        .master-tabs::-webkit-scrollbar { display: none; }
+        .tab-item { flex: 0 0 auto; min-height: 48px; padding: 12px 16px; font-size: 0.85rem; letter-spacing: 0.3px; }
+        .tab-counter { font-size: 0.75rem; padding: 2px 8px; margin-left: 6px; }
+        .master-tab-content { padding: 14px; }
+        .content-stack { gap: 14px; }
+        .search-box-master { padding: 4px 14px; }
+        .search-box-master input { min-height: 44px; font-size: 1rem; }
+        .list-card, .request-card { padding: 14px; gap: 14px; }
+        .item-title, .req-title { font-size: 1.15rem; }
+        .item-organizer { margin-bottom: 12px; }
+        .stats-mini-row { gap: 8px; margin-bottom: 14px; }
+        .stat-mini { font-size: 0.85rem; padding: 6px 12px; }
+        .panitia-section { padding: 10px; }
+        .panitia-header { font-size: 0.8rem; }
+        .btn-revoke-mini { width: 44px; height: 44px; }
+        .list-action-block, .req-actions { padding-top: 14px; }
+        .btn { padding: 10px 14px; min-height: 44px; text-align: center; }
+        .status-pill { font-size: 0.75rem; padding: 5px 12px; }
+        .empty-state { padding: 40px 12px; }
+        .empty-icon-bg { width: 72px; height: 72px; }
+        .empty-state p { font-size: 1rem; }
+        .loading-text { padding: 36px 12px; }
+        .modal-overlay { padding: 12px; }
+        .modal-content { padding: 20px; max-height: 92vh; }
+        .modal-title { font-size: 1.2rem; }
+        .modal-header-with-close { padding-bottom: 12px; gap: 8px; }
+        .btn-icon-close { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -8px -8px 0 0; flex-shrink: 0; }
+        .modal-actions { flex-direction: column-reverse; margin-top: 20px !important; }
+        .modal-actions .btn { width: 100%; }
+        .user-search-panel { padding: 12px; }
+        .user-result-row { gap: 12px; padding: 12px; flex-wrap: wrap; }
+        .user-result-row > div:nth-child(2) { flex: 1 1 140px !important; }
+        .u-role { font-size: 0.75rem; }
+        .u-avatar { width: 40px; height: 40px; font-size: 1.05rem; }
+        .selected-user-card { padding: 14px; gap: 10px; }
+        .btn-cancel-selection { width: 44px; height: 44px; }
+    }
+
+    /* HP: kartu angka 2 kolom, ikon di atas teks supaya judul seperti "Antrean Pengajuan" tidak terjepit. */
+    @media (max-width: 640px) {
+        .master-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .stat-card { flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; }
+        .stat-icon-wrapper { width: 44px; height: 44px; }
+        .stat-icon-wrapper svg { width: 24px; height: 24px; }
+        .stat-title { font-size: 0.8rem; overflow-wrap: anywhere; }
+        .stat-value { font-size: 1.6rem; margin-top: 2px; }
     }
 `;

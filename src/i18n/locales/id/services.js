@@ -14,6 +14,7 @@ const dictionary = {
   'services.fileDesc': 'Ajukan berkas administrasi Keluarga Mahasiswa dan lacak status verifikasinya secara online.',
   'services.searchResults': 'Hasil Pencarian',
   'services.allServices': 'Semua Layanan',
+  'services.openForm': 'Buka formulir',
   'services.all': 'Semua',
   'services.other': 'Lainnya',
   'services.noResultTitle': 'Pencarian "{q}" tidak ditemukan',

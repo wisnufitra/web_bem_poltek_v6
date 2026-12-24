@@ -22,6 +22,8 @@ import idAbout from './locales/id/about';
 import enAbout from './locales/en/about';
 import idTerms from './locales/id/terms';
 import enTerms from './locales/en/terms';
+import idPrivacy from './locales/id/privacy';
+import enPrivacy from './locales/en/privacy';
 import idCalendar from './locales/id/calendar';
 import enCalendar from './locales/en/calendar';
 import idDirectory from './locales/id/directory';
@@ -48,6 +50,6 @@ import idKarya from './locales/id/karya';
 import enKarya from './locales/en/karya';
 
 export const dictionaries = {
-  id: { ...idCommon, ...idNav, ...idFooter, ...idPengumuman, ...idHome, ...idNews, ...idDocuments, ...idServices, ...idStructure, ...idAbout, ...idTerms, ...idCalendar, ...idDirectory, ...idMisc, ...idDisclosure, ...idBooking, ...idBerkas, ...idPublikasi, ...idAuth, ...idVote, ...idVoter, ...idPanel, ...idKarya },
-  en: { ...enCommon, ...enNav, ...enFooter, ...enPengumuman, ...enHome, ...enNews, ...enDocuments, ...enServices, ...enStructure, ...enAbout, ...enTerms, ...enCalendar, ...enDirectory, ...enMisc, ...enDisclosure, ...enBooking, ...enBerkas, ...enPublikasi, ...enAuth, ...enVote, ...enVoter, ...enPanel, ...enKarya },
+  id: { ...idCommon, ...idNav, ...idFooter, ...idPengumuman, ...idHome, ...idNews, ...idDocuments, ...idServices, ...idStructure, ...idAbout, ...idTerms, ...idPrivacy, ...idCalendar, ...idDirectory, ...idMisc, ...idDisclosure, ...idBooking, ...idBerkas, ...idPublikasi, ...idAuth, ...idVote, ...idVoter, ...idPanel, ...idKarya },
+  en: { ...enCommon, ...enNav, ...enFooter, ...enPengumuman, ...enHome, ...enNews, ...enDocuments, ...enServices, ...enStructure, ...enAbout, ...enTerms, ...enPrivacy, ...enCalendar, ...enDirectory, ...enMisc, ...enDisclosure, ...enBooking, ...enBerkas, ...enPublikasi, ...enAuth, ...enVote, ...enVoter, ...enPanel, ...enKarya },
 };

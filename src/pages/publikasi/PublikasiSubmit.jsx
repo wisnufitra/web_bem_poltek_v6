@@ -164,7 +164,7 @@ const PublikasiSubmit = () => {
       
       const year = formData.tanggal_publikasi.split('-')[0] || new Date().getFullYear();
       const title = formData.judul || t('karya.sub.citationNoTitle');
-      return `${authors}. (${year}). ${title}. Repository BEM KM Poltek Nuklir.`;
+      return `${authors}. (${year}). ${title}. Repository BEM Poltek Nuklir.`;
   }, [penulis, formData.tanggal_publikasi, formData.judul, t]);
 
   // --- 3. AUTO SAVE LOCALSTORAGE ---
@@ -209,7 +209,9 @@ const PublikasiSubmit = () => {
                 jenis_karya_lainnya: !jenisKaryaListFresh.includes(editData.jenis_karya) ? editData.jenis_karya : "",
                 bidang: bidangListFresh.includes(editData.bidang) ? editData.bidang : "Lainnya",
                 bidang_lainnya: !bidangListFresh.includes(editData.bidang) ? editData.bidang : "",
-                tanggal_publikasi: editData.tanggal_publikasi || getWIBDateString()
+                tanggal_publikasi: editData.tanggal_publikasi || getWIBDateString(),
+                // "Internal Campus" (lama) kini sama dengan Open Access: hanya yang mengunggah dibatasi mahasiswa, pembaca bebas
+                visibilitas: editData.visibilitas === 'Embargoed' ? 'Embargoed' : 'Open Access'
             }));
             if (editData.penulis) setPenulis(editData.penulis);
             if (editData.kontributor) setKontributor(editData.kontributor);
@@ -229,7 +231,7 @@ const PublikasiSubmit = () => {
             const savedDraft = localStorage.getItem(draftStorageKey);
             if (savedDraft) {
                 const parsed = JSON.parse(savedDraft);
-                setFormData(prev => ({...prev, ...(parsed.formData || {}), email_kontak: profil?.email || parsed.formData?.email_kontak || ""}));
+                setFormData(prev => ({...prev, ...(parsed.formData || {}), email_kontak: profil?.email || parsed.formData?.email_kontak || "", visibilitas: parsed.formData?.visibilitas === 'Embargoed' ? 'Embargoed' : 'Open Access'}));
                 if (parsed.penulis && parsed.penulis.length > 0) {
                     parsed.penulis[0].nama = parsed.penulis[0].nama || profil?.namaTampilan || "";
                     parsed.penulis[0].nim = parsed.penulis[0].nim || profil?.nim || "";
@@ -876,7 +878,6 @@ const PublikasiSubmit = () => {
                        <label>{t('karya.sub.fVisibility')} <span className="req">*</span></label>
                        <select name="visibilitas" className="input" onChange={handleInputChange} value={formData.visibilitas}>
                            <option value="Open Access">{t('karya.sub.visOpen')}</option>
-                           <option value="Internal Campus">{t('karya.sub.visInternal')}</option>
                            <option value="Embargoed">{t('karya.sub.visEmbargo')}</option>
                        </select>
                     </div>

@@ -33,6 +33,9 @@ import InlineCss from '../../../components/common/InlineCss';
 import { globalCss } from './RktProgramList.styles';
 import { Toast } from '../../../components/common/Toast';
 import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import { bolehMengajukan } from '../../../utils/jabatan';
+import BannerHanyaLihat from '../../../components/common/BannerHanyaLihat';
+import { periodeAktifDari } from '../../../utils/periode';
 
 // Label status penanggalan (Dagri) berbahasa Indonesia.
 const DAGRI_LABEL = {
@@ -56,7 +59,7 @@ const describeWriteError = (error, fallback) => {
 };
 
 const RktProgramList = () => {
-    const { sysConfig, activeRole } = useAdmin(); 
+    const { profil, sysConfig, activeRole } = useAdmin(); 
     const navigate = useNavigate();
     
     // --- STATE DATA ---
@@ -66,7 +69,7 @@ const RktProgramList = () => {
     const [divisions, setDivisions] = useState([]); 
     const [toast, setToast] = useState(null);
 
-    const activePeriod = sysConfig?.activePeriod || "2025/2026";
+    const activePeriod = periodeAktifDari(sysConfig);
     const myOrgId = activeRole?.entity_id;
     const myOrgName = activeRole?.entity_name;
 
@@ -108,6 +111,7 @@ const RktProgramList = () => {
     }, [isModalOpen, isSaving, deleteModal]);
 
     const showToast = (msg, type = 'success') => setToast({ message: msg, type });
+    const bolehKirim = profil?.role_global === 'master' || bolehMengajukan(activeRole);
     const formatRp = (num) => "Rp " + new Intl.NumberFormat('id-ID').format(num || 0);
     const parseRp = (str) => parseInt(str.toString().replace(/\D/g, '')) || 0;
 
@@ -232,6 +236,7 @@ const RktProgramList = () => {
     };
 
     const handleDuplicate = async (program) => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (sysConfig?.allowProgramInput === false) return showToast("Sesi input ditutup.", "error");
         if (budgetLimit > 0 && (usedBudget + (program.estimasiBiaya || 0)) > budgetLimit) {
             return showToast("Gagal duplikasi: Sisa anggaran tidak cukup.", "error");
@@ -274,6 +279,7 @@ const RktProgramList = () => {
     };
 
     const handleSave = async () => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (sysConfig?.allowProgramInput === false) return showToast("Sesi input ditutup oleh Admin Pusat.", "error");
         if (!form.namaKegiatan.trim() || !form.estimasiBiayaStr || !form.penanggungJawab) return showToast("Lengkapi nama kegiatan, divisi, dan biaya.", "error");
         if (form.dateMode === 'RANGE' && form.tglMulai && form.tglSelesai && form.tglSelesai < form.tglMulai) return showToast("Hari terakhir tidak boleh lebih awal dari hari pertama.", "error");
@@ -413,6 +419,7 @@ const RktProgramList = () => {
     };
 
     const handleDelete = async () => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (!deleteModal || isDeleting) return;
         if (sysConfig?.allowProgramInput === false) { setDeleteModal(null); return showToast("Sesi input ditutup oleh Admin Pusat, proker tidak dapat dihapus.", "error"); }
         setIsDeleting(true);
@@ -498,6 +505,7 @@ const RktProgramList = () => {
     return (
         <div style={styles.pageBackground}>
             {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+            {!bolehKirim && <BannerHanyaLihat />}
             <InlineCss css={globalCss} />
             
             <div style={styles.container}>

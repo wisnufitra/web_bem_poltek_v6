@@ -4,6 +4,7 @@ import { useParams, Link } from "react-router-dom";
 import { db } from "../../firebase/firebaseConfig";
 import { collection, query, where, getDocs, updateDoc, doc, increment, limit, orderBy } from "firebase/firestore";
 import { QRCodeSVG } from 'qrcode.react';
+import { catatHit } from '../../utils/hitHarian';
 import {
   FileText, Calendar, User, Download, Eye, ArrowLeft,
   Quote, Share2, Tag, Globe, AlertCircle, Maximize2,
@@ -11,12 +12,29 @@ import {
   Clock, XCircle, ArrowRight
 } from 'lucide-react';
 import { notify } from '../../utils/notify';
+import { setPageMeta } from '../../utils/pageMeta';
+import { scholarSlug, scholarPdfPath } from '../../utils/scholarSlug';
+import PdfViewer from '../../components/publikasi/PdfViewer';
 import { useI18n } from '../../i18n/I18nProvider';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1, INLINE_CSS_2, INLINE_CSS_3 } from './PublikasiDetail.styles';
 
 // decodeURIComponent melempar URIError untuk tautan rusak (mis. "%E0%A4%A"): jangan sampai halaman crash.
 const safeDecode = (value) => { try { return decodeURIComponent(value); } catch (e) { return String(value || ''); } };
+
+// Hanya karya Embargoed yang tidak membawa tautan berkas di cermin publik (lihat src/utils/publikasiMirror.ts);
+// tampilkan keterangan, bukan pratinjau/unduhan kosong. "Internal Campus" tetap terbuka dibaca siapa pun.
+const isRestricted = (d) => !!d && d.visibilitas === 'Embargoed';
+
+// Daftar PDF yang sudah disalin ke Hosting (dibuat skrip build-scholar). Bila tidak ada/rusak -> kosong -> pratinjau lama.
+let pdfManifestPromise = null;
+const loadPdfManifest = () => {
+  if (!pdfManifestPromise) {
+    pdfManifestPromise = fetch('/pdf/manifest.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : {})).then((j) => (j && typeof j === 'object' ? j : {})).catch(() => ({}));
+  }
+  return pdfManifestPromise;
+};
 
 const PublikasiDetail = () => {
   const { t, formatDate } = useI18n();
@@ -30,6 +48,21 @@ const PublikasiDetail = () => {
   const [copied, setCopied] = useState(false);
 
   const incrementedID = useRef(null);
+  const viewerRef = useRef(null);
+  const [pdfManifest, setPdfManifest] = useState({});
+  useEffect(() => { let on = true; loadPdfManifest().then((m) => { if (on) setPdfManifest(m); }); return () => { on = false; }; }, []);
+  useEffect(() => {
+    if (data && data.judul && data.status === 'approved') {
+      setPageMeta({ title: data.judul, description: String(data.abstrak || '').replace(/^\s*abstrak\s*/i, ''), path: `/publikasi/${encodeURIComponent(decodedID)}` });
+    }
+  }, [data, decodedID]);
+  const localPdf = data && !isRestricted(data) && pdfManifest[scholarSlug(data.submission_id)] ? scholarPdfPath(data.submission_id) : null;
+  const toggleFullscreen = () => {
+    const el = viewerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else el.requestFullscreen?.();
+  };
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -85,6 +118,7 @@ const PublikasiDetail = () => {
             if (incrementedID.current !== docData.id && realData.status === 'approved') {
                 updateDoc(doc(db, "repository_public", docData.id), { views: increment(1) }).catch(() => {});
                 incrementedID.current = docData.id;
+                catatHit('karya', docData.id);
             }
 
             // --- 2. FETCH DOKUMEN TERKAIT ---
@@ -128,15 +162,16 @@ const PublikasiDetail = () => {
       // (mis. saat data berasal dari cabang admin-fallback untuk dokumen belum approved).
       if (data.status === 'approved') {
         updateDoc(doc(db, "repository_public", data.id), { downloads: increment(1) }).catch(() => {});
+        catatHit('karya', data.id, 'downloads', false);
       }
-      window.open(safeHref(data.file_url), '_blank', 'noopener,noreferrer');
+      window.open(localPdf || safeHref(data.file_url), '_blank', 'noopener,noreferrer');
     }
   };
 
   const tahunKarya = () => (data.tanggal_publikasi ? data.tanggal_publikasi.split('-')[0] : (data.updated_at?.toDate ? data.updated_at.toDate().getFullYear() : new Date().getFullYear()));
 
   const copyCitation = () => {
-    const text = `${data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. (${tahunKarya()}). ${data.judul}. Repository BEM KM Poltek Nuklir.`;
+    const text = `${data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. (${tahunKarya()}). ${data.judul}. Repository BEM Poltek Nuklir.`;
     if (!navigator.clipboard || !navigator.clipboard.writeText) { notify(t('publikasi.copyUnsupported')); return; }
     navigator.clipboard.writeText(text).then(() => {
       setCopied(true);
@@ -283,21 +318,30 @@ const PublikasiDetail = () => {
                 <div className="pdf-header-bar">
                    <h3 className="section-head"><FileText size={18} aria-hidden="true"/> {t('publikasi.preview')}</h3>
                    <div className="pdf-actions">
-                      {data.file_view_url && (
-                        <a href={safeHref(data.file_view_url)} target="_blank" rel="noopener noreferrer" className="btn-icon-pdf" title={t('publikasi.openNewTab')} aria-label={t('publikasi.openNewTab')}>
+                      {data.file_view_url && !isRestricted(data) && (
+                        <button type="button" onClick={toggleFullscreen} className="btn-icon-pdf" title={t('publikasi.fullscreen')} aria-label={t('publikasi.fullscreen')}>
                            <Maximize2 size={16} aria-hidden="true"/>
-                        </a>
+                        </button>
                       )}
                    </div>
                 </div>
 
-                <div className="pdf-viewer-wrapper">
-                   {data.file_view_url ? (
-                     <iframe
-                        src={getPreviewLink(data.file_view_url)}
-                        title={t('publikasi.previewTitle')}
-                        allow="autoplay"
-                     ></iframe>
+                <div className="pdf-viewer-wrapper" ref={viewerRef}>
+                   {isRestricted(data) ? (
+                     <div className="pdf-empty">{t('publikasi.restrictedEmbargo')}</div>
+                   ) : data.file_view_url ? (
+                     localPdf ? (
+                       <PdfViewer src={localPdf} title={t('publikasi.previewTitle')} labels={{ zoomIn: t('publikasi.zoomIn'), zoomOut: t('publikasi.zoomOut'), loading: t('publikasi.pdfLoading'), failed: t('publikasi.pdfFailed') }} />
+                     ) : (
+                     <>
+                       <iframe
+                          src={getPreviewLink(data.file_view_url)}
+                          title={t('publikasi.previewTitle')}
+                          allow="autoplay"
+                       ></iframe>
+                       <div className="pdf-corner-shield" aria-hidden="true"></div>
+                     </>
+                     )
                    ) : (
                      <div className="pdf-empty">{t('publikasi.noFile')}</div>
                    )}
@@ -388,7 +432,9 @@ const PublikasiDetail = () => {
                          <span className="size">{data.file_size ? (data.file_size/1024/1024).toFixed(2) + ' MB' : '-'}</span>
                       </div>
                    </div>
-                   {data.file_url ? (
+                   {isRestricted(data) ? (
+                     <p className="no-file-note">{t('publikasi.restrictedEmbargo')}</p>
+                   ) : data.file_url ? (
                      <button type="button" onClick={handleDownload} className="btn-download-lg">
                         <Download size={20} aria-hidden="true"/> {t('publikasi.downloadFull')}
                      </button>
@@ -404,7 +450,7 @@ const PublikasiDetail = () => {
                 <div className="info-card">
                    <h4><Quote size={16} aria-hidden="true"/> {t('publikasi.citationTitle')}</h4>
                    <div className="citation-box">
-                      {data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. ({tahunKarya()}). {data.judul}. Repository BEM KM Poltek Nuklir.
+                      {data.penulis?.[0]?.nama || t('publikasi.unknownAuthor')} et al. ({tahunKarya()}). {data.judul}. Repository BEM Poltek Nuklir.
                    </div>
                    <button type="button" onClick={copyCitation} className="btn-outline-sm">
                       {copied ? <Check size={14} aria-hidden="true"/> : <Copy size={14} aria-hidden="true"/>} {copied ? t('publikasi.copied') : t('publikasi.copyText')}

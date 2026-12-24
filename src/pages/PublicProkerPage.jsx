@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { safeHref } from '../utils/safeUrl';
 import { db } from '../firebase/firebaseConfig';
-import { collection, onSnapshot, query, orderBy, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, where, limit } from 'firebase/firestore';
 import { ClipboardList, Calendar, Users, Search, ChevronLeft, ChevronRight, X, FileText, CheckCircle2, AlertTriangle, Lightbulb, BookOpen } from 'lucide-react';
 import { createStyleElement } from '../utils/cspSafeStyle';
 import { useI18n } from '../i18n/I18nProvider';
@@ -13,7 +13,6 @@ import { styleSheet } from './PublicProkerPage.styles';
 const kementerianOptions = ["Pengurus Harian", "Inspektorat Jenderal", "Sekretariat Jenderal", "Kementerian Keuangan", "Kementerian Dalam Negeri", "Kementerian Luar Negeri", "Kementerian Pemuda dan Olahraga (PORA)", "Kementerian PSDM", "Kementerian Komunikasi dan Informasi (KOMINFO)", "Kementerian Ekonomi Kreatif"];
 const statusOptions = ["Perencanaan", "Sedang Berjalan", "Selesai", "Dibatalkan"];
 const STATUS_KEYS = { "Perencanaan": 'disclosure.statusPlanning', "Sedang Berjalan": 'disclosure.prokerStatusOngoing', "Selesai": 'disclosure.statusDone', "Dibatalkan": 'disclosure.statusCancelled' };
-const PERIODE_DASAR = ["2023", "2024", "2025", "2026"];
 const ITEMS_PER_PAGE = 6; // Menampilkan 6 item per halaman agar grid rapi
 // Tanggal "YYYY-MM-DD" diparse sebagai tengah malam lokal (bukan UTC) agar tidak bergeser sehari di zona waktu lain.
 const parseTanggal = (v) => { const d = new Date(String(v).length === 10 ? v + 'T00:00:00' : v); return Number.isNaN(d.getTime()) ? null : d; };
@@ -156,7 +155,7 @@ const PublicProkerPage = () => {
         const styleTag = createStyleElement(); styleTag.innerHTML = styleSheet; styleTag.id = 'public-proker-style'; document.head.appendChild(styleTag);
 
         // Query untuk mengambil data (pastikan index Firestore sudah dibuat jika error)
-        const qProker = query(collection(db, "program_kerja"), where("createdAt", "!=", null), orderBy("createdAt", "desc"));
+        const qProker = query(collection(db, "program_kerja"), where("createdAt", "!=", null), orderBy("createdAt", "desc"), limit(300));
 
         const unsubProker = onSnapshot(qProker, snapshot => {
             setProkerList(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -173,9 +172,10 @@ const PublicProkerPage = () => {
 
     // Pilihan periode: periode dasar + periode yang benar-benar ada di data (tahun baru muncul otomatis)
     const periodeOptions = useMemo(() => {
-        const set = new Set(PERIODE_DASAR);
+        // Hanya periode yang benar-benar ada di data (dulu ditambah daftar tahun yang dikunci di kode), terbaru di atas.
+        const set = new Set();
         prokerList.forEach(p => { if (p.periode) set.add(String(p.periode)); });
-        return ["Semua Periode", ...Array.from(set).sort()];
+        return ["Semua Periode", ...Array.from(set).sort().reverse()];
     }, [prokerList]);
 
     const filteredProkerList = useMemo(() => {

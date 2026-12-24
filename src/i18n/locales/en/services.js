@@ -14,6 +14,7 @@ const dictionary = {
   'services.fileDesc': 'Submit administrative documents for the student community and track their verification status online.',
   'services.searchResults': 'Search Results',
   'services.allServices': 'All Services',
+  'services.openForm': 'Open form',
   'services.all': 'All',
   'services.other': 'Other',
   'services.noResultTitle': 'No results for "{q}"',

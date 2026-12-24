@@ -9,7 +9,8 @@ export const INLINE_CSS_1 = `
 
         .content-container { max-width: 900px; margin: 40px auto; padding: 0 20px 60px; }
         
-        .header-hero { text-align: center; margin-bottom: 50px; max-width: 600px; margin-left: auto; margin-right: auto; }
+        .hero-icon { width: 72px; height: 72px; background: #eff6ff; color: #2563eb; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; }
+        .header-hero { text-align: center; margin-bottom: 40px; max-width: 600px; margin-left: auto; margin-right: auto; }
         .header-hero h1 { margin: 0 0 12px; color: #0f172a; font-size: 2rem; }
         .header-hero p { color: #64748b; font-size: 1.1rem; line-height: 1.6; }
 
@@ -27,7 +28,7 @@ export const INLINE_CSS_1 = `
         .contact-card p { color: #64748b; line-height: 1.5; margin-bottom: 24px; flex-grow: 1; }
         
         .btn-contact:focus-visible, .back-link:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-        .btn-contact { max-width: 100%; overflow-wrap: anywhere; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 10px 24px; background: #0f172a; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: 0.2s; }
+        .btn-contact { max-width: 100%; overflow-wrap: anywhere; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 10px 12px; font-size: 0.85rem; background: #0f172a; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; transition: 0.2s; }
         .btn-contact:hover { background: #1e293b; }
 
         @media (max-width: 480px) {
@@ -35,4 +36,8 @@ export const INLINE_CSS_1 = `
           .header-hero p { font-size: 1rem; }
           .contact-card { padding: 24px; }
         }
+
+        .quick-links { margin-top: 40px; display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; color: #64748b; font-size: 0.95rem; }
+        .quick-links a { padding: 8px 16px; border-radius: 999px; background: #fff; border: 1px solid #e2e8f0; color: #1e40af; font-weight: 600; text-decoration: none; }
+        .quick-links a:hover { border-color: #2563eb; background: #eff6ff; }
       `;

@@ -13,7 +13,10 @@ export const CSS_STYLES = `
         padding: 20px;
         font-family: 'Inter', sans-serif;
         color: #1e293b;
+        position: relative;
+        overflow: hidden;
     }
+
 
     .login-card {
         background: #ffffff;
@@ -105,8 +108,8 @@ export const CSS_STYLES = `
 
     .card-footer { text-align: center; margin-top: 32px; padding-top: 24px; border-top: 1px solid #e2e8f0; }
     .card-footer p { color: #64748b; font-size: 0.9rem; margin-bottom: 8px; }
-    .footer-links { display: flex; justify-content: center; gap: 8px; align-items: center; }
-    .footer-links a { color: #2563eb; font-weight: 600; text-decoration: none; font-size: 0.9rem; }
+    .auth-links { display: flex; justify-content: center; gap: 8px; align-items: center; }
+    .auth-links a { color: #2563eb; font-weight: 600; text-decoration: none; font-size: 0.9rem; }
     .divider { color: #cbd5e0; }
     .copyright { margin-top: 20px; font-size: 0.75rem; color: #94a3b8; }
 

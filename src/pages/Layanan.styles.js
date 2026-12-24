@@ -102,7 +102,9 @@ export const CSS_STYLES = `
     
     .ly-card-text-wrapper { flex: 1; min-width: 0; }
     .ly-card-title { color: #0f172a; font-size: 1.15rem; font-weight: 700; margin: 0 0 6px 0; line-height: 1.3;}
-    .ly-card-desc { color: #64748b; font-size: 0.9rem; margin: 0; line-height: 1.5; }
+    .ly-card-desc { color: #64748b; font-size: 0.9rem; margin: 0; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .ly-card-hint { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; font-size: 0.78rem; font-weight: 600; color: #2563eb; }
+    .ly-card:not(.premium-card) { min-height: 124px; }
     .ly-card-arrow { color: #cbd5e1; font-weight: 800; font-size: 1.2rem; transition: 0.3s; padding-top: 10px;}
 
     /* --- EMPTY STATE --- */

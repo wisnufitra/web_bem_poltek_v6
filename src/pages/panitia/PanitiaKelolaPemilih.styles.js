@@ -179,9 +179,41 @@ export const cssStyles = `
     .manage-voters-wrapper .voter-list::-webkit-scrollbar { width: 6px; }
     .manage-voters-wrapper .voter-list::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
 
+    /* Anak flex/grid boleh menyusut dan teks panjang membungkus (tidak melebarkan halaman). */
+    .manage-voters-wrapper { min-width: 0; max-width: 100%; }
+    .manage-voters-wrapper .banner > span, .manage-voters-wrapper .banner-body { min-width: 0; overflow-wrap: anywhere; }
+    .manage-voters-wrapper .page-header > *, .manage-voters-wrapper .card-title-row > *, .manage-voters-wrapper .modal-head > * { min-width: 0; }
+    .manage-voters-wrapper .page-subtitle, .manage-voters-wrapper .modal-title, .manage-voters-wrapper .modal-message, .manage-voters-wrapper .dialog-note { overflow-wrap: anywhere; }
+    .manage-voters-wrapper .stat-label { font-size: 0.75rem; }
+    .manage-voters-wrapper .badge { font-size: 0.75rem; }
+    .manage-voters-wrapper .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .manage-voters-wrapper .prodi-list { grid-template-columns: minmax(0, 1fr); }
+    .manage-voters-wrapper .email-box { max-width: 100%; }
+
+    /* HP: bantalan tipis (admin-content sudah memberi jarak), isian 16px agar iOS tidak memperbesar, tab bisa digulir bila label panjang. */
+    @media (max-width: 640px) {
+        .manage-voters-wrapper { padding: 4px 0 16px; background-color: transparent; min-height: 0; }
+        .manage-voters-wrapper .page-title { font-size: clamp(1.15rem, 5.2vw, 1.35rem); line-height: 1.25; letter-spacing: 0; }
+        .manage-voters-wrapper .header-actions .btn { flex: 1 1 100%; }
+        .manage-voters-wrapper .card-header-sticky { padding: 14px; }
+        .manage-voters-wrapper .voter-list { padding: 6px 10px; }
+        .manage-voters-wrapper .voter-item { padding: 10px; }
+        .manage-voters-wrapper .form-input { font-size: 1rem; }
+        .manage-voters-wrapper .button-icon-close { width: 44px; height: 44px; }
+        .manage-voters-wrapper .modal-content { padding: 16px; }
+        .manage-voters-wrapper .modal-actions { flex-direction: column-reverse; }
+        .manage-voters-wrapper .modal-actions .btn { width: 100%; }
+        .manage-voters-wrapper .banner-actions .btn { flex: 1 1 100%; }
+        .manage-voters-wrapper .guard-container { padding: 32px 16px; margin: 16px auto; }
+    }
+
+    @media (max-width: 479px) {
+        .manage-voters-wrapper .summary-grid .stat-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    }
+
     @media (min-width: 480px) {
         .manage-voters-wrapper .filter-row-small { flex-direction: row; }
-        .manage-voters-wrapper .summary-grid { grid-template-columns: repeat(3, 1fr); }
+        .manage-voters-wrapper .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .manage-voters-wrapper .page-label { display: inline; }
     }
     @media (min-width: 768px) {
@@ -189,12 +221,12 @@ export const cssStyles = `
         .manage-voters-wrapper .page-title { font-size: 1.7rem; }
         .manage-voters-wrapper .card-header-sticky { padding: 20px; }
         .manage-voters-wrapper .voter-list { padding: 8px 20px; }
-        .manage-voters-wrapper .prodi-list { grid-template-columns: repeat(2, 1fr); }
+        .manage-voters-wrapper .prodi-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .manage-voters-wrapper .modal-content { padding: 28px; }
     }
     @media (min-width: 1024px) {
         .manage-voters-wrapper .page-header { flex-direction: row; justify-content: space-between; align-items: center; }
-        .manage-voters-wrapper .summary-grid { grid-template-columns: repeat(5, 1fr); }
+        .manage-voters-wrapper .summary-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         .manage-voters-wrapper .mobile-tabs { display: none; }
         .manage-voters-wrapper .main-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
         .manage-voters-wrapper .card.split-card.mobile-hidden { display: flex; }

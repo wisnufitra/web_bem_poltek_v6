@@ -28,6 +28,7 @@ const ts = (iso) => ({ __ts: iso });
     const db = ctx.firestore();
     await db.doc('repository/a').set(base('Karya Disetujui Lengkap', { status: 'approved', created_at: Timestamp.fromDate(new Date('2025-05-01')), updated_at: Timestamp.fromDate(new Date('2025-05-02')) }));
     await db.doc('repository/b').set(base('Karya Lama Tanpa UpdatedAt', { status: 'approved', created_at: Timestamp.fromDate(new Date('2024-03-01')) }));
+    await db.doc('repository/e').set(base('Karya Embargo Terkunci', { status: 'approved', visibilitas: 'Embargoed', file_view_url: 'https://drive.example/view', created_at: Timestamp.fromDate(new Date('2025-04-01')), updated_at: Timestamp.fromDate(new Date('2025-04-02')) }));
     await db.doc('repository/c').set(base('Karya Masih Pending', { status: 'pending', created_at: Timestamp.fromDate(new Date('2025-06-01')) }));
     await db.doc('repository_public/stale').set({ judul: 'Salinan Usang', status: 'approved', updated_at: Timestamp.now(), submission_id: 'SUB-STALE' });
   });
@@ -74,21 +75,34 @@ const ts = (iso) => ({ __ts: iso });
       const m = await readMirror();
       throw new Error('banner tak muncul; isi cermin=' + Object.keys(m).join(',') + '; konsol=' + consoleLog.filter((l) => !/Service Worker/.test(l)).slice(-3).join(' // '));
     });
-    if (!/2 karya ditampilkan/.test(banner) || !/1 salinan usang dihapus/.test(banner)) throw new Error('isi banner: ' + banner);
+    if (!/3 karya diperbarui/.test(banner) || !/1 salinan usang dihapus/.test(banner)) throw new Error('isi banner: ' + banner);
     return banner;
   });
-  await step('P3 DB: cermin berisi a & b (dengan updated_at), tanpa c & salinan usang, tanpa data pribadi', async () => {
+  await step('P3 DB: cermin berisi a, b, e (dengan updated_at), tanpa c & salinan usang, tanpa data pribadi; karya Embargo tanpa tautan berkas', async () => {
     const m = await readMirror();
     const ids = Object.keys(m).sort().join(',');
-    if (ids !== 'a,b') throw new Error('isi cermin: ' + ids);
+    if (ids !== 'a,b,e') throw new Error('isi cermin: ' + ids);
     if (!m.b.updated_at) throw new Error('b tanpa updated_at');
-    for (const id of ['a', 'b']) for (const f of ['email_kontak', 'no_wa', 'uploader_uid']) if (f in m[id]) throw new Error(`${id} membocorkan ${f}`);
+    if (m.e.visibilitas !== 'Embargoed' || 'file_url' in m.e || 'file_view_url' in m.e) throw new Error('karya Embargo membocorkan tautan berkas: ' + JSON.stringify(m.e));
+    for (const id of ['a', 'b', 'e']) for (const f of ['email_kontak', 'no_wa', 'uploader_uid']) if (f in m[id]) throw new Error(`${id} membocorkan ${f}`);
   });
   await step('P4 pengunjung kini melihat kedua karya, tidak melihat yang pending/usang', async () => {
     const t = await visit();
     for (const j of ['Karya Disetujui Lengkap', 'Karya Lama Tanpa UpdatedAt']) if (!t.includes(j)) throw new Error('tidak tampil: ' + j);
     if (/Karya Masih Pending|Salinan Usang/.test(t)) throw new Error('data yang tidak semestinya tampil');
-    if (!/\b2\s*Dokumen/.test(t)) throw new Error('statistik tidak menunjukkan 2 dokumen');
+    if (!/\b3\s*Dokumen/.test(t)) throw new Error('statistik tidak menunjukkan 3 dokumen');
+  });
+  await step('P4b halaman detail karya Embargo: ada keterangan terkunci, tanpa tombol unduh dan tanpa pratinjau', async () => {
+    const c2 = await browser.newContext({ serviceWorkers: 'block' });
+    const pg = await c2.newPage();
+    await pg.goto(BASE + '/publikasi/' + encodeURIComponent('SUB-KaryaE'));
+    await pg.waitForTimeout(4500);
+    const t = await pg.evaluate(() => document.body.innerText);
+    const iframes = await pg.locator('iframe').count();
+    await c2.close();
+    if (!/embargo/i.test(t)) throw new Error('keterangan embargo tidak tampil: ' + t.slice(0, 200));
+    if (/Unduh/i.test(t) && /Unduh Naskah|Download Full/i.test(t)) throw new Error('tombol unduh masih tampil');
+    if (iframes) throw new Error('pratinjau PDF masih tampil');
   });
   await step('P5 idempoten: membuka panel lagi tidak menulis ulang / tidak memunculkan banner', async () => {
     await admin.goto(BASE + '/admin/kelola-publikasi');

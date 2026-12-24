@@ -57,4 +57,15 @@ export const INLINE_CSS_1 = `
            .header-hero h1 { font-size: 1.75rem; }
            .step-card { padding: 20px; }
         }
+
+        .cta-card { margin-top: 8px; background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; border-radius: 20px; padding: 32px; text-align: center; }
+        .cta-card h2 { margin: 0 0 8px; font-size: 1.4rem; }
+        .cta-card p { margin: 0 auto 20px; color: #cbd5e1; max-width: 520px; line-height: 1.6; }
+        .cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+        .cta-primary, .cta-secondary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 22px; border-radius: 10px; font-weight: 700; text-decoration: none; box-sizing: border-box; }
+        .cta-primary { background: #fff; color: #0f172a; }
+        .cta-secondary { border: 1px solid rgba(255,255,255,0.4); color: #fff; }
+        .cta-primary:hover { background: #e2e8f0; }
+        .cta-secondary:hover { background: rgba(255,255,255,0.12); }
+        .cta-primary:focus-visible, .cta-secondary:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
       `;

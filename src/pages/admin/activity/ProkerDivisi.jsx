@@ -35,6 +35,9 @@ import InlineCss from '../../../components/common/InlineCss';
 import { INLINE_CSS_1, styles } from './ProkerDivisi.styles';
 import { Toast } from '../../../components/common/Toast';
 import { BudgetInput, BudgetRealizationSummary, ChatInterface, DispositionCard, DocumentItem, ExternalFeedbackAlert, NextStepGuide, RevisionHistoryWidget, ScheduleInput, StatusStepper, TimelineItem, formatRp } from './ProkerDivisi.parts';
+import { bolehMengajukan, isPimpinan } from '../../../utils/jabatan';
+import BannerHanyaLihat from '../../../components/common/BannerHanyaLihat';
+import { periodeAktifDari } from '../../../utils/periode';
 
 // --- UTILS ---
 const cleanPayload = (obj) => {
@@ -52,8 +55,10 @@ const ProkerDivisi = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
     const myOrgId = activeRole?.entity_id;
     const myDivision = activeRole?.division;
+    // Ketua/Wakil (pimpinan) melihat dan bisa bertindak atas program SEMUA divisi di organisasinya (audit ke bawah); peran lain hanya divisinya.
+    const lihatSemuaDivisi = isPimpinan(activeRole);
     const myOrgName = activeRole?.entity_name;
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const periodeAktif = periodeAktifDari(sysConfig);
     const [memberOptions, setMemberOptions] = useState([]);
 
     // State Data
@@ -227,8 +232,8 @@ const ProkerDivisi = () => {
         // sehingga halaman macet di spinner selamanya.
         if (!myOrgId || !myDivision) { setLoading(false); return; }
 
-        const qPrograms = query(collection(db, 'programs'), where('orgId', '==', myOrgId), where('periode', '==', periodeAktif), where('penanggungJawab', '==', myDivision));
-        const qProposals = query(collection(db, 'activity_proposals'), where('orgId', '==', myOrgId), where('divisionName', '==', myDivision), where('periode', '==', periodeAktif));
+        const qPrograms = query(collection(db, 'programs'), where('orgId', '==', myOrgId), where('periode', '==', periodeAktif), ...(lihatSemuaDivisi ? [] : [where('penanggungJawab', '==', myDivision)]));
+        const qProposals = query(collection(db, 'activity_proposals'), where('orgId', '==', myOrgId), ...(lihatSemuaDivisi ? [] : [where('divisionName', '==', myDivision)]), where('periode', '==', periodeAktif));
 
         // Dua listener dipasang sekali dan keduanya dilepas saat efek berakhir. Dulu listener proposal dibuat ulang di dalam
         // callback proposer program tanpa pernah dilepas (bocor, bacaan Firestore berlipat) dan efek dipasang ulang tiap modal dibuka.
@@ -263,9 +268,10 @@ const ProkerDivisi = () => {
             publish();
         }, onErr);
         return () => { unsubPrograms(); unsubProposals(); };
-    }, [myOrgId, myDivision, periodeAktif]);
+    }, [myOrgId, myDivision, periodeAktif, lihatSemuaDivisi]);
 
     const showToast = (msg, type = 'success') => setToast({ msg, type });
+    const bolehKirim = profil?.role_global === 'master' || bolehMengajukan(activeRole);
 
     const handleOpenModal = (program) => {
         const prop = activeProposals[program.id];
@@ -347,6 +353,7 @@ const ProkerDivisi = () => {
     };
 
     const submitProposal = async (isDraft) => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         if (!isDraft && sysConfig?.proposalLeadTime > 0) {
             const minDays = sysConfig.proposalLeadTime;
             const today = new Date();
@@ -454,7 +461,7 @@ const ProkerDivisi = () => {
         try {
             const validProgramId = selectedItem.programId || selectedItem.id;
             const proposalId = selectedItem.id && selectedItem.id.startsWith('act_') ? selectedItem.id : `act_${validProgramId}`;
-            const folder = [periodeAktif.replace('/','-'), myOrgName, myDivision, selectedItem.programName, "Pengajuan"];
+            const folder = [periodeAktif.replace('/','-'), myOrgName, (selectedItem?.penanggungJawab || selectedItem?.divisionName || myDivision), selectedItem.programName, "Pengajuan"];
             
             const processedDocs = await Promise.all(docList.map(async (docItem) => {
                 if (docItem.pendingFile) {
@@ -509,7 +516,7 @@ const ProkerDivisi = () => {
             // --- 5. EKSEKUSI SIMPAN PROPOSAL ---
             const rawPayload = {
                 id: proposalId, programId: validProgramId, rktId: selectedItem.rktId || null, 
-                orgId: myOrgId, orgName: myOrgName, divisionName: myDivision, periode: periodeAktif,
+                orgId: myOrgId, orgName: myOrgName, divisionName: (selectedItem?.penanggungJawab || selectedItem?.divisionName || myDivision), periode: periodeAktif,
                 activityName: selectedItem.programName,
                 
                 ...cleanDateData, // Masukkan data bersih ke proposal juga
@@ -540,7 +547,7 @@ const ProkerDivisi = () => {
             // PERBAIKAN (audit menyeluruh 2026-07-30): pengajuan proposal proker sebelumnya
             // tidak tercatat sama sekali di log aktivitas sistem (histori).
             if (!isDraft) {
-                logActivity(`Mengajukan proposal kegiatan "${selectedItem.programName}" (${myDivision}, ${myOrgName})`)
+                logActivity(`Mengajukan proposal kegiatan "${selectedItem.programName}" (${(selectedItem?.penanggungJawab || selectedItem?.divisionName || myDivision)}, ${myOrgName})`)
                     .catch(err => console.error("Gagal mencatat log aktivitas:", err));
             }
 
@@ -556,6 +563,7 @@ const ProkerDivisi = () => {
     };
 
     const submitLPJ = async () => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         // 1. Validasi Input Dasar
         if (!lpjForm.realizedBudget) return showToast("Isi Realisasi Anggaran!", "error");
         
@@ -568,7 +576,7 @@ const ProkerDivisi = () => {
             const proposalId = selectedItem.id;
             
             // Gunakan struktur folder yang rapi di Google Drive untuk LPJ
-            const folder = [periodeAktif.replace('/','-'), myOrgName, myDivision, selectedItem.programName, "LPJ_Final"];
+            const folder = [periodeAktif.replace('/','-'), myOrgName, (selectedItem?.penanggungJawab || selectedItem?.divisionName || myDivision), selectedItem.programName, "LPJ_Final"];
 
             // 2. Proses Upload Dokumen & Versioning
             const processedLpjDocs = await Promise.all(lpjDocList.map(async (docItem) => {
@@ -637,7 +645,7 @@ const ProkerDivisi = () => {
 
             // PERBAIKAN (audit menyeluruh 2026-07-30): pengiriman LPJ sebelumnya tidak tercatat
             // sama sekali di log aktivitas sistem (histori).
-            logActivity(`Mengirim LPJ kegiatan "${selectedItem.programName}" (${myDivision}, ${myOrgName})`)
+            logActivity(`Mengirim LPJ kegiatan "${selectedItem.programName}" (${(selectedItem?.penanggungJawab || selectedItem?.divisionName || myDivision)}, ${myOrgName})`)
                 .catch(err => console.error("Gagal mencatat log aktivitas:", err));
 
             showToast("Laporan berhasil dikirim!");
@@ -682,6 +690,7 @@ const ProkerDivisi = () => {
     };
 
     const submitScheduleOnly = async (isRescheduleMode = false) => {
+        if (!bolehKirim) return showToast("Jabatan Anda hanya dapat melihat. Pengajuan dilakukan oleh Ketua, Wakil, Sekretaris, Bendahara, atau Kepala Divisi.", "error");
         // --- 1. VALIDASI LOGIKA WAKTU (Anti Human-Error) ---
         if (formData.dateMode === 'SINGLE') {
             if (!formData.startDate) return showToast("Tanggal pelaksanaan wajib diisi!", "error");
@@ -803,6 +812,7 @@ const ProkerDivisi = () => {
     return (
         <div style={styles.container}>
             {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+            {!bolehKirim && <BannerHanyaLihat />}
             <datalist id="memberOptionsList">{memberOptions.map((m) => <option key={m.id} value={m.name} />)}</datalist>
             <InlineCss css={INLINE_CSS_1} />
 
@@ -810,7 +820,7 @@ const ProkerDivisi = () => {
                 <div style={styles.headerLeft}>
                     <div>
                         <div style={styles.breadcrumb}>Ruang Kerja Divisi • {periodeAktif}</div>
-                        <h1 style={styles.pageTitle}>Program Kerja <span style={{color: '#2563EB'}}>{myDivision}</span></h1>
+                        <h1 style={styles.pageTitle}>Program Kerja <span style={{color: '#2563EB'}}>{lihatSemuaDivisi ? 'Semua Divisi' : myDivision}</span></h1>
                         <div style={styles.orgBadge}>{myOrgName}</div>
                     </div>
                 </div>

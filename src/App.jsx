@@ -6,7 +6,10 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import ScrollToTop from "./components/ScrollToTop";
+import PelacakKunjungan from "./components/PelacakKunjungan";
+import PermintaanLokasi from "./components/PermintaanLokasi";
 import ErrorBoundary from "./components/ErrorBoundary";
+import RouteMeta from "./components/common/RouteMeta";
 import { I18nProvider } from "./i18n/I18nProvider";
 import LoadingSpinner from "./components/LoadingSpinner";
 import NotifyHost from "./components/common/NotifyHost";
@@ -19,6 +22,7 @@ import LacakStatus from './components/layanan-berkas/LacakStatus';
 import AdminBerkas from './components/layanan-berkas/AdminBerkas';
 import AdminKelolaForm from './pages/AdminKelolaForm';
 import Terms from './pages/Terms';
+import PrivacyPolicy from './pages/PrivacyPolicy';
 import AdminLayout, { useAdmin } from "./layouts/AdminLayout";
 
 import { listenForAuthChange } from "./utils/authSync";
@@ -75,6 +79,8 @@ const KaryaSaya = lazy(() => import('./pages/publikasi/KaryaSaya')); // New Pind
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 const AdminPengumuman = lazy(() => import('./pages/admin/AdminPengumuman'));
 const KelolaPublikasiInfo = lazy(() => import('./pages/admin/KelolaPublikasiInfo'));
+const AdminPublikasiAnalitik = lazy(() => import('./pages/admin/AdminPublikasiAnalitik'));
+const AdminMonitoring = lazy(() => import('./pages/admin/AdminMonitoring'));
 const UserManagement = lazy(() => import('./pages/admin/UserManagement'));
 const PublikasiHelpCenter = lazy(() => import('./pages/publikasi/PublikasiHelpCenter'));
 const PublikasiPanduan = lazy(() => import('./pages/publikasi/PublikasiPanduan'));
@@ -89,6 +95,7 @@ const PublicRisalahPage = lazy(() => import('./pages/PublicRisalahPage'));
 const PublicAsetPage = lazy(() => import('./pages/PublicAsetPage')); 
 
 const AdminOrganisasi = lazy(() => import('./pages/AdminOrganisasi'));
+const ProfilOrganisasiAdmin = lazy(() => import('./pages/admin/ProfilOrganisasiAdmin'));
 const DaftarOrganisasi = lazy(() => import('./pages/DaftarOrganisasi'));
 const ProfilOrganisasi = lazy(() => import('./pages/ProfilOrganisasi'));
 
@@ -223,6 +230,7 @@ const AppContent = () => {
 
   return (
     <main style={{ flex: 1, paddingTop: "65px" }}>
+      <RouteMeta />
       <ErrorBoundary resetKey={location.pathname}>
       <Suspense fallback={<LoadingSpinner />}>
         <Routes>
@@ -293,6 +301,7 @@ const AppContent = () => {
               <Route path="/admin/kelola-beranda" element={<KelolaBeranda />} />
               <Route path="/admin/manajemen-voting" element={<RequireRole roles={['master']}><AdminMasterVoting /></RequireRole>} />
               <Route path="/admin/organisasi" element={<RequireRole roles={['master']}><AdminOrganisasi /></RequireRole>} />
+              <Route path="/admin/profil-organisasi" element={<RequireRole roles={['master', 'admin']}><ProfilOrganisasiAdmin /></RequireRole>} />
               <Route path="/admin/berkas" element={<AdminBerkas />} />
               <Route path="/admin/kelola-form-berkas" element={<AdminKelolaForm />} />
               <Route path="/admin/anggaran" element={<AdminAnggaran />} />
@@ -302,6 +311,8 @@ const AppContent = () => {
               <Route path="/admin/kelola-penanggalan" element={<KelolaPenanggalan />} />
               <Route path="/admin/peminjaman-sc" element={<AdminPeminjamanSC />} />
               <Route path="kelola-publikasi" element={<RequireRole roles={['master']}><AdminPublikasi /></RequireRole>} />
+              <Route path="monitoring" element={<RequireRole roles={['master']}><AdminMonitoring /></RequireRole>} />
+              <Route path="analitik-publikasi" element={<RequireRole roles={['master']}><AdminPublikasiAnalitik /></RequireRole>} />
               <Route path="publikasi/submit" element={<PublikasiSubmit />} />
               <Route path="publikasi/riwayat" element={<KaryaSaya />} />
               <Route path="settings" element={<AdminSettings />} />
@@ -346,6 +357,7 @@ const AppContent = () => {
           
           <Route path="/auth/action" element={<AuthActionHandler />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/kebijakan-privasi" element={<PrivacyPolicy />} />
 
           {/* Rute Catch-All: HARUS selalu di posisi paling akhir */}
           <Route path="*" element={<NotFound />} />
@@ -373,6 +385,8 @@ const AppWrapper = () => {
       {!hideGlobalNavFooter && <Navbar />}
       
       <ScrollToTop /> 
+      <PelacakKunjungan />
+      <PermintaanLokasi />
       
       {/* Jangan beri padding top jika tidak pakai Navbar Global */}
       <div style={hideGlobalNavFooter ? {flex: 1} : {}}>

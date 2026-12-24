@@ -114,7 +114,7 @@ const Tentang = () => {
                     <section className="ttg-section fade-in-up text-center" style={{ animationDelay: '0.2s' }}>
                         <div className="statement-box">
                             <Sparkles className="statement-icon" size={28} color="#f59e0b" />
-                            <h2 className="statement-text">"{data.deskripsi}"</h2>
+                            <h2 className="statement-text">“{data.deskripsi}”</h2>
                         </div>
                     </section>
                 )}

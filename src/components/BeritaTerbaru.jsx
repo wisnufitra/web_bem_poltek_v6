@@ -9,6 +9,7 @@ import { reportSnapshotError } from '../utils/snapshotError';
 import { keyActivate } from '../hooks/useModalBehavior';
 import { useI18n } from '../i18n/I18nProvider';
 import { CSS_STYLES } from './BeritaTerbaru.styles';
+import { cardImage } from '../utils/beritaImages';
 
 const BeritaTerbaru = () => {
     const { t, formatDate } = useI18n();
@@ -105,7 +106,7 @@ const BeritaTerbaru = () => {
                         <div key={item.id} className="bt-card" role="link" tabIndex={0} onClick={buka} onKeyDown={keyActivate(buka)}>
                             <div className="bt-card-img-wrap">
                                 {item.gambarList && item.gambarList.length > 0 ? (
-                                    <img loading="lazy" decoding="async" src={item.gambarList[0]} alt={item.judul || t('home.newsImageAlt')} className="bt-card-img" />
+                                    <img loading="lazy" decoding="async" src={cardImage(item.gambarList[0])} alt={item.judul || t('home.newsImageAlt')} className="bt-card-img" />
                                 ) : (
                                     <div className="bt-card-placeholder"><Newspaper size={32}/></div>
                                 )}
@@ -116,7 +117,7 @@ const BeritaTerbaru = () => {
                             <div className="bt-card-body">
                                 <div className="bt-meta-wrap muted">
                                     <span className="bt-meta-text"><Calendar size={12}/> {formatTanggal(item)}</span>
-                                    <span className="bt-meta-text"><Eye size={12}/> {t('home.views', { n: item.views || 0 })}</span>
+                                    {item.views > 0 && <span className="bt-meta-text"><Eye size={12}/> {t('home.views', { n: item.views })}</span>}
                                 </div>
                                 <h3 className="bt-card-title line-clamp-2">{item.judul}</h3>
                                 <p className="bt-card-desc line-clamp-3">{stripHtmlTags(item.deskripsi)}</p>

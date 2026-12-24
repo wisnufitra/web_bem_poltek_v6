@@ -4,7 +4,7 @@
   "private": true,
   "description": "Uji rules Firestore & alur E-Voting end-to-end (terpisah dari dependensi aplikasi)",
   "scripts": {
-    "rules": "cross-env RULES_PATH=../firestore.rules firebase emulators:exec --only firestore --project demo-bem \"node rules/evoting.rules.test.js && node rules/tahap0.rules.test.js && node rules/tahap2.rules.test.js && node rules/tahap6.rules.test.js\"",
+    "rules": "cross-env RULES_PATH=../firestore.rules firebase emulators:exec --only firestore --project demo-bem \"node rules/evoting.rules.test.js && node rules/tahap0.rules.test.js && node rules/tahap2.rules.test.js && node rules/tahap6.rules.test.js && node rules/tahap7.rules.test.js && node rules/tahap8.rules.test.js\"",
     "e2e:emulators": "firebase emulators:start --only auth,firestore --project bem-poltek --config e2e/firebase.json",
     "e2e:serve": "cross-env FB_JSON=e2e/hosting_nohdr.json node e2e/serve.js",
     "e2e:seed": "node e2e/seed.js",
@@ -13,6 +13,7 @@
     "e2e:crawl": "node e2e/crawl.js",
     "e2e:shotdiff": "node e2e/shotdiff.js",
     "e2e:publikasi": "node e2e/publikasi.js",
+    "e2e:berkas": "node e2e/berkas.js",
     "e2e:tahap5": "node e2e/tahap5.js",
     "e2e:tahap6": "node e2e/tahap6.js",
     "e2e:tahap7": "node e2e/tahap7.js",

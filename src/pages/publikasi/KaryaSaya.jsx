@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { useAdmin } from '../../layouts/AdminLayout'; 
 import {
   BookOpen,
+  GraduationCap,
   Eye,
   Download,
   FileText,
@@ -34,6 +35,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { rich } from '../../utils/richText';
 import InlineCss from '../../components/common/InlineCss';
 import { styleSheet } from './KaryaSaya.styles';
+import ScholarClaimModal, { canClaimScholar } from '../../components/publikasi/ScholarClaim';
 
 // --- HELPER: DISMISS PERMANEN MODAL AUTO-CLAIM ---
 // Menyimpan ID dokumen yang sudah pernah ditawarkan ke user tapi diabaikan,
@@ -75,6 +77,7 @@ const KaryaSaya = () => {
   const [claiming, setClaiming] = useState(false);
 
   const [activeTab, setActiveTab] = useState('all'); 
+  const [scholarDoc, setScholarDoc] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
 
   // State Cetak Bukti/Sertifikat
@@ -98,6 +101,8 @@ const KaryaSaya = () => {
   const [showClaimModal, setShowClaimModal] = useState(false);
 
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const tahunDokumen = (v) => { const d = v?.toDate ? v.toDate() : (typeof v?.seconds === 'number' ? new Date(v.seconds * 1000) : new Date(v)); return isNaN(d) ? new Date().getFullYear() : d.getFullYear(); };
 
   const formatTanggalSafe = (dateData, formatType = 'short') => {
     // Jika data kosong atau masih null (bisa terjadi saat delay update serverTimestamp)
@@ -130,7 +135,12 @@ const KaryaSaya = () => {
         });
       }
       
-      // Format Pendek untuk List UI & LoA
+      // Tanggal lengkap tanpa jam (dokumen resmi: LoA & tanda terima)
+      if (formatType === 'long-date') {
+        return dateObj.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+      }
+
+      // Format Pendek untuk List UI
       return dateObj.toLocaleDateString('id-ID', { 
         day: 'numeric', month: 'short', year: 'numeric' 
       });
@@ -446,6 +456,7 @@ const KaryaSaya = () => {
                       </span>
 
                       <span className="doc-date">{t('karya.my.submitDate', { date: formatDate(docItem.created_at, { day: 'numeric', month: 'short', year: 'numeric' }) || '-' })}</span>
+                      {docItem.status === 'approved' && (docItem.approved_at || docItem.updated_at) && <span className="doc-date">{t('karya.my.approvedDate', { date: formatDate(docItem.approved_at || docItem.updated_at, { day: 'numeric', month: 'short', year: 'numeric' }) || '-' })}</span>}
 
                       {(docItem.status === 'approved' || docItem.views > 0) && (
                         <div className="metrics-counts">
@@ -490,7 +501,10 @@ const KaryaSaya = () => {
                       <div className="action-stack-approved">
                         <button onClick={() => handlePrint(docItem, 'certificate')} className="btn-action loa full"><Award size={16}/> {t('karya.my.downloadLoa')}</button>
                         <button onClick={() => handlePrint(docItem, 'receipt')} className="btn-action outline full"><Printer size={16}/> {t('karya.my.downloadReceipt')}</button>
-                        
+                        {canClaimScholar(docItem) && (
+                          <button onClick={() => setScholarDoc(docItem)} className="btn-action outline full"><GraduationCap size={16}/> {t('karya.my.scholarBtn')}</button>
+                        )}
+
                         <div className="action-row-split">
                             <Link to="/publikasi/kontak" className="btn-action outline split" title={t('karya.my.requestCorrection')} aria-label={t('karya.my.requestCorrection')}><Edit3 size={16}/></Link>
                             <Link to={`/publikasi/${encodeURIComponent(docItem.submission_id)}`} className="btn-action view split" title={t('karya.my.viewPublic')} aria-label={t('karya.my.viewPublicAria')}><ChevronRight size={18}/></Link>
@@ -596,7 +610,10 @@ const KaryaSaya = () => {
       {/* ============================================================== */}
       {/* ================== AREA KHUSUS PRINT ========================= */}
       {/* ============================================================== */}
+      {/* Modal Scholar HARUS di luar .print-only-area (display:none di layar) agar terlihat */}
+      {scholarDoc && <ScholarClaimModal doc={scholarDoc} onClose={() => setScholarDoc(null)} />}
       <div className="print-only-area">
+
         {printData && (
           <div className="print-container">
             
@@ -608,7 +625,7 @@ const KaryaSaya = () => {
                   <div className="kop-text">
                     <h1>BADAN EKSEKUTIF MAHASISWA</h1>
                     <h3>POLITEKNIK TEKNOLOGI NUKLIR INDONESIA</h3>
-                    <p>Sistem Repositori Ilmiah Digital (Open Access)</p>
+                    <p>Sistem Repositori Ilmiah Digital (Open Access)<br/>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
                   </div>
                 </div>
                 <div className="kop-garis"></div>
@@ -625,6 +642,7 @@ const KaryaSaya = () => {
                     <tbody>
                       <tr><td className="lbl">No. Submission</td><td className="val bold">{printData.submission_id}</td></tr>
                       <tr><td className="lbl">Judul Karya</td><td className="val">{printData.judul}</td></tr>
+                      {printData.prodi && <tr><td className="lbl">Program Studi</td><td className="val">{printData.prodi}</td></tr>}
                       <tr><td className="lbl">Kategori</td><td className="val">{printData.jenis_karya} - {printData.bidang}</td></tr>
                       <tr><td className="lbl">Penulis Utama</td><td className="val">{printData.penulis?.[0]?.nama || '-'} ({printData.penulis?.[0]?.nim || '-'})</td></tr>
                       <tr><td className="lbl">Tanggal Penyerahan</td><td className="val">
@@ -639,13 +657,15 @@ const KaryaSaya = () => {
                     <div className="qr-wrap">
                       <QRCodeSVG value={window.location.origin + "/publikasi/" + encodeURIComponent(printData.submission_id || '')} size={120} level="M" />
                       <span>Scan untuk Cek Status</span>
+                      <span className="verify-url">{window.location.host}/publikasi/{printData.submission_id}</span>
                     </div>
                     <div className="sign-wrap">
-                      <p>Sistem Otomatis Repositori<br/>{new Date().toLocaleDateString('id-ID', {day:'numeric', month:'long', year:'numeric'})}</p>
+                      <p>Sistem Otomatis Repositori<br/>{formatTanggalSafe(printData.created_at, 'long-date')}</p>
                       <div className="stamp-box receipt">SUBMITTED & RECORDED</div>
                       <p className="signer-name">BEM KM Poltek Nuklir</p>
                     </div>
                   </div>
+                <p className="doc-note">Dokumen ini adalah bukti penyerahan naskah, bukan surat penerimaan. Keaslian dapat diperiksa dengan memindai kode QR atau membuka alamat di samping.</p>
                 </div>
               </div>
             )}
@@ -660,7 +680,7 @@ const KaryaSaya = () => {
                   <div className="kop-text">
                     <h1>BADAN EKSEKUTIF MAHASISWA</h1>
                     <h3>POLITEKNIK TEKNOLOGI NUKLIR INDONESIA</h3>
-                    <p>Sistem Repositori Ilmiah Digital (Open Access)</p>
+                    <p>Sistem Repositori Ilmiah Digital (Open Access)<br/>Jl. Babarsari, Caturtunggal, Depok, Sleman, DIY 55281</p>
                   </div>
                 </div>
                 <div className="kop-garis"></div>
@@ -672,7 +692,7 @@ const KaryaSaya = () => {
                     SURAT KETERANGAN PUBLIKASI ILMIAH
                   </p>
                   <p style={{ marginTop: '10px', fontSize: '11pt' }}>
-                    Nomor: {String(printData.submission_id || '').replace('repo.bem/', 'BEM-PUB/2026/')}
+                    Nomor: {String(printData.submission_id || '').replace('repo.bem/', `BEM-PUB/${tahunDokumen(printData.approved_at || printData.updated_at)}/`)}
                   </p>
                 </div>
 
@@ -684,9 +704,11 @@ const KaryaSaya = () => {
                   <table className="doc-data-table">
                     <tbody>
                       <tr><td className="lbl">Judul Naskah</td><td className="val bold">{printData.judul}</td></tr>
-                      <tr><td className="lbl">Nama Penulis</td><td className="val">{printData.penulis?.map(p=>p.nama).join(', ')}</td></tr>
+                      <tr><td className="lbl">Nama Penulis</td><td className="val">{printData.penulis?.map(p => p.nim ? `${p.nama} (${p.nim})` : p.nama).join(', ')}</td></tr>
+                      {printData.prodi && <tr><td className="lbl">Program Studi</td><td className="val">{printData.prodi}</td></tr>}
                       <tr><td className="lbl">Jenis Publikasi</td><td className="val">{printData.jenis_karya}</td></tr>
                       <tr><td className="lbl">Bidang Ilmu</td><td className="val">{printData.bidang}</td></tr>
+                      <tr><td className="lbl">Tanggal Submit</td><td className="val">{formatTanggalSafe(printData.created_at, 'long-date')}</td></tr>
                     </tbody>
                   </table>
 
@@ -699,14 +721,15 @@ const KaryaSaya = () => {
                 </div>
 
                 {/* 4. FOOTER & TANDA TANGAN */}
-                <div className="doc-footer-grid" style={{ marginTop: '60px' }}>
+                <div className="doc-footer-grid" style={{ marginTop: '36px' }}>
                   <div className="qr-wrap">
                     <QRCodeSVG value={window.location.origin + "/publikasi/" + encodeURIComponent(printData.submission_id || '')} size={120} level="M" />
                     <span>Validasi Keaslian Dokumen</span>
+                    <span className="verify-url">{window.location.host}/publikasi/{printData.submission_id}</span>
                   </div>
                   <div className="sign-wrap">
-                    {/* Menggunakan TANGGAL APPROVE (updated_at) */}
-                    <p>Ditetapkan di Sleman<br/>Pada tanggal: {formatTanggalSafe(printData.updated_at, 'short')}</p>
+                    {/* TANGGAL PENGESAHAN asli (approved_at); karya lama tanpa field ini memakai updated_at */}
+                    <p>Ditetapkan di Sleman<br/>Pada tanggal: {formatTanggalSafe(printData.approved_at || printData.updated_at, 'long-date')}</p>
                     
                     {/* Stempel Hijau Khas LoA */}
                     <div className="stamp-box verified">
@@ -717,6 +740,7 @@ const KaryaSaya = () => {
                     <p className="signer-name"><strong>Admin Redaksi Repository</strong></p>
                   </div>
                 </div>
+                <p className="doc-note">Dokumen ini diterbitkan secara elektronik oleh sistem Repository BEM KM Poltek Nuklir dan sah tanpa tanda tangan basah. Keaslian dapat diperiksa dengan memindai kode QR atau membuka alamat tautan di bawahnya.</p>
 
               </div>
             )}

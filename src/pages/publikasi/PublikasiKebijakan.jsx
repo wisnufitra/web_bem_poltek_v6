@@ -95,6 +95,7 @@ const PublikasiKebijakan = () => {
                ))}
             </div>
          </div>
+         <p className="policy-foot">{t('publikasi.policyQuestion')} <Link to="/publikasi/kontak">{t('publikasi.policyQuestionLink')}</Link></p>
       </div>
 
       <InlineCss css={INLINE_CSS_1} />

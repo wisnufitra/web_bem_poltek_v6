@@ -274,4 +274,5 @@ export const cssStyles = `
         .drawer-profile { padding: 24px 16px; }
         .page-btns button { padding: 8px 12px; }
     }
+    .result-count { margin: 0 0 8px; color: #64748b; font-size: 0.85rem; }
 `;

@@ -39,12 +39,16 @@ import InlineCss from '../../../components/common/InlineCss';
 import { INLINE_CSS_1, INLINE_CSS_2, styles } from './VerifikasiInternal.styles';
 import { Toast } from '../../../components/common/Toast';
 import { ChatBubble, CommitteeInfo, DateSeparator, DispositionCard, DocumentViewer, ExternalFeedbackAlert, InternalFeedbackBoard, LpjAuditWidget, NextStepGuide, RevisionHistoryWidget, TimelineItem } from './VerifikasiInternal.parts';
+import { periodeAktifDari } from '../../../utils/periode';
+import { slotInternal, isPimpinan } from '../../../utils/jabatan';
+
+const KUNCI_DATA = { ketua: 'ketua', sekretaris: 'sekjen', bendahara: 'bendahara' };
 
 const VerifikasiInternal = () => {
     const { profil, sysConfig, activeRole } = useAdmin();
     const navigate = useNavigate();
-    const myAssignment = activeRole || {};
-    const periodeAktif = sysConfig?.activePeriod || "2025/2026";
+    const myAssignment = useMemo(() => activeRole || {}, [activeRole]);
+    const periodeAktif = periodeAktifDari(sysConfig);
     
     // --- STATE ---
     const [proposals, setProposals] = useState([]);
@@ -70,30 +74,17 @@ const VerifikasiInternal = () => {
     // --- METADATA ---
     const myOrgId = myAssignment.entity_id;
     const myOrgName = myAssignment.entity_name;
-    const myPosition = (myAssignment.position || '').toLowerCase();
-    const myDivision = (myAssignment.division || '').toLowerCase();
 
+    // Peran dari utils/jabatan.js: hanya pemegang posisi Ketua/Sekretaris/Bendahara organisasi (bukan anggota divisi Keuangan atau
+    // "Ketua Divisi"). Ketua/Wakil (pimpinan) boleh mengisi semua slot sekaligus untuk mempercepat keputusan. Kunci data tetap
+    // ketua/sekjen/bendahara agar dokumen lama tetap terbaca.
+    const slotSaya = useMemo(() => slotInternal(myAssignment), [myAssignment]);
+    const sayaPimpinan = useMemo(() => isPimpinan(myAssignment), [myAssignment]);
     const myInternalRole = useMemo(() => {
-        // Gabungkan position dan division agar pengecekan lebih akurat
-        const fullRoleInfo = (myPosition + " " + myDivision).toLowerCase();
-
-        // 1. Cek Ketua
-        if (fullRoleInfo.includes('ketua') || fullRoleInfo.includes('presiden') || fullRoleInfo.includes('inti')) {
-            return 'ketua';
-        }
-        
-        // 2. Cek Sekjen (Gunakan kata kunci yang ada di databasemu: 'sekretaris' atau 'jendral')
-        if (fullRoleInfo.includes('sekretaris') || fullRoleInfo.includes('sekjen') || fullRoleInfo.includes('jendral')) {
-            return 'sekjen';
-        }
-
-        // 3. Cek Bendahara / Keuangan
-        if (fullRoleInfo.includes('bendahara') || fullRoleInfo.includes('keuangan')) {
-            return 'bendahara';
-        }
-
-        return null; 
-    }, [myPosition, myDivision]);
+        if (sayaPimpinan) return 'ketua';
+        const [satu] = [...slotSaya];
+        return satu ? KUNCI_DATA[satu] : null;
+    }, [slotSaya, sayaPimpinan]);
     // Esc menutup modal detail (kecuali saat sedang menyimpan)
     useEffect(() => {
         if (!isModalOpen) return undefined;
@@ -173,15 +164,22 @@ const VerifikasiInternal = () => {
                 attachmentUrl = await uploadToGoogleDrive(revisionFile, folder);
             }
 
+            // Ketua/Wakil menyetujui = mengisi semua slot yang belum disetujui (atas nama bawahan, tercatat sebagai keputusan pimpinan);
+            // menolak = hanya slot Ketua. Peran lain hanya slotnya sendiri.
+            const olehPimpinan = sayaPimpinan;
+            const pimpinanCatatan = olehPimpinan ? `[Keputusan pimpinan: ${profil.namaTampilan || 'Ketua/Wakil'}] ` : '';
+            const catatanSimpan = pimpinanCatatan + reviewNote;
+            const kunciDitulis = olehPimpinan ? (decision === 'APPROVED' ? ['ketua', 'sekjen', 'bendahara'] : ['ketua']) : [myInternalRole];
+
             if (selectedItem.taskType === 'PROPOSAL') {
-                updates[`approvals.internal.${myInternalRole}.status`] = decision;
-                updates[`approvals.internal.${myInternalRole}.date`] = now;
-                updates[`approvals.internal.${myInternalRole}.note`] = reviewNote;
-                
-                const latestApprovals = { 
-                    ...selectedItem.approvals?.internal, 
-                    [myInternalRole]: { status: decision } 
-                };
+                const latestApprovals = { ...selectedItem.approvals?.internal };
+                kunciDitulis.forEach((k) => {
+                    updates[`approvals.internal.${k}.status`] = decision;
+                    updates[`approvals.internal.${k}.date`] = now;
+                    updates[`approvals.internal.${k}.note`] = catatanSimpan;
+                    if (olehPimpinan) updates[`approvals.internal.${k}.byPimpinan`] = profil.namaTampilan || true;
+                    latestApprovals[k] = { status: decision };
+                });
 
                 const rolesToCheck = ['ketua', 'sekjen', 'bendahara'];
                 const hasAnyRejection = rolesToCheck.some(r => latestApprovals[r]?.status === 'REJECTED');
@@ -202,16 +200,16 @@ const VerifikasiInternal = () => {
                 
                 // 1. Simpan keputusan individu ke dalam object 'reporting.approvals'
                 // Kita pakai struktur data baru di dalam reporting agar tidak menimpa approval proposal
-                updates[`reporting.approvals.${myInternalRole}.status`] = decision;
-                updates[`reporting.approvals.${myInternalRole}.date`] = now;
-                updates[`reporting.approvals.${myInternalRole}.note`] = reviewNote;
-
                 // 2. Ambil data approval LPJ saat ini untuk pengecekan
                 const currentLpjApprovals = selectedItem.reporting?.approvals || {};
-                const latestLpjApprovals = { 
-                    ...currentLpjApprovals, 
-                    [myInternalRole]: { status: decision } 
-                };
+                const latestLpjApprovals = { ...currentLpjApprovals };
+                kunciDitulis.forEach((k) => {
+                    updates[`reporting.approvals.${k}.status`] = decision;
+                    updates[`reporting.approvals.${k}.date`] = now;
+                    updates[`reporting.approvals.${k}.note`] = catatanSimpan;
+                    if (olehPimpinan) updates[`reporting.approvals.${k}.byPimpinan`] = profil.namaTampilan || true;
+                    latestLpjApprovals[k] = { status: decision };
+                });
 
                 const rolesToCheck = ['ketua', 'sekjen', 'bendahara'];
                 const hasAnyRejection = rolesToCheck.some(r => latestLpjApprovals[r]?.status === 'REJECTED');
@@ -348,7 +346,7 @@ const VerifikasiInternal = () => {
                     <p style={styles.subtitle}>Portal Persetujuan Pengurus Inti • <strong>{myOrgName}</strong></p>
                 </div>
                 <div style={styles.roleBadge}>
-                    <ShieldCheck size={18}/> <span>{myInternalRole?.toUpperCase() || 'OBSERVER'}</span>
+                    <ShieldCheck size={18}/> <span>{sayaPimpinan ? 'PIMPINAN' : (myInternalRole?.toUpperCase() || 'OBSERVER')}</span>
                 </div>
             </header>
 
@@ -583,7 +581,7 @@ const VerifikasiInternal = () => {
                                                             </button>
                                                         </div>
                                                         <div style={{fontSize:'0.75rem', color:'#64748B', marginTop:16, textAlign:'center', borderTop:'1px solid #F1F5F9', paddingTop:12}}>
-                                                            Anda bertindak sebagai: <strong>{myInternalRole?.toUpperCase()}</strong>
+                                                            Anda bertindak sebagai: <strong>{sayaPimpinan ? 'PIMPINAN' : myInternalRole?.toUpperCase()}</strong>{sayaPimpinan && <span style={{display:'block', fontWeight:400, marginTop:4}}>Menyetujui di sini mengisi semua peran (Ketua, Sekretaris, Bendahara) sekaligus dan tercatat sebagai keputusan pimpinan. Menolak mengembalikan ke revisi.</span>}
                                                         </div>
                                                     </>
                                                 )}

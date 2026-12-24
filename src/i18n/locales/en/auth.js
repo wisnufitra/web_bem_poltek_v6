@@ -144,7 +144,7 @@ const dictionary = {
   'auth.reg.notesLabel': 'Organisation Role Notes',
   'auth.reg.optional': 'Optional',
   'auth.reg.notesPlaceholder': 'A BEM/HIMA/UKM officer? Write your position so the admin can verify it (example: Head of Communications, BEM 2025)',
-  'auth.reg.terms': 'I agree to the system [[terms]]Terms & Conditions[[/terms]].',
+  'auth.reg.terms': 'I agree to the system [[terms]]Terms & Conditions[[/terms]] and [[privacy]]Privacy Policy[[/privacy]].',
   'auth.reg.submit': 'Create My Account',
   'auth.reg.creating': 'Creating account…',
   'auth.reg.submitNote': 'After you register, we send a verification link to your email. Registrations that are not verified are cleaned up periodically (after about {days} days).',
@@ -234,6 +234,12 @@ const dictionary = {
   'auth.act.toLogin': 'Go to the login page',
   'auth.act.requestNew': 'Request a new link',
   'auth.act.backToRegister': 'Back to registration',
+  'auth.login.scene.vote.title': 'E-Voting',
+  'auth.login.scene.vote.desc': 'Secure and transparent elections',
+  'auth.login.scene.karya.title': 'Works Repository',
+  'auth.login.scene.karya.desc': 'Open student scholarly works',
+  'auth.login.scene.layanan.title': 'Student Services',
+  'auth.login.scene.layanan.desc': 'Files and letters, online',
 };
 
 export default dictionary;

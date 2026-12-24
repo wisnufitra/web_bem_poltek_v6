@@ -29,9 +29,11 @@ import {
 import { useI18n } from '../i18n/I18nProvider';
 import { msg, fromAuthError, waitSeconds, renderMsg } from '../utils/authMessages';
 import { rich } from '../utils/richText';
+import { PRODI_RESMI, canonicalProdiName } from '../utils/prodi';
+import LoginScene from '../components/auth/LoginScene';
 
 const DRAFT_KEY = 'bem:registerDraft';
-const PRODI_SUGGESTIONS = ['Teknokimia Nuklir', 'Elektronika Instrumentasi', 'Elektro Mekanika'];
+const PRODI_SUGGESTIONS = PRODI_RESMI;
 // Penanda "akun tanpa email" untuk layar "Anda sudah masuk" (teksnya diterjemahkan saat render)
 const NO_EMAIL = '(no-email)';
 
@@ -263,7 +265,7 @@ const Register = () => {
         }
 
         const clean = {
-            nama: cleanName(nama), nim: cleanNim(nim), prodi: cleanName(prodi), email: normalizeEmail(email), catatan: catatan.trim().slice(0, 500),
+            nama: cleanName(nama), nim: cleanNim(nim), prodi: canonicalProdiName(cleanName(prodi)), email: normalizeEmail(email), catatan: catatan.trim().slice(0, 500),
         };
         // Rem ringan per browser (salah-klik, spam ringan). Perlindungan sebenarnya ada di sisi server (batas Firebase per IP).
         const regQuota = registrationQuota();
@@ -310,7 +312,8 @@ const Register = () => {
 
     if (reg) {
         return (
-            <div className="register-page">
+            <div className="register-page has-scene">
+                <LoginScene />
                 <div className="register-card">
                     <div className="card-header"><img src={LogoBEM} alt={t('auth.logoAlt')} className="logo" /></div>
                     <RegisterVerifyPanel user={reg.user} email={reg.email} initialSend={reg.sent} recovered={reg.recovered} onNavigate={navigate}
@@ -322,7 +325,8 @@ const Register = () => {
 
     if (signedInAs) {
         return (
-            <div className="register-page">
+            <div className="register-page has-scene">
+                <LoginScene />
                 <div className="register-card" data-testid="register-signed-in">
                     <div className="card-header">
                         <img src={LogoBEM} alt={t('auth.logoAlt')} className="logo" />
@@ -343,7 +347,8 @@ const Register = () => {
     const passwordsMatch = confirmPassword.length > 0 && confirmPassword === password;
 
     return (
-        <div className="register-page">
+        <div className="register-page has-scene">
+                <LoginScene />
             <div className="register-card">
                 <div className="card-header">
                     <img src={LogoBEM} alt={t('auth.logoAlt')} className="logo" />
@@ -496,7 +501,7 @@ const Register = () => {
                                 onChange={(e) => { setTermsAccepted(e.target.checked); setTouched((prev) => ({ ...prev, terms: true })); setFieldErrors((fe) => { const n = { ...fe }; if (e.target.checked) delete n.terms; return n; }); }}
                                 aria-invalid={!!err('terms')} />
                             <span className="checkmark">{termsAccepted && <CheckCircle2 size={14} color="white" strokeWidth={3} />}</span>
-                            <span className="terms-text">{rich(t('auth.reg.terms'), { terms: <Link to="/terms" /> })}</span>
+                            <span className="terms-text">{rich(t('auth.reg.terms'), { terms: <Link to="/terms" />, privacy: <Link to="/kebijakan-privasi" /> })}</span>
                         </label>
                         {err('terms') && <div className="field-error" role="alert"><AlertCircle size={13} /> {t(err('terms'))}</div>}
                     </div>
