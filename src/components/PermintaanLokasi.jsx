@@ -37,9 +37,11 @@ const PermintaanLokasi = () => {
   const layak = !ABAIKAN.has(bagian);
 
   // Setiap halaman dimuat: periksa status izin lokasi peramban.
-  //  - sudah diizinkan -> hitungan wilayah dikirim diam-diam (tanpa pop-up/kartu)
-  //  - belum ditanya   -> tampilkan kartu (kecuali ditolak kurang dari 7 hari lalu)
-  //  - diblokir peramban -> tidak mengganggu lagi
+  // Persetujuan untuk STATISTIK hanya sah bila pengunjung menekan "Boleh" di kartu ini (disimpan 'ya'). Izin peramban saja
+  // (mis. diberikan untuk fitur lain seperti e-voting) TIDAK dipakai untuk mengirim hitungan.
+  //  - izin ada + sudah setuju di kartu -> hitungan wilayah dikirim diam-diam (tanpa pop-up)
+  //  - belum setuju di kartu            -> tampilkan kartu (kecuali ditolak kurang dari 7 hari lalu)
+  //  - diblokir peramban                -> tidak mengganggu lagi
   useEffect(() => {
     if (!layak || !('geolocation' in navigator)) return undefined;
     let timer; let status = null; let batal = false;
@@ -49,11 +51,11 @@ const PermintaanLokasi = () => {
       if (batal) return;
       status = p;
       const periksa = () => {
-        if (p.state === 'granted') { simpan('ya'); setTampil(false); kirim(); }
-        else if (p.state === 'prompt') tampilkanBila();
+        if (p.state === 'denied') return;
+        if (baca() === 'ya') { if (p.state === 'granted') kirim(); } else tampilkanBila();
       };
       periksa();
-      p.onchange = () => { if (p.state === 'granted') { setTampil(false); simpan('ya'); kirim(); } };
+      p.onchange = () => { if (p.state === 'granted' && baca() === 'ya') kirim(); };
     }).catch(() => { if (!baca()) tampilkanBila(); });
     return () => { batal = true; clearTimeout(timer); if (status) status.onchange = null; };
   }, [layak]); // eslint-disable-line react-hooks/exhaustive-deps

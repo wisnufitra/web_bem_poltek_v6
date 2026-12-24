@@ -71,7 +71,14 @@ const mkdir = (p) => fs.mkdirSync(p, { recursive: true });
 (async () => {
   if (!fs.existsSync(OUT)) throw new Error(`Folder keluaran ${OUT} tidak ada: jalankan "vite build" dulu.`);
   const all = (await fetchDocs()).filter(L.hasPdf);
-  const scholarly = all.filter((d) => L.isScholarly(d, { includePopuler: !!args['termasuk-populer'] }));
+  // Dua submission_id yang menghasilkan slug sama akan saling menimpa halaman/PDF: ambil yang pertama, lewati sisanya, dan beri peringatan.
+  const slugTerpakai = new Set();
+  const scholarly = all.filter((d) => L.isScholarly(d, { includePopuler: !!args['termasuk-populer'] })).filter((d) => {
+    const s = L.slugFor(d.submission_id);
+    if (!s) { console.warn(`PERINGATAN: karya tanpa submission_id yang valid dilewati (${d.id || '?'})`); return false; }
+    if (slugTerpakai.has(s)) { console.warn(`PERINGATAN: slug bentrok "${s}" (${d.id || d.submission_id}) dilewati; periksa submission_id karya ini`); return false; }
+    slugTerpakai.add(s); return true;
+  });
   console.log(`Karya terbuka: ${all.length}; diajukan ke Scholar: ${scholarly.length}${args['termasuk-populer'] ? '' : ' ("Karya Ilmiah Populer" dikecualikan)'}`);
 
   // 1) PDF
