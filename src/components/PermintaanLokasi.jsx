@@ -9,7 +9,9 @@ import { catatHit } from '../utils/hitHarian';
 import { wilayahTerdekat } from '../utils/wilayahIndonesia';
 import InlineCss from './common/InlineCss';
 
-const KUNCI = 'lokasi_pilihan_v1';
+// v2: nilai 'ya' dari v1 bisa tertulis otomatis (tanpa menekan "Boleh"), jadi TIDAK dipakai lagi dan dihapus.
+const KUNCI = 'lokasi_pilihan_v2';
+try { localStorage.removeItem('lokasi_pilihan_v1'); } catch { /* abaikan */ }
 const ABAIKAN = new Set(['admin', 'login', 'register', 'lupa-password', 'panitia', 'bilik-suara', 'evoting', 'kebijakan-privasi']);
 const baca = () => { try { return localStorage.getItem(KUNCI); } catch { return 'tidak'; } };
 const ditolakBaru = () => { const v = baca() || ''; const t = v.startsWith('tidak:') ? Number(v.slice(6)) : 0; return Date.now() - t < 7 * 24 * 3600 * 1000; };
