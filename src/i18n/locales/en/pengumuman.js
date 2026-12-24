@@ -33,6 +33,21 @@ const dictionary = {
   'pengumuman.bell.header': 'Announcements',
   'pengumuman.bell.empty': 'No announcements yet.',
   'pengumuman.bell.seeAll': 'See All Announcements',
+  'pengumuman.stat.total': 'Active announcements',
+  'pengumuman.stat.unread': 'Unread',
+  'pengumuman.stat.important': 'Important & warnings',
+  'pengumuman.featured': 'Featured',
+  'pengumuman.new': 'New',
+  'pengumuman.unreadOnly': 'Unread',
+  'pengumuman.markAllRead': 'Mark all as read',
+  'pengumuman.group.week': 'This week',
+  'pengumuman.group.month': 'Last 30 days',
+  'pengumuman.group.older': 'Older',
+  'pengumuman.validUntil': 'Valid until {date}',
+  'pengumuman.rel.today': 'Today',
+  'pengumuman.rel.yesterday': 'Yesterday',
+  'pengumuman.rel.days': '{n} days ago',
+  'pengumuman.showing': 'Showing {n} announcements',
 };
 
 export default dictionary;

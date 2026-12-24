@@ -1,5 +1,5 @@
 // src/pages/admin/AdminPengumuman.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db, auth } from '../../firebase/firebaseConfig';
 import {
@@ -16,7 +16,7 @@ import {
 import {
     Megaphone, Plus, X, Save, Trash2, Pencil, Eye, EyeOff, Loader2,
     ShieldAlert, ArrowLeft, Link as LinkIcon, Info, Users, Globe, GraduationCap, ShieldCheck,
-    AlertTriangle, Clock
+    AlertTriangle, Clock, Search, FileText, CheckCircle2, FilePenLine, Wand2, CalendarDays, User
 } from 'lucide-react';
 import { Toast, useToast } from '../../components/common/Toast';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
@@ -51,6 +51,38 @@ const TARGET_OPTIONS = [
 const normalizeTargetType = (t) => (t === 'semua' ? 'mahasiswa' : t);
 
 const MAX_ISI = 5000;
+const MAX_JUDUL = 300;
+
+// Template cepat: mengisi judul/isi/kategori/tautan (dan target untuk Master). Teks bertanda [..] harus dilengkapi pengirim.
+const SITE = 'https://bem-poltek.web.app';
+const TEMPLATES = [
+    { id: 'verif', nama: 'Verifikasi email & lengkapi profil', kategori: 'penting', target: 'mahasiswa', tautan: `${SITE}/login`,
+      judul: 'Sudah Verifikasi Email dan Lengkapi Profil?',
+      isi: 'Pastikan email akun Anda sudah terverifikasi dan profil (program studi, NIM, foto) sudah lengkap agar seluruh layanan website BEM bisa dipakai.\n\nBelum menerima email verifikasi? Cek folder Spam, atau hubungi admin BEM di bempolteknuklir@gmail.com dengan menyebutkan NIM Anda.' },
+    { id: 'repo', nama: 'Repositori karya ilmiah', kategori: 'info', target: 'mahasiswa', tautan: `${SITE}/publikasi`,
+      judul: 'Punya Karya Ilmiah? Publikasikan di Repositori BEM',
+      isi: 'Unggah karya ilmiah Anda lewat Repositori BEM. Setelah disetujui, Anda mendapat surat LoA dan tanda terima, dan karya yang terbuka dapat ditemukan di Google Scholar.\n\nPanduan lengkapnya ada di menu Publikasi.' },
+    { id: 'layanan', nama: 'Layanan berkas & surat', kategori: 'info', target: 'mahasiswa', tautan: `${SITE}/layanan`,
+      judul: 'Ajukan Berkas dan Surat Lewat Website',
+      isi: 'Pengajuan berkas dan surat kini bisa dilakukan lewat menu Layanan, lengkap dengan pelacakan status pengajuannya. Buka menu Layanan untuk mulai.' },
+    { id: 'pinjam', nama: 'Peminjaman Sekretariat', kategori: 'info', target: 'mahasiswa', tautan: '',
+      judul: 'Meminjam Ruang atau Aset Sekretariat',
+      isi: 'Butuh ruang atau perlengkapan untuk kegiatan? Ajukan peminjaman Sekretariat melalui website BEM. Jadwal dan status peminjaman bisa dilihat langsung.\n\n[Tambahkan syarat atau jam layanan di sini.]' },
+    { id: 'en', nama: 'Versi bahasa Inggris', kategori: 'sukses', target: 'umum', tautan: '',
+      judul: 'Website BEM Kini Tersedia dalam Bahasa Inggris',
+      isi: 'Website BEM Poltek Nuklir kini bisa dibuka dalam Bahasa Indonesia dan English. Ganti bahasa lewat tombol bahasa di bagian atas halaman.' },
+    { id: 'org', nama: 'Direktori organisasi', kategori: 'info', target: 'umum', tautan: '',
+      judul: 'Kenali Organisasi dan UKM di Kampus',
+      isi: 'Lihat profil, struktur, dan pengurus organisasi kemahasiswaan di Poltek Nuklir lewat direktori organisasi di website BEM. Tertarik bergabung? Hubungi organisasinya langsung.' },
+    { id: 'pengurus', nama: 'Pengingat untuk pengurus', kategori: 'penting', target: 'pengurus', tautan: '',
+      judul: 'Pengingat: Lengkapi Data Organisasi dan Pengajuan',
+      isi: 'Para pengurus, mohon periksa profil organisasi masing-masing dan pastikan program kerja serta pengajuan RKT sudah sesuai tahap.\n\nKendala? Hubungi Master/Admin BEM.' },
+    { id: 'tahunbaru', nama: 'Ucapan tahun baru', kategori: 'sukses', target: 'umum', tautan: '',
+      judul: 'Selamat Menyambut Tahun Baru 2027',
+      isi: 'Terima kasih atas dukungan seluruh sivitas Politeknik Teknologi Nuklir Indonesia sepanjang 2026. Mari bersama membangun KM Poltek Nuklir yang lebih baik di 2027.' },
+];
+
+const TARGET_ICON = { umum: Globe, mahasiswa: GraduationCap, semua: GraduationCap, pengurus: ShieldCheck, organisasi: Users };
 
 // Helper: Firestore Timestamp -> string "yyyy-mm-dd" untuk <input type="date">
 const timestampToDateInput = (ts) => {
@@ -159,9 +191,43 @@ const AdminPengumuman = () => {
     const [editTarget, setEditTarget] = useState({ type: '', orgIds: [] });
     const [updating, setUpdating] = useState(false);
     const [confirmProps, setConfirmProps] = useState({ show: false });
+    const [cari, setCari] = useState('');
+    const [statusFilter, setStatusFilter] = useState('semua');
+    const [kategoriFilter, setKategoriFilter] = useState('semua');
     const { toast, showToast, clearToast } = useToast();
     const showError = (message) => showToast(message, 'error');
     const showSuccess = (message) => showToast(message, 'success');
+
+    const ringkasan = useMemo(() => {
+        const now = Date.now();
+        const r = { total: pengumumanList.length, aktif: 0, draft: 0, kedaluwarsa: 0 };
+        pengumumanList.forEach((i) => {
+            if (!i.isPublished) r.draft += 1;
+            else if (isPengumumanKedaluwarsa(i, now)) r.kedaluwarsa += 1;
+            else r.aktif += 1;
+        });
+        return r;
+    }, [pengumumanList]);
+
+    const daftarTampil = useMemo(() => {
+        const term = cari.trim().toLowerCase();
+        const now = Date.now();
+        return pengumumanList.filter((i) => {
+            const exp = isPengumumanKedaluwarsa(i, now);
+            if (statusFilter === 'aktif' && !(i.isPublished && !exp)) return false;
+            if (statusFilter === 'draft' && i.isPublished) return false;
+            if (statusFilter === 'kedaluwarsa' && !(i.isPublished && exp)) return false;
+            if (kategoriFilter !== 'semua' && (i.kategori || 'info') !== kategoriFilter) return false;
+            return !term || (i.judul || '').toLowerCase().includes(term) || (i.isi || '').toLowerCase().includes(term);
+        });
+    }, [pengumumanList, cari, statusFilter, kategoriFilter]);
+
+    const terapkanTemplate = (id) => {
+        const tpl = TEMPLATES.find((x) => x.id === id);
+        if (!tpl) return;
+        setJudul(tpl.judul); setIsi(tpl.isi); setKategori(tpl.kategori); setTautan(tpl.tautan);
+        if (isMaster) { setTargetType(tpl.target); setTargetOrgIds([]); }
+    };
 
     // --- Ambil daftar organisasi (hanya diperlukan untuk Master) ---
     useEffect(() => {
@@ -491,10 +557,19 @@ const AdminPengumuman = () => {
             />
             {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
 
-            <header className="ap-header">
-                <div>
-                    <h1 className="ap-title">Kelola Pengumuman</h1>
-                    <p className="ap-subtitle">Buat, edit, dan publikasikan pengumuman untuk publik, mahasiswa, pengurus, atau organisasi tertentu.</p>
+            <header className="ap-hero">
+                <div className="ap-hero-text">
+                    <span className="ap-hero-icon"><Megaphone size={26} /></span>
+                    <div>
+                        <h1 className="ap-title">Kelola Pengumuman</h1>
+                        <p className="ap-subtitle">Buat, edit, dan publikasikan pengumuman untuk publik, mahasiswa, pengurus, atau organisasi tertentu.</p>
+                    </div>
+                </div>
+                <div className="ap-stats">
+                    <div className="ap-stat"><FileText size={18} /><strong>{ringkasan.total}</strong><span>Total</span></div>
+                    <div className="ap-stat green"><CheckCircle2 size={18} /><strong>{ringkasan.aktif}</strong><span>Aktif</span></div>
+                    <div className="ap-stat slate"><FilePenLine size={18} /><strong>{ringkasan.draft}</strong><span>Draft</span></div>
+                    <div className="ap-stat amber"><Clock size={18} /><strong>{ringkasan.kedaluwarsa}</strong><span>Kedaluwarsa</span></div>
                 </div>
             </header>
 
@@ -506,13 +581,23 @@ const AdminPengumuman = () => {
                 {isFormVisible && (
                     // Tombol di bawah bertipe "button": menekan Enter di kolom isian tidak boleh menerbitkan pengumuman diam-diam.
                     <form onSubmit={(e) => e.preventDefault()} className="ap-form-grid" noValidate>
+                        <div className="ap-form-group ap-template-box">
+                            <label className="ap-label" htmlFor="ap-template"><Wand2 size={14} className="ap-icon-inline" /> Mulai dari template (opsional):</label>
+                            <select id="ap-template" className="ap-input" value="" onChange={(e) => terapkanTemplate(e.target.value)}>
+                                <option value="">Pilih template untuk mengisi otomatis...</option>
+                                {TEMPLATES.map((x) => <option key={x.id} value={x.id}>{x.nama}</option>)}
+                            </select>
+                            <small className="ap-muted">Isi, kategori, dan target terisi otomatis dan masih bisa Anda ubah. Lengkapi teks yang bertanda [ ... ].</small>
+                        </div>
                         <div className="ap-form-group">
                             <label className="ap-label" htmlFor="ap-judul">Judul Pengumuman:</label>
-                            <input id="ap-judul" maxLength={300} type="text" placeholder="e.g., Pendaftaran Beasiswa Dibuka" value={judul} onChange={(e) => setJudul(e.target.value)} className="ap-input" />
+                            <input id="ap-judul" maxLength={MAX_JUDUL} type="text" placeholder="e.g., Pendaftaran Beasiswa Dibuka" value={judul} onChange={(e) => setJudul(e.target.value)} className="ap-input" />
+                            <small className="ap-counter">{judul.length}/{MAX_JUDUL}</small>
                         </div>
                         <div className="ap-form-group">
                             <label className="ap-label" htmlFor="ap-isi">Isi Pengumuman:</label>
-                            <textarea id="ap-isi" className="ap-input" rows="4" maxLength={MAX_ISI} value={isi} onChange={(e) => setIsi(e.target.value)} placeholder="Tuliskan detail pengumuman di sini..." />
+                            <textarea id="ap-isi" className="ap-input" rows="5" maxLength={MAX_ISI} value={isi} onChange={(e) => setIsi(e.target.value)} placeholder="Tuliskan detail pengumuman di sini..." />
+                            <small className="ap-counter">{isi.length}/{MAX_ISI}</small>
                         </div>
                         <div className="ap-form-flex">
                             <div className="ap-form-group">
@@ -559,6 +644,22 @@ const AdminPengumuman = () => {
                             </div>
                         )}
 
+                        {(judul || isi) && (() => {
+                            const kp = getKategoriInfo(kategori);
+                            const tl = isMaster ? (TARGET_OPTIONS.find((o) => o.value === targetType)?.label || 'Target belum dipilih') : (activeRole?.entity_name || 'Organisasi Anda');
+                            return (
+                                <div className="ap-preview" aria-label="Pratinjau pengumuman">
+                                    <span className="ap-preview-label">Pratinjau tampilan</span>
+                                    <div className="ap-preview-card" style={{ '--acc': kp.text }}>
+                                        <span className="ap-kategori-badge" style={{ backgroundColor: kp.bg, color: kp.text }}>{kp.label}</span>
+                                        <h4>{judul || 'Judul pengumuman'}</h4>
+                                        <p>{(isi || 'Isi pengumuman').slice(0, 220)}{isi.length > 220 ? '...' : ''}</p>
+                                        <div className="ap-preview-meta"><span><CalendarDays size={12} /> Hari ini</span><span className="ap-chip">{tl}</span></div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
                         <small className="ap-muted">Draft hanya terlihat oleh Anda dan Master. Pengumuman baru tampil ke audiensnya setelah diterbitkan.</small>
 
                         <div className="ap-form-actions">
@@ -575,37 +676,54 @@ const AdminPengumuman = () => {
 
             <div className="ap-card">
                 <div className="ap-list-header">
-                    <h2 className="ap-card-title">Daftar Pengumuman</h2>
+                    <h2 className="ap-card-title">Daftar Pengumuman <span className="ap-count">{daftarTampil.length}</span></h2>
                 </div>
+                {pengumumanList.length > 0 && (
+                    <div className="ap-filterbar">
+                        <div className="ap-search">
+                            <Search size={16} aria-hidden="true" />
+                            <input type="search" aria-label="Cari pengumuman" placeholder="Cari judul atau isi..." maxLength={200} value={cari} onChange={(e) => setCari(e.target.value)} />
+                        </div>
+                        <div className="ap-chips" role="group" aria-label="Filter status">
+                            {[['semua', 'Semua', ringkasan.total], ['aktif', 'Aktif', ringkasan.aktif], ['draft', 'Draft', ringkasan.draft], ['kedaluwarsa', 'Kedaluwarsa', ringkasan.kedaluwarsa]].map(([k, n, c]) => (
+                                <button key={k} type="button" aria-pressed={statusFilter === k} className={`ap-chip-btn ${statusFilter === k ? 'on' : ''}`} onClick={() => setStatusFilter(k)}>{n} <b>{c}</b></button>
+                            ))}
+                        </div>
+                        <select aria-label="Filter kategori" className="ap-input ap-select-sm" value={kategoriFilter} onChange={(e) => setKategoriFilter(e.target.value)}>
+                            <option value="semua">Semua kategori</option>
+                            {KATEGORI_OPTIONS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+                        </select>
+                    </div>
+                )}
                 {loadError ? (
                     <div className="ap-target-warning" role="alert">
                         <AlertTriangle size={16} className="ap-icon-fixed" />
                         <span>Daftar pengumuman gagal dimuat. Periksa koneksi atau hak akses Anda, lalu muat ulang halaman.</span>
                     </div>
-                ) : pengumumanList.length === 0 ? <EmptyState /> : (
+                ) : pengumumanList.length === 0 ? <EmptyState /> : daftarTampil.length === 0 ? (
+                    <div className="ap-empty-state"><Search size={40} /><p className="ap-empty-state-text">Tidak ada pengumuman yang cocok</p><p className="ap-empty-state-subtext">Ubah kata kunci atau filter di atas.</p></div>
+                ) : (
                     <div className="ap-announcement-list">
-                        {pengumumanList.map((item) => {
+                        {daftarTampil.map((item) => {
                             const kInfo = getKategoriInfo(item.kategori);
                             const kedaluwarsa = isPengumumanKedaluwarsa(item);
                             const batasMs = pengumumanExpiresMs(item.expiresAt);
                             return (
-                                <div key={item.id} className={`ap-announcement-item ${!item.isPublished ? 'unpublished' : ''}`}>
+                                <div key={item.id} className={`ap-announcement-item ${!item.isPublished ? 'unpublished' : ''}`} style={{ '--acc': kInfo.text }}>
                                     <div className="ap-announcement-content">
                                         <div className="ap-announcement-top">
                                             <span className="ap-kategori-badge" style={{ backgroundColor: kInfo.bg, color: kInfo.text }}>{kInfo.label}</span>
-                                            <strong>{item.judul}</strong>
+                                            {!item.isPublished && <span className="ap-draft-badge"><FilePenLine size={12} /> Draft</span>}
                                             {kedaluwarsa && <span className="ap-expired-badge"><Clock size={12} /> Kedaluwarsa</span>}
                                         </div>
-                                        <small className="ap-announcement-meta">
-                                            Target: {targetLabel(item)} &middot; Oleh: {item.pembuat || '-'}
-                                        </small>
-                                        <small className="ap-announcement-meta">
-                                            Dibuat: {formatTanggalPengumuman(item.createdAt, 'menyimpan...')}
-                                            {' '}&middot;{' '}
-                                            {batasMs === null
-                                                ? 'Tanpa batas waktu'
-                                                : `${kedaluwarsa ? 'Berakhir' : 'Berlaku sampai'}: ${formatTanggalPengumuman(batasMs)}`}
-                                        </small>
+                                        <strong className="ap-announcement-title">{item.judul}</strong>
+                                        <p className="ap-announcement-snippet">{item.isi}</p>
+                                        <div className="ap-announcement-chips">
+                                            {(() => { const TI = TARGET_ICON[item.targetType] || Users; return <span className="ap-chip"><TI size={12} /> {targetLabel(item)}</span>; })()}
+                                            <span className="ap-chip plain"><User size={12} /> {item.pembuat || '-'}</span>
+                                            <span className="ap-chip plain"><CalendarDays size={12} /> {formatTanggalPengumuman(item.createdAt, 'menyimpan...')}</span>
+                                            <span className={`ap-chip plain ${kedaluwarsa ? 'warn' : ''}`}><Clock size={12} /> {batasMs === null ? 'Tanpa batas waktu' : `${kedaluwarsa ? 'Berakhir' : 'Sampai'} ${formatTanggalPengumuman(batasMs)}`}</span>
+                                        </div>
                                     </div>
                                     <div className="ap-announcement-actions">
                                         <button

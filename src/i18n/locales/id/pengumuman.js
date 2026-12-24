@@ -33,6 +33,21 @@ const dictionary = {
   'pengumuman.bell.header': 'Pengumuman',
   'pengumuman.bell.empty': 'Belum ada pengumuman.',
   'pengumuman.bell.seeAll': 'Lihat Semua Pengumuman',
+  'pengumuman.stat.total': 'Pengumuman aktif',
+  'pengumuman.stat.unread': 'Belum dibaca',
+  'pengumuman.stat.important': 'Penting & peringatan',
+  'pengumuman.featured': 'Sorotan',
+  'pengumuman.new': 'Baru',
+  'pengumuman.unreadOnly': 'Belum dibaca',
+  'pengumuman.markAllRead': 'Tandai semua dibaca',
+  'pengumuman.group.week': 'Minggu ini',
+  'pengumuman.group.month': '30 hari terakhir',
+  'pengumuman.group.older': 'Lebih lama',
+  'pengumuman.validUntil': 'Berlaku sampai {date}',
+  'pengumuman.rel.today': 'Hari ini',
+  'pengumuman.rel.yesterday': 'Kemarin',
+  'pengumuman.rel.days': '{n} hari lalu',
+  'pengumuman.showing': 'Menampilkan {n} pengumuman',
 };
 
 export default dictionary;
