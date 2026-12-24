@@ -1,6 +1,6 @@
 # BEM Poltek Nuklir: Website & Sistem Informasi
 
-Situs resmi BEM Politeknik Teknologi Nuklir Indonesia beserta panel admin dan layanan mahasiswa. Seluruh sistem berjalan di **Firebase paket Spark (gratis, tanpa Cloud Functions)**.
+Situs resmi BEM Politeknik Teknologi Nuklir Indonesia beserta panel admin dan layanan mahasiswa.
 
 | Area | Isi |
 |---|---|
