@@ -1,6 +1,6 @@
 import { onSnapshot } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { subscribePengumuman, __resetPengumumanFeedForTests } from './pengumumanFeed';
+import { subscribePengumuman, hariKalenderSejak, __resetPengumumanFeedForTests } from './pengumumanFeed';
 
 jest.mock('../firebase/firebaseConfig', () => ({ db: {}, auth: { currentUser: { uid: 'u1' } } }));
 jest.mock('firebase/auth', () => ({ onAuthStateChanged: jest.fn() }));
@@ -70,4 +70,12 @@ test('login kembali saat lonceng masih terpasang membuka langganan lagi; tanpa p
   expect(onSnapshot).toHaveBeenCalledTimes(1);
   authCb({ uid: 'u1' });
   expect(onSnapshot).toHaveBeenCalledTimes(2);
+});
+
+test('hariKalenderSejak menghitung pergantian tanggal, bukan kelipatan 24 jam', () => {
+  const pagi = new Date(2026, 11, 25, 8, 0).getTime();
+  expect(hariKalenderSejak(new Date(2026, 11, 24, 23, 0), pagi)).toBe(1);
+  expect(hariKalenderSejak(new Date(2026, 11, 25, 0, 5), pagi)).toBe(0);
+  expect(hariKalenderSejak(new Date(2026, 11, 18, 9, 0), pagi)).toBe(7);
+  expect(hariKalenderSejak(null, pagi)).toBeNull();
 });

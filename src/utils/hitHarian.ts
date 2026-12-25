@@ -12,8 +12,12 @@ export const tanggalWib = (d: Date = new Date()): string =>
 /** ID item aman untuk ID dokumen (tanpa '/'), maksimal 80 karakter. */
 export const idItemAman = (v: string): string => String(v || '').replace(/[^A-Za-z0-9_.-]/g, '~').slice(0, 80) || 'x';
 
+/** Bagian situs (segmen pertama URL, lihat rute di App.jsx) yang tidak dihitung: admin, akun, dan pemungutan suara. */
+export const HALAMAN_TANPA_PELACAKAN = ['admin', 'login', 'register', 'forgot-password', 'auth', 'panitia', 'voting', 'evoting'];
+
 const sudah = new Set<string>();
-const dntAktif = (): boolean => typeof navigator !== 'undefined' && (navigator.doNotTrack === '1' || (navigator as unknown as { globalPrivacyControl?: boolean }).globalPrivacyControl === true);
+/** Pengunjung meminta tidak dilacak (DNT / Global Privacy Control): tidak ada hitungan yang dikirim. */
+export const dntAktif = (): boolean => typeof navigator !== 'undefined' && (navigator.doNotTrack === '1' || (navigator as unknown as { globalPrivacyControl?: boolean }).globalPrivacyControl === true);
 
 /** Catat satu hit. `sekaliPerSesi` mencegah hitungan ganda saat halaman dibuka ulang di tab/sesi yang sama. */
 export function catatHit(kind: JenisHit, itemId: string, field: 'views' | 'downloads' = 'views', sekaliPerSesi = true): void {

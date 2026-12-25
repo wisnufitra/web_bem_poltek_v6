@@ -623,7 +623,8 @@ service cloud.firestore {
       // tidak memuat pilihan, dan koordinat sudah dibulatkan di klien (~1 km). Hanya pemilih terdaftar (DPT) yang
       // boleh menulis miliknya sendiri; hanya Master / panitia event ini yang boleh membaca.
       match /lokasi/{lokasiUid} {
-        allow read: if request.auth != null && (isMaster() || isPanitiaForEvent(eventId));
+        // Pemilih boleh membaca miliknya sendiri, agar kartu di bilik suara tahu lokasinya sudah terkirim.
+        allow read: if request.auth != null && (request.auth.uid == lokasiUid || isMaster() || isPanitiaForEvent(eventId));
         allow create, update: if request.auth != null && request.auth.uid == lokasiUid
                               && request.auth.token.firebase.sign_in_provider != 'anonymous'
                               && lokasiUid in get(eventPath(eventId)).data.get('pemilihUids', [])
@@ -634,6 +635,7 @@ service cloud.firestore {
                               && request.resource.data.wilayah is string && request.resource.data.wilayah.size() <= 100
                               && request.resource.data.wilayahId is string && request.resource.data.wilayahId.size() <= 30
                               && request.resource.data.jarakKampusKm is number
+                              && request.resource.data.akurasi is number
                               && request.resource.data.at == request.time;
         allow delete: if isMaster();
       }

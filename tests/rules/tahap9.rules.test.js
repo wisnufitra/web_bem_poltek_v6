@@ -58,7 +58,9 @@ async function main() {
   await check('waktu harus waktu server', () => assertFails(authed('mhs').doc('pemilihan_events/ev1/lokasi/mhs').set(lok('mhs', { at: new Date('2020-01-01') }))));
   await check('panitia event ini boleh membaca lokasi', () => assertSucceeds(authed('pan').doc('pemilihan_events/ev1/lokasi/mhs').get()));
   await check('panitia event lain TIDAK boleh membaca', () => assertFails(authed('pan2').doc('pemilihan_events/ev1/lokasi/mhs').get()));
-  await check('pemilih lain/mahasiswa tidak boleh membaca lokasi', () => assertFails(authed('mhs').doc('pemilihan_events/ev1/lokasi/mhs').get()));
+  await check('pemilih lain tidak boleh membaca lokasi', async () => { await assertFails(authed('v2').doc('pemilihan_events/ev1/lokasi/mhs').get()); await assertFails(pub().doc('pemilihan_events/ev1/lokasi/mhs').get()); });
+  await check('pemilih boleh membaca lokasinya sendiri (agar tahu sudah terkirim)', () => assertSucceeds(authed('mhs').doc('pemilihan_events/ev1/lokasi/mhs').get()));
+  await check('akurasi harus angka', () => assertFails(authed('mhs').doc('pemilihan_events/ev1/lokasi/mhs').set(lok('mhs', { akurasi: 'x'.repeat(5000) }))));
   await check('Master boleh membaca lokasi', () => assertSucceeds(authed('master').doc('pemilihan_events/ev1/lokasi/mhs').get()));
 
   console.log(results.join('\n'));

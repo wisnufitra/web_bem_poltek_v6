@@ -191,6 +191,12 @@ export function daftarEmailPengguna(users: Pengguna[], peran: 'semua' | 'mahasis
   penerima.sort((a, b) => a.email.localeCompare(b.email));
   return { penerima, tidakValid };
 }
+/** Isian "maks. per pesan" -> angka 10..500; kosong atau bukan angka = 90. */
+export const rapikanUkuran = (teks: string): number => {
+  const n = Math.floor(Number(teks));
+  return !teks.trim() || !Number.isFinite(n) || n === 0 ? 90 : Math.min(500, Math.max(10, n));
+};
+
 /** Bagi daftar menjadi kelompok berukuran `ukuran` (batas penerima per pesan/hari). */
 export const bagiKelompok = <T,>(daftar: T[], ukuran: number): T[][] => {
   const n = Math.max(1, Math.floor(ukuran) || 1); const hasil: T[][] = [];

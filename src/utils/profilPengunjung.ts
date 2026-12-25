@@ -43,7 +43,7 @@ export const sumberKunjungan = (referrer: string, hostSendiri: string, utm = '')
   const peta: [RegExp, string][] = [
     [/instagram/, 'Instagram'], [/whatsapp|wa\.me|^wa$/, 'WhatsApp'], [/facebook|fb\.com|^fb$/, 'Facebook'],
     [/tiktok/, 'TikTok'], [/youtube|youtu\.be/, 'YouTube'], [/(^|\.)t\.co$|twitter|(^|\.)x\.com$/, 'X / Twitter'],
-    [/telegram|t\.me/, 'Telegram'], [/linkedin/, 'LinkedIn'],
+    [/telegram|(^|\.)t\.me$/, 'Telegram'], [/linkedin/, 'LinkedIn'],
     [/google|bing|duckduckgo|yahoo|ecosia|baidu|yandex/, 'Mesin pencari'],
     [/polteknuklir|poltek\.ac|brin\.go\.id/, 'Situs kampus'],
   ];

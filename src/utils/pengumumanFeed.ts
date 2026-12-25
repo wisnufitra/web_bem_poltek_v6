@@ -85,6 +85,14 @@ export const pengumumanToMillis = (value: unknown): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+// Selisih HARI KALENDER (waktu setempat), bukan kelipatan 24 jam: terbit kemarin pukul 23.00 tetap "kemarin" pagi ini.
+export const hariKalenderSejak = (value: unknown, now: number = Date.now()): number | null => {
+  const ms = pengumumanToMillis(value);
+  if (ms === null) return null;
+  const awalHari = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((awalHari(now) - awalHari(ms)) / MS_PER_HARI));
+};
+
 export const formatTanggalPengumuman = (value: unknown, fallback = 'Tanggal tidak tersedia'): string => {
   const ms = pengumumanToMillis(value);
   if (ms === null) return fallback;

@@ -16,6 +16,7 @@ const css = `
   .bl-btn { margin-top: 10px; min-height: 40px; padding: 0 16px; border: none; border-radius: 10px; background: #0f172a; color: #fff; font: inherit; font-weight: 700; font-size: .85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
   .bl-btn:disabled { opacity: .6; cursor: default; } .bl-btn:focus-visible { outline: 3px solid #2563eb66; outline-offset: 2px; }
   .bl-err { color: #b91c1c; margin-top: 8px !important; }
+  .bl-btn .spin { animation: bl-spin 1s linear infinite; } @keyframes bl-spin { to { transform: rotate(360deg); } }
 `;
 
 const BagikanLokasiPemilih = ({ eventId, uid }) => {
@@ -28,7 +29,7 @@ const BagikanLokasiPemilih = ({ eventId, uid }) => {
     if (!eventId || !uid) return undefined;
     getDoc(doc(db, 'pemilihan_events', eventId, 'lokasi', uid))
       .then((s) => { if (!batal) { setStatus(s.exists() ? 'sudah' : 'belum'); if (s.exists()) setWilayah(s.data().wilayah || ''); } })
-      .catch(() => { if (!batal) setStatus('belum'); }); // pemilih tidak punya izin baca: anggap belum
+      .catch(() => { if (!batal) setStatus('belum'); }); // gagal baca: tawarkan lagi (menimpa dokumen sendiri tidak masalah)
     return () => { batal = true; };
   }, [eventId, uid]);
 

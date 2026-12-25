@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { unduhCsv } from '../../utils/unduhCsv';
 import InlineCss from '../../components/common/InlineCss';
 import { INLINE_CSS_1, styleSheet } from './KelolaPenanggalan.styles';
 import { Toast } from '../../components/common/Toast';
@@ -441,11 +442,8 @@ const KelolaPenanggalan = () => {
 
     const handleExportData = () => {
         const headers = ["Nama Kegiatan", "Organisasi", "Divisi/Penanggung Jawab", "Mode Waktu", "Jadwal", "Lokasi", "Status", "Pagu Anggaran"];
-        const rows = programs.map(p => `"${p.namaKegiatan}","${getNamaOrganisasi(p)}","${p.penanggungJawab}","${p.dateMode || 'SINGLE'}","${p.dateDisplay || p.tglMulai || '-'}","${p.lokasi || '-'}","${p.statusPenanggalan || 'WAITING'}","${p.estimasiBiaya || 0}"`);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodeURI("data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n")));
-        link.setAttribute("download", `Master_Kalender_${new Date().getTime()}.csv`);
-        document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        const rows = programs.map(p => [p.namaKegiatan, getNamaOrganisasi(p), p.penanggungJawab, p.dateMode || 'SINGLE', p.dateDisplay || p.tglMulai || '-', p.lokasi || '-', p.statusPenanggalan || 'WAITING', p.estimasiBiaya || 0]);
+        unduhCsv(`Master_Kalender_${new Date().getTime()}.csv`, [headers, ...rows]);
     };
 
     if (loading) return <SkeletonLoader />;

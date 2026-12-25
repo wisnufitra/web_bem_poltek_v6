@@ -8,7 +8,7 @@ import React from 'react';
 const CHUNK_RELOAD_FLAG = 'chunk_reload_done';
 
 export const isChunkLoadError = (error) =>
-    /Loading chunk|ChunkLoadError|Loading CSS chunk|dynamically imported module|Importing a module script failed/i
+    /Loading chunk|ChunkLoadError|Loading CSS chunk|Unable to preload CSS|dynamically imported module|Importing a module script failed/i
         .test(`${error?.name || ''} ${error?.message || ''}`);
 
 class ErrorBoundary extends React.Component {

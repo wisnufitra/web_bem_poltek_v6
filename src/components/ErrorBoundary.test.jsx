@@ -51,5 +51,7 @@ test('pindah halaman (resetKey berubah) membuka kembali konten yang sehat', () =
 test('isChunkLoadError mengenali pesan chunk dari webpack & Vite', () => {
   expect(isChunkLoadError({ name: 'ChunkLoadError', message: 'x' })).toBe(true);
   expect(isChunkLoadError(new Error('Failed to fetch dynamically imported module: /a.js'))).toBe(true);
+  // Vite: berkas CSS halaman lama sudah tidak ada setelah deploy baru
+  expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/Struktur-abc.css'))).toBe(true);
   expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
 });

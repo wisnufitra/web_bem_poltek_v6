@@ -29,8 +29,8 @@ const day = (n) => new Date(Date.now() - n * 86400000);
     for (let i = 1; i <= 6; i++) {
       await db.doc(`risalah_rapat/r${i}`).set({
         namaRapat: `Rapat Koordinasi Pengurus Harian dan Seluruh Kementerian tentang Evaluasi Program Kerja Semester ${i} dan Penyusunan Rencana Tindak Lanjut`,
-        tanggalRapat: `2026-0${i}-1${i}`, notulensi: PARA.repeat(3), hasilKeputusan: [PARA, 'Keputusan kedua yang cukup panjang untuk menguji pembungkusan teks pada layar sempit.'],
-        daftarHadir: ['Ketua BEM', 'Sekretaris Jenderal', 'Menteri Keuangan'], actionItems: [{ tugas: 'Menyusun laporan pertanggungjawaban', pic: 'Sekjen', deadline: '2026-12-01' }],
+        tanggalRapat: `2026-0${i}-1${i}`, notulensi: PARA.repeat(3), hasilKeputusan: `${PARA}\nKeputusan kedua yang cukup panjang untuk menguji pembungkusan teks pada layar sempit.`,
+        daftarHadir: 'Ketua BEM\nSekretaris Jenderal\nMenteri Keuangan', actionItems: [{ id: 'a1', tugas: 'Menyusun laporan pertanggungjawaban', penanggungJawab: 'Sekjen', status: 'Belum' }],
         lampiran: [], isPublished: true,
       });
     }

@@ -41,6 +41,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { generateTicketCode, generatePublicId, publicIdOf, MIN_TICKET_LENGTH } from '../../utils/scTicket';
 import './AdminPeminjamanSC.css';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { unduhCsv } from '../../utils/unduhCsv';
 import { confirmAsync } from '../../utils/notify';
 import { BookingEditorModal, FieldEditorModal, PhotoViewerModal } from './AdminPeminjamanSC.parts';
 
@@ -209,17 +210,8 @@ const AdminPeminjamanSC = () => {
     // --- FITUR EKSPOR CSV ---
     const handleExportCSV = () => {
         const headers = ["Tanggal Acara", "Lokasi", "Penanggung Jawab", "Organisasi", "Waktu Mulai", "Waktu Selesai", "Status"];
-        const rows = processedBookings.map(b => 
-            `"${b.tanggal}","${b.lokasi}","${b.nama}","${b.organisasi}","${b.waktuMulai}","${b.waktuSelesai}","${b.status}"`
-        );
-        const csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.join("\n");
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `Data_Peminjaman_SC_${new Date().toLocaleDateString('id-ID')}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        const rows = processedBookings.map(b => [b.tanggal, b.lokasi, b.nama, b.organisasi, b.waktuMulai, b.waktuSelesai, b.status]);
+        unduhCsv(`Data_Peminjaman_SC_${new Date().toLocaleDateString('id-ID')}.csv`, [headers, ...rows]);
     };
 
     const calculateDuration = (start, end) => {
@@ -529,15 +521,8 @@ const AdminPeminjamanSC = () => {
             }
 
             if (rows.length > 0) {
-                const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
                 const header = ['kode_lama', 'kode_baru', 'status', 'tanggal', 'waktu', 'lokasi', 'organisasi', 'nama', 'kontak'];
-                const csv = [header, ...rows].map(r => r.map(esc).join(',')).join('\n');
-                const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = `pemetaan_tiket_sc_${new Date().toISOString().slice(0, 10)}.csv`;
-                document.body.appendChild(link); link.click(); document.body.removeChild(link);
-                URL.revokeObjectURL(url);
+                unduhCsv(`pemetaan_tiket_sc_${new Date().toISOString().slice(0, 10)}.csv`, [header, ...rows]);
             }
             showNotification(`Selesai: ${converted} booking diterbitkan ulang, ${skipped} dilewati${failed ? `, ${failed} GAGAL (jalankan lagi)` : ''}.${rows.length ? ' CSV pemetaan kode lama→baru telah diunduh.' : ''}`, failed ? 'error' : 'success');
         } catch (error) {

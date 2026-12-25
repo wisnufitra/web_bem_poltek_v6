@@ -2,10 +2,10 @@
 // satu hit per bagian situs (segmen pertama URL) per sesi. Halaman admin/login tidak dihitung. Lihat utils/hitHarian.ts.
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { catatHit } from '../utils/hitHarian';
+import { catatHit, HALAMAN_TANPA_PELACAKAN } from '../utils/hitHarian';
 import { jenisPerangkat, jenisPeramban, idWilayah, sumberKunjungan, bahasaPeramban } from '../utils/profilPengunjung';
 
-const ABAIKAN = new Set(['admin', 'login', 'register', 'lupa-password', 'panitia', 'bilik-suara']);
+const ABAIKAN = new Set(HALAMAN_TANPA_PELACAKAN);
 
 const PelacakKunjungan = () => {
   const { pathname } = useLocation();

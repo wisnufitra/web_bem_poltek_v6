@@ -1,4 +1,4 @@
-import { daftarEmailPengguna, bagiKelompok, analitikPengguna, analitikKonten, analitikPeminjaman, analitikLog, analitikTren } from './monitoringUmum';
+import { daftarEmailPengguna, bagiKelompok, analitikPengguna, analitikKonten, analitikPeminjaman, analitikLog, analitikTren , rapikanUkuran } from './monitoringUmum';
 
 const ts = (s) => ({ seconds: Math.floor(new Date(s).getTime() / 1000) });
 const now = new Date('2026-12-23T10:00:00');
@@ -61,4 +61,13 @@ test('daftar email: unik, huruf kecil, buang yang tidak valid, saring peran', ()
 test('bagiKelompok membagi sesuai ukuran', () => {
   expect(bagiKelompok([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
   expect(bagiKelompok([], 3)).toEqual([]);
+});
+
+test('rapikanUkuran: kosong/tidak wajar kembali ke 90, selalu di antara 10 dan 500', () => {
+  expect(rapikanUkuran('')).toBe(90);
+  expect(rapikanUkuran('abc')).toBe(90);
+  expect(rapikanUkuran('50')).toBe(50);
+  expect(rapikanUkuran('3')).toBe(10);
+  expect(rapikanUkuran('-20')).toBe(10);
+  expect(rapikanUkuran('9999')).toBe(500);
 });

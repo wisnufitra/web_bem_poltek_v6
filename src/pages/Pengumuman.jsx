@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import InlineCss from '../components/common/InlineCss';
 import { CSS_STYLES } from './Pengumuman.styles';
-import { isPengumumanTampil, umumkanPengumumanDibaca, pengumumanToMillis, pengumumanExpiresMs } from '../utils/pengumumanFeed';
+import { isPengumumanTampil, umumkanPengumumanDibaca, subscribePengumumanDibaca, hariKalenderSejak, pengumumanExpiresMs } from '../utils/pengumumanFeed';
 import { useI18n } from '../i18n/I18nProvider';
 
 // Konfigurasi tampilan per kategori pengumuman (samakan dengan NotificationBell.jsx)
@@ -71,11 +71,6 @@ const getTargetLabel = (item, t) => {
     return t("pengumuman.target.mahasiswa");
 };
 
-const DAY_MS = 86400000;
-const umurHari = (item, now) => {
-    const ms = pengumumanToMillis(item.createdAt);
-    return ms === null ? null : Math.max(0, Math.floor((now - ms) / DAY_MS));
-};
 const kelompokUmur = (hari) => (hari === null || hari > 30 ? "older" : hari <= 7 ? "week" : "month");
 
 const Pengumuman = () => {
@@ -175,12 +170,22 @@ const Pengumuman = () => {
     }, [rawDocs, hasProfil, profilUid, profilRole, profilRoleGlobal, profilAssignments]);
 
     const readIds = useMemo(() => profil?.read_pengumuman_bem || [], [profil]);
+    // Tombol "Belum dibaca" hanya ada untuk yang login; sesudah logout saringannya tidak boleh tertinggal.
+    const saringBelumDibaca = unreadOnly && hasProfil;
+
+    // Pengumuman yang dibaca lewat lonceng notifikasi ikut ditandai di halaman ini.
+    useEffect(() => subscribePengumumanDibaca((id) => {
+        setProfil((prev) => (!prev || (prev.read_pengumuman_bem || []).includes(id)
+            ? prev
+            : { ...prev, read_pengumuman_bem: [...(prev.read_pengumuman_bem || []), id] }));
+    }), []);
 
     const filteredList = useMemo(() => {
         const term = searchTerm.trim().toLowerCase();
         return pengumumanList
             .filter((item) => kategoriFilter === "Semua" || getKategoriKey(item.kategori) === kategoriFilter)
-            .filter((item) => !unreadOnly || !readIds.includes(item.id))
+            // Kartu yang sedang dibuka tetap ada walau baru saja ditandai dibaca, supaya sempat dibaca.
+            .filter((item) => !saringBelumDibaca || item.id === expandedId || !readIds.includes(item.id))
             .filter((item) => {
                 if (!term) return true;
                 return (
@@ -188,9 +193,9 @@ const Pengumuman = () => {
                     (item.isi || "").toLowerCase().includes(term)
                 );
             });
-    }, [pengumumanList, kategoriFilter, searchTerm, unreadOnly, readIds]);
+    }, [pengumumanList, kategoriFilter, searchTerm, saringBelumDibaca, readIds, expandedId]);
 
-    const hasActiveFilter = kategoriFilter !== "Semua" || searchTerm.trim() !== "" || unreadOnly;
+    const hasActiveFilter = kategoriFilter !== "Semua" || searchTerm.trim() !== "" || saringBelumDibaca;
 
     // Hitungan per kategori (untuk lencana pada tombol filter) dan ringkasan di kepala halaman.
     const counts = useMemo(() => {
@@ -204,7 +209,7 @@ const Pengumuman = () => {
     const featured = useMemo(() => (hasActiveFilter ? null : filteredList.find((i) => ["penting", "peringatan"].includes(i.kategori)) || null), [filteredList, hasActiveFilter]);
     const groups = useMemo(() => {
         const g = { week: [], month: [], older: [] };
-        filteredList.filter((i) => i !== featured).forEach((item) => g[kelompokUmur(umurHari(item, now))].push(item));
+        filteredList.filter((i) => i !== featured).forEach((item) => g[kelompokUmur(hariKalenderSejak(item.createdAt, now))].push(item));
         return g;
     }, [filteredList, featured, now]);
 
@@ -217,11 +222,6 @@ const Pengumuman = () => {
                 await updateDoc(doc(db, "users", user.uid), {
                     read_pengumuman_bem: arrayUnion(item.id),
                 });
-                setProfil((prev) =>
-                    prev
-                        ? { ...prev, read_pengumuman_bem: [...(prev.read_pengumuman_bem || []), item.id] }
-                        : prev
-                );
                 umumkanPengumumanDibaca(item.id);
             } catch (err) {
                 console.error("Gagal menandai pengumuman sebagai dibaca:", err);
@@ -234,7 +234,6 @@ const Pengumuman = () => {
         setMarking(true);
         try {
             await updateDoc(doc(db, "users", user.uid), { read_pengumuman_bem: arrayUnion(...unreadIds) });
-            setProfil((prev) => (prev ? { ...prev, read_pengumuman_bem: [...(prev.read_pengumuman_bem || []), ...unreadIds] } : prev));
             unreadIds.forEach((id) => umumkanPengumumanDibaca(id));
         } catch (err) {
             console.error("Gagal menandai semua pengumuman sebagai dibaca:", err);
@@ -244,7 +243,7 @@ const Pengumuman = () => {
     };
 
     const relatif = (item) => {
-        const hari = umurHari(item, now);
+        const hari = hariKalenderSejak(item.createdAt, now);
         if (hari === null) return tanggal(item.createdAt);
         if (hari === 0) return t("pengumuman.rel.today");
         if (hari === 1) return t("pengumuman.rel.yesterday");
@@ -336,7 +335,7 @@ const Pengumuman = () => {
             // Tamu tidak punya catatan "sudah dibaca", jadi penandanya hanya untuk yang login.
             const isUnread = hasProfil && !readIds.includes(item.id);
             const href = safeHref(item.tautan, "");
-            const hari = umurHari(item, now);
+            const hari = hariKalenderSejak(item.createdAt, now);
             const batas = pengumumanExpiresMs(item.expiresAt);
 
             return (

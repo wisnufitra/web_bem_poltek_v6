@@ -5,14 +5,14 @@ import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { MapPin, X } from 'lucide-react';
 import { useI18n } from '../i18n/I18nProvider';
-import { catatHit } from '../utils/hitHarian';
+import { catatHit, dntAktif, HALAMAN_TANPA_PELACAKAN } from '../utils/hitHarian';
 import { wilayahTerdekat } from '../utils/wilayahIndonesia';
 import InlineCss from './common/InlineCss';
 
 // v2: nilai 'ya' dari v1 bisa tertulis otomatis (tanpa menekan "Boleh"), jadi TIDAK dipakai lagi dan dihapus.
 const KUNCI = 'lokasi_pilihan_v2';
 try { localStorage.removeItem('lokasi_pilihan_v1'); } catch { /* abaikan */ }
-const ABAIKAN = new Set(['admin', 'login', 'register', 'lupa-password', 'panitia', 'bilik-suara', 'evoting', 'kebijakan-privasi']);
+const ABAIKAN = new Set([...HALAMAN_TANPA_PELACAKAN, 'kebijakan-privasi']);
 const baca = () => { try { return localStorage.getItem(KUNCI); } catch { return 'tidak'; } };
 const ditolakBaru = () => { const v = baca() || ''; const t = v.startsWith('tidak:') ? Number(v.slice(6)) : 0; return Date.now() - t < 7 * 24 * 3600 * 1000; };
 const simpan = (v) => { try { localStorage.setItem(KUNCI, v); } catch { /* abaikan */ } };
@@ -42,10 +42,11 @@ const PermintaanLokasi = () => {
   // Persetujuan untuk STATISTIK hanya sah bila pengunjung menekan "Boleh" di kartu ini (disimpan 'ya'). Izin peramban saja
   // (mis. diberikan untuk fitur lain seperti e-voting) TIDAK dipakai untuk mengirim hitungan.
   //  - izin ada + sudah setuju di kartu -> hitungan wilayah dikirim diam-diam (tanpa pop-up)
-  //  - belum setuju di kartu            -> tampilkan kartu (kecuali ditolak kurang dari 7 hari lalu)
+  //  - belum setuju / izin belum diberikan -> tampilkan kartu (kecuali ditolak kurang dari 7 hari lalu)
+  //  - Do Not Track aktif               -> tidak ditanya sama sekali (hitungannya memang tidak dikirim)
   //  - diblokir peramban                -> tidak mengganggu lagi
   useEffect(() => {
-    if (!layak || !('geolocation' in navigator)) return undefined;
+    if (!layak || dntAktif() || !('geolocation' in navigator)) return undefined;
     let timer; let status = null; let batal = false;
     const tampilkanBila = () => { if (!ditolakBaru()) timer = setTimeout(() => setTampil(true), 3000); };
     if (!navigator.permissions?.query) { if (!baca()) tampilkanBila(); return () => clearTimeout(timer); }
@@ -54,7 +55,7 @@ const PermintaanLokasi = () => {
       status = p;
       const periksa = () => {
         if (p.state === 'denied') return;
-        if (baca() === 'ya') { if (p.state === 'granted') kirim(); } else tampilkanBila();
+        if (baca() === 'ya' && p.state === 'granted') kirim(); else tampilkanBila();
       };
       periksa();
       p.onchange = () => { if (p.state === 'granted' && baca() === 'ya') kirim(); };

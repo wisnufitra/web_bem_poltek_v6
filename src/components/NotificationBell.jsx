@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../firebase/firebaseConfig';
 import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { Bell, Megaphone, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
-import { subscribePengumuman, isPengumumanTampil, subscribePengumumanDibaca } from '../utils/pengumumanFeed';
+import { subscribePengumuman, isPengumumanTampil, subscribePengumumanDibaca, umumkanPengumumanDibaca } from '../utils/pengumumanFeed';
 import InlineCss from './common/InlineCss';
 import { useI18n } from '../i18n/I18nProvider';
 import { INLINE_CSS_1 } from './NotificationBell.styles';
@@ -66,6 +66,9 @@ const NotificationBell = ({ profil }) => {
     setDibacaLokal((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
   }), []);
 
+  // Catatan lokal milik satu akun: jangan terbawa ke akun lain yang login di tab yang sama.
+  useEffect(() => { setDibacaLokal(new Set()); }, [profil?.uid]);
+
   // Tutup dropdown saat klik di luar area atau menekan Esc.
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -100,7 +103,7 @@ const NotificationBell = ({ profil }) => {
       await updateDoc(doc(db, 'users', profil.uid), {
         read_pengumuman_bem: arrayUnion(item.id),
       });
-      setDibacaLokal((prev) => new Set(prev).add(item.id));
+      umumkanPengumumanDibaca(item.id); // lonceng lain dan halaman /pengumuman ikut diperbarui
     } catch (err) {
       console.warn('Gagal menandai pengumuman sebagai dibaca', err);
     }

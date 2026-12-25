@@ -7,7 +7,7 @@ import { Users, UserCheck, UserPlus, MailWarning, Newspaper, FileText, Megaphone
 import { db } from '../../firebase/firebaseConfig';
 import { reportSnapshotError } from '../../utils/snapshotError';
 import { periodeAktifDari } from '../../utils/periode';
-import { daftarEmailPengguna, bagiKelompok, analitikPengguna, analitikKonten, analitikPeminjaman, analitikLog, analitikTren } from '../../utils/monitoringUmum';
+import { daftarEmailPengguna, bagiKelompok, rapikanUkuran, analitikPengguna, analitikKonten, analitikPeminjaman, analitikLog, analitikTren } from '../../utils/monitoringUmum';
 import { tanggalWib } from '../../utils/hitHarian';
 import { titikDariId } from '../../utils/wilayahIndonesia';
 import InlineCss from '../../components/common/InlineCss';
@@ -19,7 +19,8 @@ const PetaLokasi = lazy(() => import('../../components/admin/PetaLokasi'));
 // Kumpulan email untuk PENGUMUMAN RESMI BEM (kirim BCC). Hanya Master yang melihat halaman ini.
 const KartuEmail = ({ users }) => {
   const [peran, setPeran] = useState('semua');
-  const [ukuran, setUkuran] = useState(90);
+  const [ukuranTeks, setUkuranTeks] = useState('90'); // teks, agar isian bisa dikosongkan lalu diketik ulang
+  const ukuran = rapikanUkuran(ukuranTeks);
   const [salin, setSalin] = useState('');
   const { penerima, tidakValid } = useMemo(() => daftarEmailPengguna(users, peran), [users, peran]);
   const kelompok = useMemo(() => bagiKelompok(penerima, ukuran), [penerima, ukuran]);
@@ -31,12 +32,12 @@ const KartuEmail = ({ users }) => {
     <Kartu judul="Kumpulkan email untuk pengumuman (BCC)" lebar sub="Gunakan hanya untuk pengumuman resmi BEM, kirim lewat kolom BCC agar alamat tidak saling terlihat, dan jangan dibagikan ke pihak lain.">
       <div className="an-bar" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 12px' }}>
         <label>Penerima{' '}
-          <select value={peran} onChange={(e) => setPeran(e.target.value)}>
+          <select value={peran} onChange={(e) => { setPeran(e.target.value); setSalin(''); }}>
             <option value="semua">Semua akun</option><option value="mahasiswa">Mahasiswa saja</option><option value="pengurus">Pengurus/admin saja</option>
           </select>
         </label>
         <label>Maks. per pesan{' '}
-          <input type="number" min="10" max="500" value={ukuran} onChange={(e) => setUkuran(Number(e.target.value) || 90)} style={{ width: 80 }} />
+          <input type="number" min="10" max="500" value={ukuranTeks} onChange={(e) => { setUkuranTeks(e.target.value); setSalin(''); }} onBlur={() => setUkuranTeks(String(ukuran))} style={{ width: 80 }} />
         </label>
         <button type="button" className="an-btn" disabled={!penerima.length} onClick={() => unduhCsv(`BEM_Email_Pengguna_${tanggalWib()}.csv`, [['Email', 'Nama', 'Peran', 'Prodi', 'Angkatan'], ...penerima.map((p) => [p.email, p.nama, p.peran, p.prodi, p.angkatan])])}><FileDown size={16} aria-hidden="true" /> Unduh CSV ({nf(penerima.length)} email)</button>
       </div>

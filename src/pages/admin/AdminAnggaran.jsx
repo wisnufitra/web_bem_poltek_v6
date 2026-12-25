@@ -24,6 +24,7 @@ import { useAdmin } from '../../layouts/AdminLayout';
 // 4. IMPORT CSS (Diasumsikan file berada di folder yang sama)
 import './AdminAnggaran.css';
 import { reportSnapshotError } from '../../utils/snapshotError';
+import { unduhCsv } from '../../utils/unduhCsv';
 import { notify } from '../../utils/notify';
 import { DashboardCharts, EmptyState, SbmModal, formatRupiah } from './AdminAnggaran.parts';
 
@@ -522,7 +523,7 @@ const AdminAnggaran = () => {
 
             return [
                 item.id,
-                `"${item.namaProgram.replace(/"/g, '""')}"`, // Bungkus dengan kutip ganda untuk teks panjang/koma
+                item.namaProgram,
                 item.ormawa,
                 item.tahun,
                 item.tanggalKegiatan || '-',
@@ -532,26 +533,12 @@ const AdminAnggaran = () => {
                 formatCurrencyCsv(item.totalRealisasi),
                 formatCurrencyCsv(Number(item.totalAnggaran || 0) - Number(item.totalRealisasi || 0)), // Hitung Sisa Dana
                 item.linkSPJ || '-',
-                `"${rincianText.replace(/"/g, '""')}"`
-            ].join(',');
+                rincianText
+            ];
         });
 
-        // Gabungkan header dan baris data
-        const csvContent = [headers.join(','), ...rows].join('\n');
-
-        // Buat Blob dan download
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        if (link.download !== undefined) {
-            const url = URL.createObjectURL(blob);
-            link.setAttribute('href', url);
-            link.setAttribute('download', filename);
-            link.style.visibility = 'hidden';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setToastMessage("Data berhasil diexport!");
-        }
+        unduhCsv(filename, [headers, ...rows]);
+        setToastMessage("Data berhasil diexport!");
     };
     
     // Handler Pemicu

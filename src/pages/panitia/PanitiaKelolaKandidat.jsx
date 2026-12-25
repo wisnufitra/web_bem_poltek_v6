@@ -119,7 +119,8 @@ const PanitiaKelolaKandidat = () => {
         if (readOnly) return showToast(lockReason);
         setKandidatFotoFile(null);
         setKandidatFotoPreview('');
-        if (kandidat) setEditData(kandidat);
+        // Data kandidat lama/impor bisa tidak punya semua kolom: beri isian kosong agar jendela sunting tidak jatuh.
+        if (kandidat) setEditData({ ...kandidat, nama: kandidat.nama || '', visiMisi: kandidat.visiMisi || '', fotoUrl: kandidat.fotoUrl || '' });
         else {
             const slot = nextFreeSlot(kandidatList);
             if (!slot) return showToast(`Maksimal ${MAX_KANDIDAT} kandidat per pemilihan.`);

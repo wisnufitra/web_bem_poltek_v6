@@ -55,7 +55,10 @@ const MAX_JUDUL = 300;
 
 // Template cepat: mengisi judul/isi/kategori/tautan (dan target untuk Master). Teks bertanda [..] harus dilengkapi pengirim.
 const SITE = 'https://bem-poltek.web.app';
-const TEMPLATES = [
+// Menjelang/di awal tahun: "tahun baru" yang dimaksud. Juli-Desember menyambut tahun depan, Januari-Juni tahun berjalan.
+const buatTemplates = (kini = new Date()) => {
+    const tahun = kini.getMonth() >= 6 ? kini.getFullYear() + 1 : kini.getFullYear();
+    return [
     { id: 'verif', nama: 'Verifikasi email & lengkapi profil', kategori: 'penting', target: 'mahasiswa', tautan: `${SITE}/login`,
       judul: 'Sudah Verifikasi Email dan Lengkapi Profil?',
       isi: 'Pastikan email akun Anda sudah terverifikasi dan profil (program studi, NIM, foto) sudah lengkap agar seluruh layanan website BEM bisa dipakai.\n\nBelum menerima email verifikasi? Cek folder Spam, atau hubungi admin BEM di bempolteknuklir@gmail.com dengan menyebutkan NIM Anda.' },
@@ -78,9 +81,14 @@ const TEMPLATES = [
       judul: 'Pengingat: Lengkapi Data Organisasi dan Pengajuan',
       isi: 'Para pengurus, mohon periksa profil organisasi masing-masing dan pastikan program kerja serta pengajuan RKT sudah sesuai tahap.\n\nKendala? Hubungi Master/Admin BEM.' },
     { id: 'tahunbaru', nama: 'Ucapan tahun baru', kategori: 'sukses', target: 'umum', tautan: '',
-      judul: 'Selamat Menyambut Tahun Baru 2027',
-      isi: 'Terima kasih atas dukungan seluruh sivitas Politeknik Teknologi Nuklir Indonesia sepanjang 2026. Mari bersama membangun KM Poltek Nuklir yang lebih baik di 2027.' },
-];
+      judul: `Selamat Menyambut Tahun Baru ${tahun}`,
+      isi: `Terima kasih atas dukungan seluruh sivitas Politeknik Teknologi Nuklir Indonesia sepanjang ${tahun - 1}. Mari bersama membangun KM Poltek Nuklir yang lebih baik di ${tahun}.` },
+    ];
+};
+
+// Teks isian template yang belum dilengkapi, mis. "[Tambahkan syarat atau jam layanan di sini.]".
+const BELUM_DILENGKAPI = /\[[^\]]*di sini[^\]]*\]/i;
+const PESAN_BELUM_LENGKAP = 'Masih ada teks bertanda [ ... ] belum dilengkapi. Lengkapi atau hapus dulu sebelum diterbitkan.';
 
 const TARGET_ICON = { umum: Globe, mahasiswa: GraduationCap, semua: GraduationCap, pengurus: ShieldCheck, organisasi: Users };
 
@@ -222,11 +230,26 @@ const AdminPengumuman = () => {
         });
     }, [pengumumanList, cari, statusFilter, kategoriFilter]);
 
+    const templates = buatTemplates();
     const terapkanTemplate = (id) => {
-        const tpl = TEMPLATES.find((x) => x.id === id);
+        const tpl = templates.find((x) => x.id === id);
         if (!tpl) return;
-        setJudul(tpl.judul); setIsi(tpl.isi); setKategori(tpl.kategori); setTautan(tpl.tautan);
-        if (isMaster) { setTargetType(tpl.target); setTargetOrgIds([]); }
+        const pakai = () => {
+            setJudul(tpl.judul); setIsi(tpl.isi); setKategori(tpl.kategori); setTautan(tpl.tautan);
+            if (isMaster) { setTargetType(tpl.target); setTargetOrgIds([]); }
+        };
+        // Tulisan sendiri (bukan template yang belum diubah) tidak ditimpa tanpa bertanya.
+        const adaTulisan = !!(judul.trim() || isi.trim() || tautan.trim())
+            && !templates.some((x) => x.judul === judul && x.isi === isi && x.tautan === tautan);
+        if (!adaTulisan) { pakai(); return; }
+        setConfirmProps({
+            show: true,
+            title: 'Ganti tulisan dengan template?',
+            message: 'Judul, isi, dan tautan yang sudah Anda ketik akan diganti.',
+            confirmLabel: 'Ya, Ganti',
+            danger: false,
+            onConfirm: () => { setConfirmProps({ show: false }); pakai(); },
+        });
     };
 
     // --- Ambil daftar organisasi (hanya diperlukan untuk Master) ---
@@ -387,6 +410,7 @@ const AdminPengumuman = () => {
         if (expiresAt && expiresAt < todayInput()) { showError('Tanggal kedaluwarsa sudah lewat. Pilih hari ini atau sesudahnya.'); return; }
         const { data: targetData, error } = buildTargetData(targetType, targetOrgIds);
         if (error) { showError(error); return; }
+        if (publish && BELUM_DILENGKAPI.test(`${judul}\n${isi}`)) { showError(PESAN_BELUM_LENGKAP); return; }
 
         if (publish && targetData.targetType === 'umum') {
             confirmPublik(() => simpanBaru(true, targetData));
@@ -432,6 +456,7 @@ const AdminPengumuman = () => {
 
     const handleTogglePublished = (item) => {
         if (togglingId) return;
+        if (!item.isPublished && BELUM_DILENGKAPI.test(`${item.judul}\n${item.isi}`)) { showError(PESAN_BELUM_LENGKAP); return; }
         if (!item.isPublished && item.targetType === 'umum') {
             confirmPublik(() => doTogglePublished(item));
         } else {
@@ -477,6 +502,7 @@ const AdminPengumuman = () => {
         }
         const linkError = validateTautan(editData.tautan);
         if (linkError) { showError(linkError); return; }
+        if (editData.isPublished && BELUM_DILENGKAPI.test(`${editData.judul}\n${editData.isi}`)) { showError(PESAN_BELUM_LENGKAP); return; }
         const input = editData.expiresAtInput;
         if (input && !tanggalKeAkhirHari(input)) { showError('Tanggal kedaluwarsa tidak valid.'); return; }
         // Tanggal lama yang memang sudah lewat boleh dibiarkan; hanya tanggal yang BARU diubah ke masa lalu ditolak.
@@ -585,7 +611,7 @@ const AdminPengumuman = () => {
                             <label className="ap-label" htmlFor="ap-template"><Wand2 size={14} className="ap-icon-inline" /> Mulai dari template (opsional):</label>
                             <select id="ap-template" className="ap-input" value="" onChange={(e) => terapkanTemplate(e.target.value)}>
                                 <option value="">Pilih template untuk mengisi otomatis...</option>
-                                {TEMPLATES.map((x) => <option key={x.id} value={x.id}>{x.nama}</option>)}
+                                {templates.map((x) => <option key={x.id} value={x.id}>{x.nama}</option>)}
                             </select>
                             <small className="ap-muted">Isi, kategori, dan target terisi otomatis dan masih bisa Anda ubah. Lengkapi teks yang bertanda [ ... ].</small>
                         </div>
@@ -609,7 +635,7 @@ const AdminPengumuman = () => {
                             <div className="ap-form-group">
                                 <label className="ap-label" htmlFor="ap-expires">Tanggal Kedaluwarsa (opsional):</label>
                                 <input id="ap-expires" type="date" min={todayInput()} className="ap-input" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
-                                <small className="ap-muted">Pengumuman tampil sampai akhir hari ini.</small>
+                                <small className="ap-muted">Pengumuman tampil sampai akhir hari yang dipilih.</small>
                             </div>
                         </div>
                         <div className="ap-form-group">
@@ -730,10 +756,10 @@ const AdminPengumuman = () => {
                                             type="button"
                                             onClick={() => handleTogglePublished(item)}
                                             disabled={togglingId === item.id}
-                                            className={`ap-status-btn ${item.isPublished ? 'active' : ''}`}
+                                            className={`ap-status-btn ${item.isPublished && !kedaluwarsa ? 'active' : ''}`}
                                             title={item.isPublished ? 'Klik untuk menjadikan draft' : 'Klik untuk menerbitkan'}
                                         >
-                                            {item.isPublished ? <><Eye size={14} /> Aktif</> : <><EyeOff size={14} /> Draft</>}
+                                            {item.isPublished ? <><Eye size={14} /> {kedaluwarsa ? 'Terbit' : 'Aktif'}</> : <><EyeOff size={14} /> Draft</>}
                                         </button>
                                         <button type="button" aria-label={`Edit pengumuman ${item.judul}`} onClick={() => openEditModal(item)} className="ap-action-btn"><Pencil size={14} /></button>
                                         <button type="button" aria-label={`Hapus pengumuman ${item.judul}`} onClick={() => handleHapus(item)} className="ap-action-btn danger"><Trash2 size={14} /></button>

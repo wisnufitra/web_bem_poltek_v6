@@ -1,5 +1,6 @@
 // Komponen bersama halaman monitoring admin (Monitoring Publikasi & Monitoring Umum). Gaya: pages/admin/AdminPublikasiAnalitik.styles.js
 import React from 'react';
+import { unduhCsv } from '../../utils/unduhCsv';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 export const WARNA = { biru: '#2563eb', hijau: '#16a34a', ungu: '#7c3aed', teal: '#0d9488', amber: '#f59e0b', merah: '#dc2626', grid: '#e2e8f0', teks: '#475569' };
@@ -58,10 +59,4 @@ export const BarWaktu = ({ data, seri, tinggi = 260, hemat = false }) => (
   )
 );
 
-export const unduhCsv = (nama, baris) => {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
-  const csv = '\uFEFF' + baris.map((r) => r.map(esc).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a'); a.href = url; a.download = nama; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
+export { unduhCsv };
